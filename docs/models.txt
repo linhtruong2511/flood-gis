@@ -1,0 +1,635 @@
+from decimal import Decimal
+from django.contrib.gis.db import models
+from django.contrib.gis.db.models.functions import IsValid, Transform
+from django.contrib.postgres.indexes import GistIndex
+from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
+from django.db.models import Q, F, Case, When, Value
+from django.db.models.functions import Now
+
+
+# ==========================================
+# 1. BASE DATA LAYERS (FR-10, UC018-UC020)
+# ==========================================
+
+class AdministrativeUnit(models.Model):
+    class Level(models.TextChoices):
+        PROVINCE = 'PROVINCE', 'Province'
+        COMMUNE = 'COMMUNE', 'Commune'
+
+    id = models.BigAutoField(primary_key=True)
+    code = models.CharField(max_length=20, unique=True)
+    name = models.CharField(max_length=150)
+    level = models.CharField(max_length=10, choices=Level.choices)
+    parent = models.ForeignKey(
+        'self',
+        on_delete=models.RESTRICT,
+        null=True,
+        blank=True,
+        related_name='children',
+        db_column='parent_id',
+    )
+    area_ha = models.DecimalField(
+        max_digits=12,
+        decimal_places=4,
+        validators=[MinValueValidator(Decimal('0.0001'))],
+    )
+    geom = models.MultiPolygonField(srid=4326)
+
+    class Meta:
+        db_table = 'administrative_units'
+        indexes = [
+            GistIndex(fields=['geom'], name='idx_admin_units_geom'),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(level__in=['PROVINCE', 'COMMUNE']),
+                name='chk_admin_unit_level',
+            ),
+            models.CheckConstraint(
+                condition=Q(area_ha__gt=0),
+                name='chk_admin_unit_area_gt_0',
+            ),
+            models.CheckConstraint(
+                condition=Q(geom__isvalid=True),
+                name='chk_admin_unit_geom_valid',
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.code} - {self.name}"
+
+
+class Road(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    name = models.CharField(max_length=200)
+    road_type = models.CharField(max_length=50)
+    geom = models.MultiLineStringField(srid=4326)
+
+    class Meta:
+        db_table = 'roads'
+        indexes = [
+            GistIndex(fields=['geom'], name='idx_roads_geom'),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(geom__isvalid=True),
+                name='chk_roads_geom_valid',
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class Facility(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    name = models.CharField(max_length=200)
+    facility_type = models.CharField(max_length=50)  # SCHOOL, HOSPITAL, GOVERNMENT, MARKET...
+    geom = models.GeometryField(srid=4326)
+
+    class Meta:
+        db_table = 'facilities'
+        indexes = [
+            GistIndex(fields=['geom'], name='idx_facilities_geom'),
+            # Chỉ mục hàm trên EPSG:3405
+            GistIndex(Transform('geom', 3405), name='idx_facilities_geom_3405'),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(geom__isvalid=True),
+                name='chk_facilities_geom_valid',
+            ),
+            models.CheckConstraint(
+                condition=models.RawSQL(
+                    "GeometryType(geom) IN ('POINT', 'POLYGON', 'MULTIPOLYGON')", []
+                ),
+                name='chk_facilities_geom_type',
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.facility_type})"
+
+
+# ==========================================
+# 2. USERS & AUTHORIZATION (FR-11, BR-09)
+# ==========================================
+
+class User(models.Model):
+    class Role(models.TextChoices):
+        ADMIN = 'ADMIN', 'Admin'
+        OFFICER = 'OFFICER', 'Officer'
+        CITIZEN = 'CITIZEN', 'Citizen'
+
+    class Status(models.TextChoices):
+        ACTIVE = 'ACTIVE', 'Active'
+        LOCKED = 'LOCKED', 'Locked'
+
+    id = models.BigAutoField(primary_key=True)
+    username = models.CharField(
+        max_length=50,
+        unique=True,
+        validators=[RegexValidator(r'^[A-Za-z0-9._-]+$')],
+    )
+    full_name = models.CharField(max_length=150)
+    password_hash = models.CharField(max_length=255)
+    role = models.CharField(max_length=20, choices=Role.choices)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    # Quan hệ N-N thông qua bảng trung gian user_administrative_units
+    administrative_units = models.ManyToManyField(
+        AdministrativeUnit,
+        through='UserAdministrativeUnit',
+        related_name='users',
+    )
+
+    class Meta:
+        db_table = 'users'
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(username__regex=r'^[A-Za-z0-9._-]+$'),
+                name='chk_users_username_regex',
+            ),
+            models.CheckConstraint(
+                condition=Q(role__in=['ADMIN', 'OFFICER', 'CITIZEN']),
+                name='chk_users_role',
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=['ACTIVE', 'LOCKED']),
+                name='chk_users_status',
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.username} ({self.role})"
+
+
+class UserAdministrativeUnit(models.Model):
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        db_column='user_id',
+    )
+    administrative_unit = models.ForeignKey(
+        AdministrativeUnit,
+        on_delete=models.CASCADE,
+        db_column='administrative_unit_id',
+    )
+
+    class Meta:
+        db_table = 'user_administrative_units'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'administrative_unit'],
+                name='pk_user_administrative_units',
+            ),
+        ]
+
+
+class BaseLayerMetadata(models.Model):
+    class LayerCode(models.TextChoices):
+        ADMINISTRATIVE_UNITS = 'ADMINISTRATIVE_UNITS', 'Administrative Units'
+        ROADS = 'ROADS', 'Roads'
+        FACILITIES = 'FACILITIES', 'Facilities'
+
+    layer_code = models.CharField(max_length=30, primary_key=True, choices=LayerCode.choices)
+    layer_name = models.CharField(max_length=100)
+    data_source = models.CharField(max_length=255)
+    updated_date = models.DateField()
+    updated_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_column='updated_by',
+        related_name='updated_base_layers',
+    )
+
+    class Meta:
+        db_table = 'base_layer_metadata'
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(layer_code__in=['ADMINISTRATIVE_UNITS', 'ROADS', 'FACILITIES']),
+                name='chk_base_layer_code',
+            ),
+            models.CheckConstraint(
+                condition=models.RawSQL("updated_date <= CURRENT_DATE", []),
+                name='chk_base_layer_updated_date',
+            ),
+        ]
+
+    def __str__(self):
+        return self.layer_name
+
+
+# ==========================================
+# 3. FLOOD MANAGEMENT (FR-01, FR-02, FR-07)
+# ==========================================
+
+class FloodEvent(models.Model):
+    class EventType(models.TextChoices):
+        RAIN = 'RAIN', 'Rain'
+        STORM = 'STORM', 'Storm'
+        HIGH_TIDE = 'HIGH_TIDE', 'High Tide'
+        FLOOD = 'FLOOD', 'Flood'
+
+    class Status(models.TextChoices):
+        VISIBLE = 'VISIBLE', 'Visible'
+        HIDDEN = 'HIDDEN', 'Hidden'
+
+    id = models.BigAutoField(primary_key=True)
+    code = models.CharField(max_length=30, unique=True)
+    name = models.CharField(max_length=200)
+    event_type = models.CharField(max_length=20, choices=EventType.choices)
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+    description = models.TextField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.VISIBLE)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.RESTRICT,
+        db_column='created_by',
+        related_name='created_flood_events',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'flood_events'
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(event_type__in=['RAIN', 'STORM', 'HIGH_TIDE', 'FLOOD']),
+                name='chk_flood_event_type',
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=['VISIBLE', 'HIDDEN']),
+                name='chk_flood_event_status',
+            ),
+            models.CheckConstraint(
+                condition=Q(ended_at__isnull=True) | Q(ended_at__gt=F('started_at')),
+                name='chk_flood_event_dates',
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.code} - {self.name}"
+
+
+class FloodZone(models.Model):
+    class BoundaryType(models.TextChoices):
+        SURVEYED = 'SURVEYED', 'Surveyed'
+        ESTIMATED = 'ESTIMATED', 'Estimated'
+
+    class SeverityLevel(models.TextChoices):
+        LIGHT = 'LIGHT', 'Light'
+        MODERATE = 'MODERATE', 'Moderate'
+        SEVERE = 'SEVERE', 'Severe'
+        EXTREME = 'EXTREME', 'Extreme'
+
+    class DataSource(models.TextChoices):
+        SURVEY = 'SURVEY', 'Survey'
+        CITIZEN_REPORT = 'CITIZEN_REPORT', 'Citizen Report'
+        PHOTO = 'PHOTO', 'Photo'
+        SENSOR = 'SENSOR', 'Sensor'
+
+    id = models.BigAutoField(primary_key=True)
+    code = models.CharField(max_length=30, unique=True)
+    flood_event = models.ForeignKey(
+        FloodEvent,
+        on_delete=models.RESTRICT,
+        null=True,
+        blank=True,
+        db_column='flood_event_id',
+        related_name='flood_zones',
+    )
+    boundary_type = models.CharField(max_length=20, choices=BoundaryType.choices)
+    center_point = models.PointField(srid=4326, null=True, blank=True)
+    estimated_radius_m = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal('0.01'))],
+    )
+    geom = models.MultiPolygonField(srid=4326)
+
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)  # NULL nghĩa là đang ngập (BR-01)
+    max_depth_cm = models.IntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(300)]
+    )
+    avg_depth_cm = models.IntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+    )
+
+    # Cột GENERATED ALWAYS AS ... STORED (BR-03)
+    severity_level = models.GeneratedField(
+        expression=Case(
+            When(max_depth_cm__lt=15, then=Value('LIGHT')),
+            When(max_depth_cm__lt=30, then=Value('MODERATE')),
+            When(max_depth_cm__lt=50, then=Value('SEVERE')),
+            default=Value('EXTREME'),
+            output_field=models.CharField(max_length=20),
+        ),
+        output_field=models.CharField(max_length=20, choices=SeverityLevel.choices),
+        db_persist=True,
+    )
+
+    area_ha = models.DecimalField(
+        max_digits=12,
+        decimal_places=4,
+        validators=[MinValueValidator(Decimal('0.0100'))],
+    )
+    data_source = models.CharField(
+        max_length=30,
+        choices=DataSource.choices,
+        null=True,
+        blank=True,
+    )
+    note = models.TextField(null=True, blank=True)
+    photos = models.JSONField(default=list)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.RESTRICT,
+        db_column='created_by',
+        related_name='created_flood_zones',
+    )
+    is_cancelled = models.BooleanField(default=False)  # Hủy mềm theo BR-08
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'flood_zones'
+        indexes = [
+            GistIndex(fields=['geom'], name='idx_flood_zones_geom'),
+            GistIndex(Transform('geom', 3405), name='idx_flood_zones_geom_3405'),
+            models.Index(
+                fields=['started_at', 'ended_at'],
+                name='idx_flood_zones_active_time',
+                condition=Q(is_cancelled=False),
+            ),
+            models.Index(
+                fields=['flood_event'],
+                name='idx_flood_zones_event',
+                condition=Q(is_cancelled=False),
+            ),
+            models.Index(
+                fields=['severity_level'],
+                name='idx_flood_zones_severity',
+                condition=Q(is_cancelled=False),
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(boundary_type__in=['SURVEYED', 'ESTIMATED']),
+                name='chk_fz_boundary_type',
+            ),
+            models.CheckConstraint(
+                condition=Q(estimated_radius_m__isnull=True) | Q(estimated_radius_m__gt=0),
+                name='chk_fz_estimated_radius',
+            ),
+            models.CheckConstraint(
+                condition=Q(max_depth_cm__gt=0) & Q(max_depth_cm__lte=300),
+                name='chk_fz_max_depth',
+            ),
+            models.CheckConstraint(
+                condition=Q(avg_depth_cm__isnull=True)
+                | (Q(avg_depth_cm__gt=0) & Q(avg_depth_cm__lte=F('max_depth_cm'))),
+                name='chk_fz_avg_depth',
+            ),
+            models.CheckConstraint(
+                condition=Q(area_ha__gte=Decimal('0.01')),
+                name='chk_fz_area_ha',
+            ),
+            models.CheckConstraint(
+                condition=Q(data_source__isnull=True)
+                | Q(data_source__in=['SURVEY', 'CITIZEN_REPORT', 'PHOTO', 'SENSOR']),
+                name='chk_fz_data_source',
+            ),
+            models.CheckConstraint(
+                condition=Q(geom__isvalid=True),
+                name='chk_fz_geom_valid',
+            ),
+            models.CheckConstraint(
+                condition=Q(ended_at__isnull=True) | Q(ended_at__gt=F('started_at')),
+                name='chk_fz_dates',
+            ),
+            models.CheckConstraint(
+                condition=Q(boundary_type='SURVEYED')
+                | (
+                    Q(boundary_type='ESTIMATED')
+                    & Q(center_point__isnull=False)
+                    & Q(estimated_radius_m__isnull=False)
+                ),
+                name='chk_fz_boundary_requirement',
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.code} ({self.severity_level})"
+
+
+class Notification(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    flood_zone = models.ForeignKey(
+        FloodZone,
+        on_delete=models.CASCADE,
+        db_column='flood_zone_id',
+        related_name='notifications',
+    )
+    encroached_unit = models.ForeignKey(
+        AdministrativeUnit,
+        on_delete=models.RESTRICT,
+        db_column='encroached_unit_id',
+        related_name='encroachment_notifications',
+    )
+    recipient = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        db_column='recipient_id',
+        related_name='received_notifications',
+    )
+    reporter = models.ForeignKey(
+        User,
+        on_delete=models.RESTRICT,
+        db_column='reporter_id',
+        related_name='sent_notifications',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    is_read = models.BooleanField(default=False)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'notifications'
+        indexes = [
+            models.Index(
+                fields=['recipient', 'is_read', '-created_at'],
+                name='idx_notifications_unread',
+            ),
+        ]
+
+
+class FinalizedReport(models.Model):
+    class ReportType(models.TextChoices):
+        BY_ADMIN_UNIT = 'BY_ADMIN_UNIT', 'By Admin Unit'
+        BY_FLOOD_EVENT = 'BY_FLOOD_EVENT', 'By Flood Event'
+        REPEATED_FLOOD = 'REPEATED_FLOOD', 'Repeated Flood'
+        MONTHLY_TREND = 'MONTHLY_TREND', 'Monthly Trend'
+
+    id = models.BigAutoField(primary_key=True)
+    code = models.CharField(max_length=40, unique=True)
+    report_type = models.CharField(max_length=30, choices=ReportType.choices)
+    parameters = models.JSONField()
+    parameters_hash = models.CharField(max_length=64)  # CHAR(64) SHA-256
+    version_number = models.IntegerField(validators=[MinValueValidator(1)])
+    result_snapshot = models.JSONField()
+    finalized_by = models.ForeignKey(
+        User,
+        on_delete=models.RESTRICT,
+        db_column='finalized_by',
+        related_name='finalized_reports',
+    )
+    finalized_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'finalized_reports'
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(
+                    report_type__in=[
+                        'BY_ADMIN_UNIT',
+                        'BY_FLOOD_EVENT',
+                        'REPEATED_FLOOD',
+                        'MONTHLY_TREND',
+                    ]
+                ),
+                name='chk_report_type',
+            ),
+            models.CheckConstraint(
+                condition=Q(version_number__gte=1),
+                name='chk_report_version_gte_1',
+            ),
+            models.UniqueConstraint(
+                fields=['report_type', 'parameters_hash', 'version_number'],
+                name='uq_finalized_report_version',
+            ),
+        ]
+
+
+class AuditLog(models.Model):
+    class EntityType(models.TextChoices):
+        FLOOD_EVENT = 'FLOOD_EVENT', 'Flood Event'
+        FLOOD_ZONE = 'FLOOD_ZONE', 'Flood Zone'
+        USER = 'USER', 'User'
+        BASE_LAYER = 'BASE_LAYER', 'Base Layer'
+        FINALIZED_REPORT = 'FINALIZED_REPORT', 'Finalized Report'
+
+    class Action(models.TextChoices):
+        CREATE = 'CREATE', 'Create'
+        UPDATE = 'UPDATE', 'Update'
+        CANCEL = 'CANCEL', 'Cancel'
+        RESTORE = 'RESTORE', 'Restore'
+        HIDE = 'HIDE', 'Hide'
+        UNHIDE = 'UNHIDE', 'Unhide'
+        DELETE = 'DELETE', 'Delete'
+        LOCK = 'LOCK', 'Lock'
+        UNLOCK = 'UNLOCK', 'Unlock'
+        FINALIZE = 'FINALIZE', 'Finalize'
+
+    id = models.BigAutoField(primary_key=True)
+    entity_type = models.CharField(max_length=30, choices=EntityType.choices)
+    entity_id = models.BigIntegerField()
+    action = models.CharField(max_length=20, choices=Action.choices)
+    old_values = models.JSONField(null=True, blank=True)
+    new_values = models.JSONField(null=True, blank=True)
+    performed_by = models.ForeignKey(
+        User,
+        on_delete=models.RESTRICT,
+        db_column='performed_by',
+        related_name='audit_logs',
+    )
+    performed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'audit_logs'
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(
+                    entity_type__in=[
+                        'FLOOD_EVENT',
+                        'FLOOD_ZONE',
+                        'USER',
+                        'BASE_LAYER',
+                        'FINALIZED_REPORT',
+                    ]
+                ),
+                name='chk_audit_entity_type',
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    action__in=[
+                        'CREATE',
+                        'UPDATE',
+                        'CANCEL',
+                        'RESTORE',
+                        'HIDE',
+                        'UNHIDE',
+                        'DELETE',
+                        'LOCK',
+                        'UNLOCK',
+                        'FINALIZE',
+                    ]
+                ),
+                name='chk_audit_action',
+            ),
+        ]
+
+
+# ==========================================
+# 4. VIEW FOR DYNAMIC STATUS & DURATION (BR-01)
+# ==========================================
+
+class ActiveFloodZoneView(models.Model):
+    """
+    Model ánh xạ tới SQL View `v_active_flood_zones` (read-only).
+    Cần tạo View thông qua RunSQL trong file migration.
+    """
+    id = models.BigIntegerField(primary_key=True)
+    code = models.CharField(max_length=30)
+    flood_event = models.ForeignKey(
+        FloodEvent,
+        on_delete=models.DO_NOTHING,
+        null=True,
+        db_column='flood_event_id',
+    )
+    boundary_type = models.CharField(max_length=20)
+    center_point = models.PointField(srid=4326, null=True)
+    estimated_radius_m = models.DecimalField(max_digits=10, decimal_places=2, null=True)
+    geom = models.MultiPolygonField(srid=4326)
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True)
+    max_depth_cm = models.IntegerField()
+    avg_depth_cm = models.IntegerField(null=True)
+    severity_level = models.CharField(max_length=20)
+    area_ha = models.DecimalField(max_digits=12, decimal_places=4)
+    data_source = models.CharField(max_length=30, null=True)
+    note = models.TextField(null=True)
+    photos = models.JSONField()
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.DO_NOTHING,
+        db_column='created_by',
+    )
+    is_cancelled = models.BooleanField()
+    created_at = models.DateTimeField()
+    updated_at = models.DateTimeField()
+
+    # Hai cột tính động từ View
+    flood_status = models.CharField(max_length=10)
+    duration_hours = models.DecimalField(max_digits=10, decimal_places=2)
+
+    class Meta:
+        managed = False
+        db_table = 'v_active_flood_zones'

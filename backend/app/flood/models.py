@@ -1,0 +1,211 @@
+from decimal import Decimal
+from django.contrib.gis.db import models
+from django.contrib.gis.db.models.functions import IsValid, Transform
+from django.contrib.postgres.indexes import GistIndex
+from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
+from django.db.models import Q, F, Case, When, Value
+from django.db.models.functions import Now
+from users.models import User
+
+class FloodEvent(models.Model):
+    class EventType(models.TextChoices):
+        RAIN = 'RAIN', 'Rain'
+        STORM = 'STORM', 'Storm'
+        HIGH_TIDE = 'HIGH_TIDE', 'High Tide'
+        FLOOD = 'FLOOD', 'Flood'
+
+    class Status(models.TextChoices):
+        VISIBLE = 'VISIBLE', 'Visible'
+        HIDDEN = 'HIDDEN', 'Hidden'
+
+    id = models.BigAutoField(primary_key=True)
+    code = models.CharField(max_length=30, unique=True)
+    name = models.CharField(max_length=200)
+    event_type = models.CharField(max_length=20, choices=EventType.choices)
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+    description = models.TextField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.VISIBLE)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.RESTRICT,
+        db_column='created_by',
+        related_name='created_flood_events',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'flood_events'
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(event_type__in=['RAIN', 'STORM', 'HIGH_TIDE', 'FLOOD']),
+                name='chk_flood_event_type',
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=['VISIBLE', 'HIDDEN']),
+                name='chk_flood_event_status',
+            ),
+            models.CheckConstraint(
+                condition=Q(ended_at__isnull=True) | Q(ended_at__gt=F('started_at')),
+                name='chk_flood_event_dates',
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.code} - {self.name}"
+
+
+class FloodZone(models.Model):
+    class BoundaryType(models.TextChoices):
+        SURVEYED = 'SURVEYED', 'Surveyed'
+        ESTIMATED = 'ESTIMATED', 'Estimated'
+
+    class SeverityLevel(models.TextChoices):
+        LIGHT = 'LIGHT', 'Light'
+        MODERATE = 'MODERATE', 'Moderate'
+        SEVERE = 'SEVERE', 'Severe'
+        EXTREME = 'EXTREME', 'Extreme'
+
+    class DataSource(models.TextChoices):
+        SURVEY = 'SURVEY', 'Survey'
+        CITIZEN_REPORT = 'CITIZEN_REPORT', 'Citizen Report'
+        PHOTO = 'PHOTO', 'Photo'
+        SENSOR = 'SENSOR', 'Sensor'
+
+    id = models.BigAutoField(primary_key=True)
+    code = models.CharField(max_length=30, unique=True)
+    flood_event = models.ForeignKey(
+        FloodEvent,
+        on_delete=models.RESTRICT,
+        null=True,
+        blank=True,
+        db_column='flood_event_id',
+        related_name='flood_zones',
+    )
+    boundary_type = models.CharField(max_length=20, choices=BoundaryType.choices)
+    center_point = models.PointField(srid=4326, null=True, blank=True)
+    estimated_radius_m = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal('0.01'))],
+    )
+    geom = models.MultiPolygonField(srid=4326)
+
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)  # NULL nghĩa là đang ngập (BR-01)
+    max_depth_cm = models.IntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(300)]
+    )
+    avg_depth_cm = models.IntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+    )
+
+    # Cột GENERATED ALWAYS AS ... STORED (BR-03)
+    severity_level = models.GeneratedField(
+        expression=Case(
+            When(max_depth_cm__lt=15, then=Value('LIGHT')),
+            When(max_depth_cm__lt=30, then=Value('MODERATE')),
+            When(max_depth_cm__lt=50, then=Value('SEVERE')),
+            default=Value('EXTREME'),
+            output_field=models.CharField(max_length=20),
+        ),
+        output_field=models.CharField(max_length=20, choices=SeverityLevel.choices),
+        db_persist=True,
+    )
+
+    area_ha = models.DecimalField(
+        max_digits=12,
+        decimal_places=4,
+        validators=[MinValueValidator(Decimal('0.0100'))],
+    )
+    data_source = models.CharField(
+        max_length=30,
+        choices=DataSource.choices,
+        null=True,
+        blank=True,
+    )
+    note = models.TextField(null=True, blank=True)
+    photos = models.JSONField(default=list)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.RESTRICT,
+        db_column='created_by',
+        related_name='created_flood_zones',
+    )
+    is_cancelled = models.BooleanField(default=False)  # Hủy mềm theo BR-08
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'flood_zones'
+        indexes = [
+            GistIndex(fields=['geom'], name='idx_flood_zones_geom'),
+            GistIndex(Transform('geom', 3405), name='idx_flood_zones_geom_3405'),
+            models.Index(
+                fields=['started_at', 'ended_at'],
+                name='idx_flood_zones_active_time',
+                condition=Q(is_cancelled=False),
+            ),
+            models.Index(
+                fields=['flood_event'],
+                name='idx_flood_zones_event',
+                condition=Q(is_cancelled=False),
+            ),
+            models.Index(
+                fields=['severity_level'],
+                name='idx_flood_zones_severity',
+                condition=Q(is_cancelled=False),
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(boundary_type__in=['SURVEYED', 'ESTIMATED']),
+                name='chk_fz_boundary_type',
+            ),
+            models.CheckConstraint(
+                condition=Q(estimated_radius_m__isnull=True) | Q(estimated_radius_m__gt=0),
+                name='chk_fz_estimated_radius',
+            ),
+            models.CheckConstraint(
+                condition=Q(max_depth_cm__gt=0) & Q(max_depth_cm__lte=300),
+                name='chk_fz_max_depth',
+            ),
+            models.CheckConstraint(
+                condition=Q(avg_depth_cm__isnull=True)
+                | (Q(avg_depth_cm__gt=0) & Q(avg_depth_cm__lte=F('max_depth_cm'))),
+                name='chk_fz_avg_depth',
+            ),
+            models.CheckConstraint(
+                condition=Q(area_ha__gte=Decimal('0.01')),
+                name='chk_fz_area_ha',
+            ),
+            models.CheckConstraint(
+                condition=Q(data_source__isnull=True)
+                | Q(data_source__in=['SURVEY', 'CITIZEN_REPORT', 'PHOTO', 'SENSOR']),
+                name='chk_fz_data_source',
+            ),
+            models.CheckConstraint(
+                condition=Q(geom__isvalid=True),
+                name='chk_fz_geom_valid',
+            ),
+            models.CheckConstraint(
+                condition=Q(ended_at__isnull=True) | Q(ended_at__gt=F('started_at')),
+                name='chk_fz_dates',
+            ),
+            models.CheckConstraint(
+                condition=Q(boundary_type='SURVEYED')
+                | (
+                    Q(boundary_type='ESTIMATED')
+                    & Q(center_point__isnull=False)
+                    & Q(estimated_radius_m__isnull=False)
+                ),
+                name='chk_fz_boundary_requirement',
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.code} ({self.severity_level})"

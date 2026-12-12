@@ -1,0 +1,21 @@
+import api from './api';
+import type { GeoJsonData } from '../types/gis';
+
+/**
+ * Tải GeoJSON FeatureCollection cho 1 lớp basemap.
+ * @param endpoint Đường dẫn tương đối, vd: '/basemap/floods/'
+ * @param bbox Chuỗi 'west,south,east,north' cho InBBoxFilter (tùy chọn)
+ * @param signal AbortSignal để hủy request cũ khi đổi khung nhìn
+ */
+export async function fetchBasemapLayer(
+  endpoint: string,
+  bbox: string | null = null,
+  signal?: AbortSignal
+): Promise<GeoJsonData> {
+  const params: Record<string, string> = {};
+  if (bbox) {
+    params.in_bbox = bbox;
+  }
+  const { data } = await api.get<GeoJsonData>(endpoint, { params, signal });
+  return data;
+}
