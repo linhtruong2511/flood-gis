@@ -2,7 +2,7 @@
 
 module.exports = {
   agent: "claude", // "claude" | "agy" (override with --agent <name>)
-  workspace: "../src", // the agent's cwd; generated code lands here
+  workspace: "..", // the agent's cwd; generated code lands here
 
   // Data files
   tasksFile: "tasks.json", // task list + status (the runner marks tasks done/blocked here)
@@ -26,6 +26,7 @@ module.exports = {
       "Read", "Glob", "Grep", "Edit", "Write",
       "Bash(node *)",
       "Bash(npm install*)", "Bash(npm test*)", "Bash(npm run *)",
+      "Bash(docker compose *)",
     ],
     deny: [
       "Bash(rm *)", "Bash(git push*)", "WebFetch", "WebSearch",
