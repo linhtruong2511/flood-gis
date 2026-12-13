@@ -344,8 +344,13 @@
         "frontend/src/components/map/FloodZonesLayer.tsx",
         "frontend/src/components/map/FloodZoneDetailModal.tsx"
       ],
-      "sensors": ["off-limits", "diff-sanity", "frontend-build"],
-      "effort": "medium"
+      "sensors": [
+        "off-limits",
+        "diff-sanity",
+        "frontend-build"
+      ],
+      "effort": "medium",
+      "base_commit": "8796710ca37e6737c27ec2396a3cd02f23110b76"
     },
     {
       "id": "T010",
@@ -366,7 +371,13 @@
         "frontend/src/services/floodService.ts",
         "frontend/src/pages/MapPage.tsx"
       ],
-      "sensors": ["off-limits", "docker-api-up", "backend-check", "backend-test", "frontend-build"],
+      "sensors": [
+        "off-limits",
+        "docker-api-up",
+        "backend-check",
+        "backend-test",
+        "frontend-build"
+      ],
       "allow_no_changes": true,
       "effort": "medium"
     },
@@ -387,7 +398,13 @@
         "backend/app/flood/views.py",
         "backend/app/flood/tests.py"
       ],
-      "sensors": ["off-limits", "diff-sanity", "docker-api-up", "backend-check", "backend-test"],
+      "sensors": [
+        "off-limits",
+        "diff-sanity",
+        "docker-api-up",
+        "backend-check",
+        "backend-test"
+      ],
       "effort": "high"
     },
     {
@@ -404,7 +421,13 @@
         "backend/app/flood/services.py",
         "backend/app/flood/tests.py"
       ],
-      "sensors": ["off-limits", "diff-sanity", "docker-api-up", "backend-check", "backend-test"],
+      "sensors": [
+        "off-limits",
+        "diff-sanity",
+        "docker-api-up",
+        "backend-check",
+        "backend-test"
+      ],
       "effort": "high"
     },
     {
@@ -424,7 +447,13 @@
         "backend/app/flood/tests.py",
         "backend/app/config/settings.py"
       ],
-      "sensors": ["off-limits", "diff-sanity", "docker-api-up", "backend-check", "backend-test"],
+      "sensors": [
+        "off-limits",
+        "diff-sanity",
+        "docker-api-up",
+        "backend-check",
+        "backend-test"
+      ],
       "effort": "high"
     },
     {
@@ -446,7 +475,11 @@
         "frontend/src/pages/MapPage.tsx",
         "frontend/src/index.css"
       ],
-      "sensors": ["off-limits", "diff-sanity", "frontend-build"],
+      "sensors": [
+        "off-limits",
+        "diff-sanity",
+        "frontend-build"
+      ],
       "effort": "high"
     },
     {
@@ -465,7 +498,11 @@
         "frontend/src/pages/MapPage.tsx",
         "frontend/src/index.css"
       ],
-      "sensors": ["off-limits", "diff-sanity", "frontend-build"],
+      "sensors": [
+        "off-limits",
+        "diff-sanity",
+        "frontend-build"
+      ],
       "effort": "medium"
     }
   ]
