@@ -1,3 +1,4 @@
+from datetime import datetime, timezone as dt_timezone
 import json
 import logging
 
@@ -8,6 +9,7 @@ from django.contrib.gis.db.models.functions import (
     MakeValid,
     Transform,
 )
+from django.core.cache import cache
 
 from basemap.models import (
     Buildings,
@@ -19,6 +21,7 @@ from .models import FloodZone
 
 logger = logging.getLogger(__name__)
 
+IMPACT_CACHE_TIMEOUT_SECONDS = 300
 _NON_CRITICAL_RANK = 999
 
 CRITICAL_ROAD_FCLASS_RANKS: dict[str, int] = {
@@ -325,13 +328,36 @@ def _get_affected_pois(
     return len(raw_pois), by_fclass, items
 
 
+def _build_impact_cache_key(
+    zone_id: int,
+    updated_at: datetime,
+    include_geom: bool,
+    limit: int | None,
+    offset: int,
+) -> str:
+    """Tạo khóa cache theo vùng ngập, thời điểm cập nhật và tham số truy vấn."""
+    updated_part = (
+        updated_at.astimezone(dt_timezone.utc).isoformat()
+        if updated_at.tzinfo is not None
+        else updated_at.isoformat()
+    )
+    limit_part = "all" if limit is None else str(limit)
+    return (
+        f"flood_zone_impact:zone={zone_id}"
+        f":updated={updated_part}"
+        f":geom={int(bool(include_geom))}"
+        f":limit={limit_part}"
+        f":offset={offset}"
+    )
+
+
 def get_flood_zone_spatial_impact(
     zone: FloodZone,
     include_geom: bool = True,
     limit: int | None = None,
     offset: int = 0,
 ):
-    """Tính toán tác động của 1 vùng ngập.
+    """Tính toán tác động của 1 vùng ngập (có cache theo zone.id, updated_at và tham số).
 
     - include_geom=True (mặc định): trả kèm GeoJSON đoạn đường/phần công trình bị ngập.
     - include_geom=False: bỏ qua Transform sang 4326 và serialize GeoJSON để giảm payload.
@@ -341,6 +367,20 @@ def get_flood_zone_spatial_impact(
         raise ValueError("offset must be >= 0")
     if limit is not None and limit < 0:
         raise ValueError("limit must be >= 0")
+
+    cache_key = None
+    if zone.id is not None and zone.updated_at is not None:
+        cache_key = _build_impact_cache_key(
+            zone_id=zone.id,
+            updated_at=zone.updated_at,
+            include_geom=include_geom,
+            limit=limit,
+            offset=offset,
+        )
+        cached_result = cache.get(cache_key)
+        if cached_result is not None:
+            logger.debug("Cache hit tác động vùng ngập key=%s", cache_key)
+            return cached_result
 
     zone_geo_3405 = zone.geom.transform(3405, clone=True)
 
@@ -361,7 +401,7 @@ def get_flood_zone_spatial_impact(
         zone, limit=limit, offset=offset
     )
 
-    return {
+    result = {
         "summary": {
             "total_affected_roads": total_roads,
             "total_flooded_roads_length_m": total_road_length_m,
@@ -378,6 +418,9 @@ def get_flood_zone_spatial_impact(
         "affected_buildings": affected_buildings,
         "affected_pois": affected_pois,
     }
+    if cache_key is not None:
+        cache.set(cache_key, result, timeout=IMPACT_CACHE_TIMEOUT_SECONDS)
+    return result
     
 # from flood.services import get_flood_zone_spatial_impact
 # zone = FloodZone.objects.all()[0]

@@ -819,6 +819,93 @@
         ]
       },
       "prompt": "Attempt 2/3 for task T012: [Cải tiến Backend] Nhóm thống kê theo fclass và ưu tiên đối tượng trọng yếu trong impact\n\nThe previous attempt failed automated sensor verification:\n[sensor:backend-test] `docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood` failed (exit 1):\nite-packages/django/db/models/base.py\", line 1253, in _do_insert\n    return manager._insert(\n           ^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/site-packages/django/db/models/manager.py\", line 87, in manager_method\n    return getattr(self.get_queryset(), name)(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/site-packages/django/db/models/query.py\", line 2166, in _insert\n    return query.get_compiler(using=using).execute_sql(returning_fields)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/site-packages/django/db/models/sql/compiler.py\", line 1959, in execute_sql\n    cursor.execute(sql, params)\n  File \"/usr/local/lib/python3.12/site-packages/django/db/backends/utils.py\", line 79, in execute\n    return self._execute_with_wrappers(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/site-packages/django/db/backends/utils.py\", line 92, in _execute_with_wrappers\n    return executor(sql, params, many, context)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/site-packages/django/db/backends/utils.py\", line 100, in _execute\n    with self.db.wrap_database_errors:\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/site-packages/django/db/utils.py\", line 94, in __exit__\n    raise dj_exc_value.with_traceback(traceback) from exc_value\n  File \"/usr/local/lib/python3.12/site-packages/django/db/backends/utils.py\", line 105, in _execute\n    return self.cursor.execute(sql, params)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/site-packages/psycopg/cursor.py\", line 117, in execute\n    raise ex.with_traceback(None)\ndjango.db.utils.DataError: value too long for type character varying(12)\n\n----------------------------------------------------------------------\nRan 19 tests in 1.692s\n\nFAILED (errors=2)\nDestroying test database for alias 'default'...\n\nInspect only the relevant files, fix the code without running shell commands, and reply with the result JSON.\n"
+    },
+    {
+      "task_id": "T013",
+      "attempt": 1,
+      "started_at": "2026-12-13T16:44:05.324Z",
+      "duration_s": 136,
+      "session_id": "d0dc6762-64cc-489d-aa0c-0e7b2d341a48",
+      "cost_usd": 0,
+      "usage": {
+        "input_tokens": 70285,
+        "output_tokens": 17049,
+        "thinking_tokens": 12365,
+        "cache_read_tokens": 254736,
+        "total_tokens": 87334
+      },
+      "outcome": "done",
+      "agent_output": {
+        "commands_run": [],
+        "files_created": [],
+        "files_modified": [
+          "backend/app/flood/services.py",
+          "backend/app/flood/tests.py"
+        ],
+        "needs_human": false,
+        "status": "done",
+        "summary": "Added Django cache (LocMemCache) support in get_flood_zone_spatial_impact keyed by zone.id, zone.updated_at (normalized to UTC ISO-8601), include_geom, limit, and offset with a 300-second timeout, plus unit and API tests verifying cache hits skip PostGIS queries and zone updates invalidate via updated_at. Note: tests were not executed here because code-only mode prohibits running shell commands."
+      },
+      "observed_changes": {
+        "created": [],
+        "modified": [
+          "backend/app/flood/services.py",
+          "backend/app/flood/tests.py"
+        ],
+        "deleted": []
+      },
+      "denials": [],
+      "verify": {
+        "ok": true,
+        "action": "done",
+        "sensors": [
+          {
+            "name": "off-limits",
+            "type": "off_limits",
+            "ok": true,
+            "action": "done",
+            "output_tail": "No off-limits files modified."
+          },
+          {
+            "name": "diff-sanity",
+            "type": "diff_sanity",
+            "ok": true,
+            "action": "done",
+            "output_tail": "2 workspace file(s) changed."
+          },
+          {
+            "name": "docker-api-up",
+            "type": "command",
+            "command": "docker compose -f backend/docker-compose.yml exec -T api true",
+            "exit_code": 0,
+            "duration_ms": 452,
+            "ok": true,
+            "action": "done",
+            "output_tail": "ok"
+          },
+          {
+            "name": "backend-check",
+            "type": "command",
+            "command": "docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py check",
+            "exit_code": 0,
+            "duration_ms": 2498,
+            "ok": true,
+            "action": "done",
+            "output_tail": "System check identified no issues (0 silenced)."
+          },
+          {
+            "name": "backend-test",
+            "type": "command",
+            "command": "docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood",
+            "exit_code": 0,
+            "duration_ms": 6942,
+            "ok": true,
+            "action": "done",
+            "output_tail": "ến đường bị ngập hợp lệ: 3\nSố công trình bị ngập hợp lệ: 3\nSố địa điểm nằm trong vùng ngập: 3\nSố tuyến đường bị ngập hợp lệ: 3\nSố công trình bị ngập hợp lệ: 3\nSố địa điểm nằm trong vùng ngập: 3\n.Số tuyến đường bị ngập hợp lệ: 7\nSố công trình bị ngập hợp lệ: 5\nSố địa điểm nằm trong vùng ngập: 7\n.Số tuyến đường bị ngập hợp lệ: 7\nSố công trình bị ngập hợp lệ: 5\nSố địa điểm nằm trong vùng ngập: 7\nSố tuyến đường bị ngập hợp lệ: 7\nSố công trình bị ngập hợp lệ: 5\nSố địa điểm nằm trong vùng ngập: 7\n.Số tuyến đường bị ngập hợp lệ: 1\nSố công trình bị ngập hợp lệ: 1\nSố địa điểm nằm trong vùng ngập: 2\n.Số tuyến đường bị ngập hợp lệ: 1\nSố công trình bị ngập hợp lệ: 1\nSố địa điểm nằm trong vùng ngập: 2\nCache hit tác động vùng ngập key=flood_zone_impact:zone=40:updated=2026-12-13T16:46:20.368955+00:00:geom=0:limit=1:offset=0\nSố tuyến đường bị ngập hợp lệ: 1\nSố công trình bị ngập hợp lệ: 1\nSố địa điểm nằm trong vùng ngập: 2\n.Số tuyến đường bị ngập hợp lệ: 1\nSố công trình bị ngập hợp lệ: 1\nSố địa điểm nằm trong vùng ngập: 2\nSố tuyến đường bị ngập hợp lệ: 2\nSố công trình bị ngập hợp lệ: 2\nSố địa điểm nằm trong vùng ngập: 4\nCache hit tác động vùng ngập key=flood_zone_impact:zone=41:updated=2026-12-13T16:46:20.477645+00:00:geom=0:limit=all:offset=0\n.Số tuyến đường bị ngập hợp lệ: 2\nSố công trình bị ngập hợp lệ: 2\nSố địa điểm nằm trong vùng ngập: 2\nSố tuyến đường bị ngập hợp lệ: 2\nSố công trình bị ngập hợp lệ: 2\nSố địa điểm nằm trong vùng ngập: 2\nSố tuyến đường bị ngập hợp lệ: 2\nSố công trình bị ngập hợp lệ: 2\nSố địa điểm nằm trong vùng ngập: 2\nSố tuyến đường bị ngập hợp lệ: 2\nSố công trình bị ngập hợp lệ: 2\nSố địa điểm nằm trong vùng ngập: 2\n.Số tuyến đường bị ngập hợp lệ: 1\nSố công trình bị ngập hợp lệ: 1\nSố địa điểm nằm trong vùng ngập: 2\nSố tuyến đường bị ngập hợp lệ: 1\nSố công trình bị ngập hợp lệ: 1\nSố địa điểm nằm trong vùng ngập: 2\n...\n----------------------------------------------------------------------\nRan 22 tests in 1.849s\n\nOK\nDestroying test database for alias 'default'..."
+          }
+        ]
+      },
+      "prompt": "# Task T013 (13/15): [Cải tiến Backend] Cache kết quả tính toán tác động không gian\n\nBổ sung caching cho kết quả impact tại backend/app/flood/services.py hoặc FloodZoneView.impact (backend/app/flood/views.py) bằng django.core.cache.cache (LocMemCache mặc định của Django) theo khóa chứa zone.id, zone.updated_at, include_geom, limit, offset để tránh chạy lại truy vấn PostGIS Intersection/MakeValid khi xem lại cùng vùng lũ. Bổ sung unit test trong backend/app/flood/tests.py chứng minh cache hit ở lần gọi thứ hai và tự động miss khi zone.updated_at thay đổi.\n\n## Acceptance criteria\n- Lần gọi thứ hai với cùng zone.id, updated_at và tham số truy vấn trả kết quả từ Django cache mà không lặp lại truy vấn PostGIS.\n- Khi FloodZone được cập nhật (updated_at thay đổi), cache key mới được sử dụng và trả dữ liệu mới.\n- `docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood` pass toàn bộ test cases.\n\n## Context files (inspect these first)\n- backend/app/flood/services.py\n- backend/app/flood/views.py\n- backend/app/flood/tests.py\n- backend/app/config/settings.py\n\n## Recent completed tasks (already in workspace)\n- T010: Reviewed backend/app/flood (views.py, serializers.py, services.py, urls.py, tests.py) and frontend/src (services/floodService.ts, pages/MapPage.tsx, types/gis.ts, components/map/FloodZoneDetailModal.tsx) in code-only mode; API endpoints, GeoJSON Feature/FeatureCollection schemas, and impact response contracts match with no integration discrepancies found.\n- T011: Updated get_flood_zone_spatial_impact in backend/app/flood/services.py (keeping include_geom=True default for Python callers while supporting include_geom, limit, and offset without altering summary aggregates), updated FloodZoneView.impact in backend/app/flood/views.py (defaulting HTTP ?include_geom to false and validating include_geom, limit, and offset query parameters), and added comprehensive unit and API tests in backend/app/flood/tests.py.\n- T012: Fixed osm_id test fixture values in backend/app/flood/tests.py to stay within the 12-character CharField limit while keeping summary.by_fclass statistics and critical/named priority sorting in backend/app/flood/services.py and full unit/API test coverage.\n\n## Project constraints\n- Read `AGENTS.md` and `docs/architecture.md` only if you need repo conventions; do NOT re-read `.harness/tasks.json` or `docs/tasks.md`.\n- Off-limits (do not modify): `data/**`, `.env`, `backend/.env`, `frontend/.env`, `backend/app/*/migrations/**`, `docs/db.sql`.\n- CODE-ONLY MODE: Do NOT run any shell/terminal commands, builds, tests, or checks (`run_command`, `Bash`, etc.). Only read, create, and edit source files. External harness sensors will run verification automatically after you finish.\n\n## Notes from the human\nDùng django.core.cache mặc định (LocMemCache); không thêm Redis, không sửa docker-compose.yml hay requirements.txt.\n\nYou have up to 3 attempts. When done, reply with the result JSON."
     }
   ]
 }

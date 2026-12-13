@@ -1,9 +1,11 @@
 from decimal import Decimal
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.gis.geos import (
     LineString, MultiLineString, MultiPolygon, Point, Polygon,
 )
+from django.core.cache import cache
 from django.db import connection
 from django.test import TestCase
 from django.urls import reverse
@@ -13,7 +15,7 @@ from rest_framework.test import APITestCase
 
 from basemap.models import Buildings, Pois, PoisA, Roads
 from flood.models import FloodEvent, FloodZone
-from flood.services import get_flood_zone_spatial_impact
+from flood.services import _build_impact_cache_key, get_flood_zone_spatial_impact
 from users.models import User
 
 
@@ -190,6 +192,84 @@ class FloodZoneImpactTest(TestCase):
             get_flood_zone_spatial_impact(self.zone, offset=-1)
         with self.assertRaises(ValueError):
             get_flood_zone_spatial_impact(self.zone, limit=-1)
+
+    def test_impact_cache_hit_skips_postgis_queries_for_same_params(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+        with self.assertNumQueries(4):
+            first = get_flood_zone_spatial_impact(
+                self.zone, include_geom=False, limit=1, offset=0
+            )
+
+        with (
+            patch("flood.services._get_affected_roads") as mock_roads,
+            patch("flood.services._get_affected_buildings") as mock_buildings,
+            patch("flood.services._get_affected_pois") as mock_pois,
+            self.assertNumQueries(0),
+        ):
+            second = get_flood_zone_spatial_impact(
+                self.zone, include_geom=False, limit=1, offset=0
+            )
+
+        mock_roads.assert_not_called()
+        mock_buildings.assert_not_called()
+        mock_pois.assert_not_called()
+        self.assertEqual(second, first)
+
+        # Tham số khác (include_geom=True) phải dùng cache key riêng và chạy lại truy vấn
+        with self.assertNumQueries(4):
+            with_geom = get_flood_zone_spatial_impact(
+                self.zone, include_geom=True, limit=1, offset=0
+            )
+        self.assertIsNotNone(with_geom["affected_roads"][0]["flooded_segment_geojson"])
+
+    def test_impact_cache_misses_when_zone_updated_at_changes(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+        old_updated_at = self.zone.updated_at
+        old_key = _build_impact_cache_key(
+            self.zone.id, old_updated_at, include_geom=False, limit=None, offset=0
+        )
+
+        with self.assertNumQueries(4):
+            first = get_flood_zone_spatial_impact(self.zone, include_geom=False)
+
+        self.assertEqual(first["summary"]["total_affected_roads"], 1)
+        self.assertEqual(first["summary"]["total_affected_buildings"], 1)
+        self.assertEqual(first["summary"]["total_affected_pois"], 2)
+        self.assertIsNotNone(cache.get(old_key))
+
+        # Mở rộng hình học và lưu lại để updated_at thay đổi -> tự động miss cache cũ
+        self.zone.geom = MultiPolygon(
+            Polygon.from_bbox((105.80, 21.00, 105.86, 21.06)), srid=4326
+        )
+        self.zone.save()
+        if self.zone.updated_at <= old_updated_at:
+            FloodZone.objects.filter(pk=self.zone.pk).update(
+                updated_at=old_updated_at + timedelta(seconds=1)
+            )
+            self.zone.refresh_from_db()
+
+        new_key = _build_impact_cache_key(
+            self.zone.id, self.zone.updated_at, include_geom=False, limit=None, offset=0
+        )
+        self.assertNotEqual(new_key, old_key)
+
+        with self.assertNumQueries(4):
+            updated = get_flood_zone_spatial_impact(self.zone, include_geom=False)
+
+        self.assertEqual(updated["summary"]["total_affected_roads"], 2)
+        self.assertEqual(updated["summary"]["total_affected_buildings"], 2)
+        self.assertEqual(updated["summary"]["total_affected_pois"], 4)
+        self.assertIsNotNone(cache.get(new_key))
+
+        with self.assertNumQueries(0):
+            cached_updated = get_flood_zone_spatial_impact(
+                self.zone, include_geom=False
+            )
+        self.assertEqual(cached_updated, updated)
 
 
 class FloodZoneImpactPriorityAndFclassTest(TestCase):
@@ -1100,3 +1180,51 @@ class FloodZoneImpactAPITest(APITestCase):
             [p["id"] for p in data["affected_pois"]],
             ["702", "701", "703", "704"],
         )
+
+    def test_impact_endpoint_uses_cache_and_invalidates_on_zone_update(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+        url = reverse("floodzone-impact", kwargs={"pk": self.zone.pk})
+        params = {"include_geom": "false", "limit": 2, "offset": 0}
+
+        first_resp = self.client.get(url, params)
+        self.assertEqual(first_resp.status_code, status.HTTP_200_OK)
+
+        with (
+            patch("flood.services._get_affected_roads") as mock_roads,
+            patch("flood.services._get_affected_buildings") as mock_buildings,
+            patch("flood.services._get_affected_pois") as mock_pois,
+        ):
+            second_resp = self.client.get(url, params)
+
+        self.assertEqual(second_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(second_resp.json(), first_resp.json())
+        mock_roads.assert_not_called()
+        mock_buildings.assert_not_called()
+        mock_pois.assert_not_called()
+
+        Roads.objects.create(
+            osm_id="505",
+            name="Duong moi",
+            code=5111,
+            bridge="F",
+            tunnel="F",
+            fclass="primary",
+            oneway="B",
+            maxspeed=50,
+            geom=MultiLineString(
+                LineString((105.801, 21.008), (105.808, 21.008)), srid=4326
+            ),
+        )
+        old_updated_at = self.zone.updated_at
+        self.zone.max_depth_cm = 45
+        self.zone.save()
+        if self.zone.updated_at <= old_updated_at:
+            FloodZone.objects.filter(pk=self.zone.pk).update(
+                updated_at=old_updated_at + timedelta(seconds=1)
+            )
+
+        third_resp = self.client.get(url, params)
+        self.assertEqual(third_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(third_resp.json()["summary"]["total_affected_roads"], 4)
