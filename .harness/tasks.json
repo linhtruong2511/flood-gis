@@ -466,7 +466,7 @@
         "Danh sách affected_roads, affected_buildings, affected_pois ưu tiên các đối tượng trọng yếu và có tên lên trước.",
         "`docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood` pass toàn bộ test cases."
       ],
-      "status": "pending",
+      "status": "done",
       "context_files": [
         "backend/app/flood/services.py",
         "backend/app/flood/tests.py"
@@ -480,7 +480,23 @@
       ],
       "effort": "high",
       "base_commit": "ebed0ddab3a8a7d4bafd360320665a36585b2500",
-      "attempts": 1
+      "attempts": 2,
+      "completed_at": "2026-12-13T16:44:04.628Z",
+      "blocked_reason": null,
+      "result": {
+        "commands_run": [],
+        "error": null,
+        "files_created": [],
+        "files_modified": [
+          "backend/app/flood/services.py",
+          "backend/app/flood/tests.py"
+        ],
+        "human_reason": null,
+        "needs_human": false,
+        "status": "done",
+        "summary": "Fixed osm_id test fixture values in backend/app/flood/tests.py to stay within the 12-character CharField limit while keeping summary.by_fclass statistics and critical/named priority sorting in backend/app/flood/services.py and full unit/API test coverage."
+      },
+      "commit": "52474be53358190345cf8dfeaf75a5ac232b8c30"
     },
     {
       "id": "T013",
