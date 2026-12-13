@@ -106,9 +106,42 @@
         "backend/app/flood/tests.py có test kiểm tra FloodZoneView list (FeatureCollection, ?flood_event=<id>, is_active, AllowAny).",
         "Lệnh `docker compose -f backend/docker-compose.yml exec -T api python manage.py test flood` pass 100% test cases với exit code 0."
       ],
-      "status": "pending",
+      "status": "done",
       "human_notes": "Bắt buộc chạy test trong container `api` qua Docker; không chạy python/pytest trực tiếp trên máy local.",
-      "base_commit": "c0edf0e999c4a0e629aec01691be4c1e492608e3"
+      "base_commit": "c0edf0e999c4a0e629aec01691be4c1e492608e3",
+      "attempts": 1,
+      "completed_at": "2026-12-13T16:12:31.891Z",
+      "blocked_reason": null,
+      "result": {
+        "commands_run": [
+          {
+            "command": "docker compose -f backend/docker-compose.yml ps",
+            "ok": true
+          },
+          {
+            "command": "docker compose -f backend/docker-compose.yml exec -T api python app/manage.py check",
+            "ok": true
+          },
+          {
+            "command": "docker compose -f backend/docker-compose.yml exec -T api python app/manage.py test flood -v 2",
+            "ok": true
+          },
+          {
+            "command": "docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood",
+            "ok": true
+          }
+        ],
+        "error": null,
+        "files_created": [],
+        "files_modified": [
+          "backend/app/flood/tests.py"
+        ],
+        "human_reason": null,
+        "needs_human": false,
+        "status": "done",
+        "summary": "Added anonymous API unit tests for FloodEventView list/retrieve and FloodZoneView list (GeoJSON FeatureCollection, ?flood_event filter, is_active, excluding cancelled/hidden zones) in backend/app/flood/tests.py; all 10 flood tests pass in Docker (using app/manage.py or -w /app/app since container WORKDIR is /app)."
+      },
+      "commit": "6bc192630da197f7874a1c9ce1dd9016b74f2112"
     },
     {
       "id": "T004",
