@@ -8,6 +8,7 @@ import MapView from '../components/map/MapView';
 import { fetchFloodEvents, fetchFloodZones } from '../services/floodService';
 import type {
   FloodEvent,
+  FloodImpactOverlayData,
   FloodZoneCollection,
   FloodZoneFeature,
 } from '../types/gis';
@@ -31,6 +32,7 @@ export default function MapPage() {
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
   const [focusedZone, setFocusedZone] = useState<FloodZoneFeature | null>(null);
   const [detailZoneId, setDetailZoneId] = useState<number | null>(null);
+  const [impactOverlay, setImpactOverlay] = useState<FloodImpactOverlayData | null>(null);
 
   const controllerRef = useRef<AbortController | null>(null);
 
@@ -97,6 +99,8 @@ export default function MapPage() {
   const handleSelectEvent = useCallback((eventId: number | null) => {
     setSelectedEventId(eventId);
     setFocusedZone(null);
+    setDetailZoneId(null);
+    setImpactOverlay(null);
   }, []);
 
   const handleFocusZone = useCallback(
@@ -106,16 +110,31 @@ export default function MapPage() {
       if (selectedEventId !== null && zone.properties?.flood_event !== selectedEventId) {
         setSelectedEventId(null);
       }
+      if (detailZoneId !== null && detailZoneId !== zone.id) {
+        setDetailZoneId(null);
+        setImpactOverlay(null);
+      }
     },
-    [selectedEventId]
+    [selectedEventId, detailZoneId]
   );
 
-  const handleOpenZoneDetail = useCallback((zoneId: number) => {
-    setDetailZoneId(zoneId);
-  }, []);
+  const handleOpenZoneDetail = useCallback(
+    (zoneId: number) => {
+      if (detailZoneId !== zoneId) {
+        setImpactOverlay(null);
+      }
+      setDetailZoneId(zoneId);
+    },
+    [detailZoneId]
+  );
 
   const handleCloseZoneDetail = useCallback(() => {
     setDetailZoneId(null);
+    setImpactOverlay(null);
+  }, []);
+
+  const handleImpactOverlayChange = useCallback((overlay: FloodImpactOverlayData | null) => {
+    setImpactOverlay(overlay);
   }, []);
 
   return (
@@ -145,6 +164,7 @@ export default function MapPage() {
           selectedEventId={selectedEventId}
           focusedZone={focusedZone}
           eventsById={eventsById}
+          impactOverlay={impactOverlay}
           onOpenZoneDetail={handleOpenZoneDetail}
         />
       </main>
@@ -152,6 +172,7 @@ export default function MapPage() {
       <FloodZoneDetailModal
         zoneId={detailZoneId}
         onClose={handleCloseZoneDetail}
+        onImpactOverlayChange={handleImpactOverlayChange}
       />
     </div>
   );

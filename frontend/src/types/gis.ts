@@ -150,12 +150,33 @@ export interface FloodZoneDetail extends Feature<MultiPolygon, FloodZoneDetailPr
   id: number;
 }
 
+export interface FclassRoadStat {
+  count: number;
+  total_length_m: number;
+}
+
+export interface FclassBuildingStat {
+  count: number;
+  total_area_m2: number;
+}
+
+export interface FclassPoiStat {
+  count: number;
+}
+
+export interface FloodZoneImpactByFclass {
+  roads: Record<string, FclassRoadStat>;
+  buildings: Record<string, FclassBuildingStat>;
+  pois: Record<string, FclassPoiStat>;
+}
+
 export interface FloodZoneImpactSummary {
   total_affected_roads: number;
   total_flooded_roads_length_m: number;
   total_affected_buildings: number;
   total_flooded_buildings_area_m2: number;
   total_affected_pois: number;
+  by_fclass?: FloodZoneImpactByFclass;
 }
 
 export interface AffectedRoad {
@@ -197,7 +218,21 @@ export interface FloodZoneImpact {
 }
 
 export interface FloodZoneImpactOptions {
+  includeGeom?: boolean;
   include_geom?: boolean;
   limit?: number;
   offset?: number;
+}
+
+export interface FloodImpactOverlayVisibility {
+  roads: boolean;
+  buildings: boolean;
+}
+
+export interface FloodImpactOverlayData {
+  zoneId: number;
+  zoneCode?: string;
+  roads: AffectedRoad[];
+  buildings: AffectedBuilding[];
+  visible: FloodImpactOverlayVisibility;
 }

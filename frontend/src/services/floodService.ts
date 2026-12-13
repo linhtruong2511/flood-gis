@@ -57,8 +57,9 @@ export async function fetchFloodZoneImpact(
   signal?: AbortSignal
 ): Promise<FloodZoneImpact> {
   const params: Record<string, boolean | number> = {};
-  if (options?.include_geom !== undefined) {
-    params.include_geom = options.include_geom;
+  const includeGeom = options?.includeGeom ?? options?.include_geom;
+  if (includeGeom !== undefined) {
+    params.include_geom = includeGeom;
   }
   if (options?.limit !== undefined) {
     params.limit = options.limit;
