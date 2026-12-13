@@ -13,3 +13,12 @@
   - **Click vào 1 Vùng lũ (Bản đồ)**: mở Leaflet Popup tóm tắt có nút **"Xem chi tiết"**; bấm nút này mới mở Modal thông tin chi tiết (`GET /api/v1/flood/zone/<id>/`) và tác động (`GET /api/v1/flood/zone/<id>/impact/`).
 - **Chiến lược triển khai**:
   - Thực hiện **Baseline trước** (`T001`–`T010` trong `.harness/tasks.json`), sau đó **cải thiện dần** phần tối ưu `impact` (`?include_geom`, cache, overlay bản đồ, lọc/tìm kiếm/legend ở `T011`–`T014`).
+
+## 2026-12-13: Quy ước môi trường & Harness (`.harness/`)
+- **Môi trường thực thi**:
+  - **Backend** (`backend/`): chạy bắt buộc qua Docker (`docker compose -f backend/docker-compose.yml exec -T api ...`).
+  - **Frontend** (`frontend/`) & **Harness** (`.harness/`): được phép chạy trực tiếp trên máy local (`node`, `npm`, `npx`).
+- **Cấu hình Harness**:
+  - Sử dụng `agent: "agy"` (`mode: "accept-edits"`), `workspace: ".."`, `verify: null`.
+  - Cô lập git checkpoint trên nhánh `harness-run` (không chạy checkpoint trực tiếp lên `main`).
+  - Các đường dẫn off-limits không tự ý chỉnh sửa: `data/`, `.env`, `backend/.env`, `frontend/.env`, `backend/app/*/migrations/`, `docs/db.sql`.

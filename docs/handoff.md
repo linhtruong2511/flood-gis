@@ -1,21 +1,18 @@
 # Handoff - Phiên làm việc gần nhất
 
-## Thời gian: 2026-12-13
+## Thời gian: 2026-12-13 (cập nhật)
 
 ## Những gì đã thực hiện
-- Phân tích hiện trạng `LayerControlPanel.tsx`, `MapPage.tsx`, `MapView.tsx`, `config/layers.ts` (Frontend) và `backend/app/flood/` (`models.py`, `views.py`, `serializers.py`, `services.py`, `urls.py`, `tests.py`), `backend/app/basemap/urls.py`.
-- Lập kế hoạch tổng thể vào `docs/tasks.md`.
-- Phân rã chi tiết toàn bộ công việc thành 14 task hợp lệ theo `.harness/schemas/tasks.schema.json` vào `.harness/tasks.json`:
-  - **Baseline (`T001`–`T010`)**:
-    - `T001`–`T002`: Lọc `FloodEventView` (`status=VISIBLE`, `zone_count`), chuẩn hóa `FloodZoneView` list sang GeoJSON `FeatureCollection` + filter `?flood_event=`, bổ sung test.
-    - `T003`–`T009`: Types & `floodService.ts`, dọn `MapPage.tsx`, thay `LayerControlPanel.tsx` bằng danh sách Đợt lũ/Vùng lũ, dùng `LayersControl` của Leaflet chọn basemap, vẽ layer vùng lũ + highlight đợt + popup nút "Xem chi tiết", xây `FloodZoneDetailModal.tsx` và CSS.
-    - `T010`: Kiểm tra `manage.py check`, `manage.py test flood` và build frontend trong Docker.
-  - **Cải thiện sau baseline (`T011`–`T014`)**:
-    - `T011`–`T012`: Tối ưu `impact` (`?include_geom=false|true`, thống kê theo `fclass`, cache theo `(zone.id, updated_at)`).
-    - `T013`–`T014`: Overlay đối tượng bị tác động lên bản đồ, tìm kiếm/lọc sidebar, fitBounds cả đợt lũ và legend mức độ ngập.
-- Ghi nhận các quyết định luồng dữ liệu & UX vào `docs/memory.md`.
+- Khởi tạo `.harness/` theo quy trình `harness-init` và cấu hình theo xác nhận của người dùng:
+  - Hoàn thiện `docs/architecture.md` (tech stack, sơ đồ `backend/` & `frontend/`, API `/api/v1/`, lệnh Docker backend & local frontend, danh sách vùng hạn chế).
+  - Cập nhật `.harness/skills/harness-init/SKILL.md`: Bước 2 hỏi **từng câu một**, hiển thị các phương án kèm lựa chọn `(Recommended)`.
+  - Cấu hình `.harness/config.js`: `agent: "agy"`, `workspace: ".."`, `agy.mode: "accept-edits"`, `verify: null`, bổ sung guardrails `permissions` + project constraints (`docker compose -f backend/docker-compose.yml exec -T api ...`, frontend chạy local, off-limits `data/`, `.env`, `backend/app/*/migrations/`, `docs/db.sql`).
+  - Tạo `.harness/package.json` và cài `ajv` vào `.harness/node_modules/`; reset `.harness/task_runs.json` về `{"runs": []}`; cập nhật `.gitignore` (`.harness/logs/`, `.harness/node_modules/`).
+  - Cập nhật `AGENTS.md` (bổ sung phần tham chiếu `docs/architecture.md` & `.harness/`) và đồng bộ 3 skill từ `.harness/skills/` sang `.agents/skills/`.
+  - Tách nhánh `harness-run` để cô lập checkpoint git khỏi `main`.
+- Đã kiểm tra trước đó (phiên lập kế hoạch): phân rã 14 task `T001`–`T014` trong `.harness/tasks.json` (tất cả đang `pending`).
 
 ## Lưu ý cho phiên tiếp theo
-- Hiện chưa chỉnh sửa code ứng dụng (`backend/` và `frontend/`); mới cập nhật tài liệu kế hoạch và `.harness/tasks.json`.
-- Lưu ý cấu hình `.harness/config.js` hiện đang để `workspace: "../src"`, cần kiểm tra/điều chỉnh nếu chạy tự động bằng `.harness/run.js`, hoặc triển khai trực tiếp từng task theo thứ tự từ `T001` -> `T010` (baseline) rồi đến `T011` -> `T014`.
-- Mọi lệnh chạy `python`, `npm`, test và build phải chạy qua `docker compose exec -T <service> ...` theo `AGENTS.md`.
+- Trong `.harness/tasks.json`, task `T010` vẫn còn mô tả cũ `"trong container frontend"` trong khi `backend/docker-compose.yml` chỉ có `db` và `api` còn frontend chạy local (`npm --prefix frontend run build`); cân nhắc cập nhật mô tả/human_notes của `T010` trước khi chạy tự động nếu cần.
+- Chạy harness từ root repo: `node .harness/run.js --dry-run` hoặc `node .harness/run.js --only T001`.
+- Mọi lệnh backend (`python`, `manage.py`) phải chạy qua `docker compose -f backend/docker-compose.yml exec -T api ...`; frontend (`node`, `npm`, `npx`) được phép chạy local theo `AGENTS.md`.

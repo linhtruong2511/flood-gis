@@ -15,30 +15,26 @@ Before asking questions or editing any file, inspect the project root:
 3. Tooling & runtime files (`package.json`, `pyproject.toml`, `requirements.txt`, `Dockerfile`, `docker-compose.yml`, `Makefile`, `.gitignore`).
 4. Git status & branches (`git status -s`, `git branch --show-current`).
 
-## Step 2: Ask Clarifying Questions
+## Step 2: Ask Clarifying Questions (One at a Time)
 
-Summarize what you found in 3–5 bullet points, then ask the user these essential questions (skip any already answered unambiguously in `AGENTS.md`/`CLAUDE.md`, or confirm them):
+Summarize what you found in 3–5 bullet points first, then clarify remaining decisions **one question at a time** (skip any already answered unambiguously in `AGENTS.md`/`CLAUDE.md`, or confirm them briefly):
 
-1. **Project Scope & Workspace (`config.workspace`)**:
-   - Should the coding agent work inside an isolated `src/` folder (`"../src"`) or across the project root (`".."`, e.g., `backend/` + `frontend/`)?
-   - Which directories/files are **off-limits** (e.g., `data/`, `infra/`, migrations, `.env`)?
-2. **Agent Backend & Permissions**:
-   - Default agent: `agy` (Antigravity CLI) or `claude` (Claude Code)? Any preferred `model` / `effort`?
-   - Permission mode: for `agy`, `accept-edits` (recommended) vs `auto` vs `plan`; for `claude`, which `Bash(...)` / tool patterns should be allowed or denied?
-3. **Execution & Verification Environment**:
-   - Do tests/builds run locally or inside Docker (e.g., `docker compose exec -T <service> ...`)?
-   - What command should `config.verify` run after each task (or `null` to let the agent run checks per task)?
-   - Are there forbidden commands (e.g., DB migrations, `rm`, `git push`, package installs without approval)?
-4. **Git Checkpoint Strategy**:
-   - Note: `checkpoint.js` runs `git add -A && git commit` in `config.workspace`, and `--reset` runs `git reset --hard` (after saving a `backup/<timestamp>` branch).
-   - If `workspace` is `".."` (the main git repo), ask whether the user wants a dedicated branch (e.g. `git checkout -b harness-run`) and whether `.harness/` should stay untracked/`.gitignore`d.
-5. **Agent Rule Integration & Skill Discovery**:
-   - Should we add a short note in `AGENTS.md` and/or `CLAUDE.md` reminding interactive/harness agents about `.harness/` (or `docs/architecture.md`)?
-   - Does the user also want `.harness/skills/` registered in `.agents/skills.json` (or linked into `.agents/skills/`) for automatic discovery by Antigravity?
-6. **Architecture Documentation**:
-   - Confirm creating `<project_root>/docs/architecture.md` (if missing) or updating it so every coding agent shares a consistent mental model of the system.
+- **Always ask 1 question per turn** — do NOT dump a multi-question list all at once.
+- **Offer concrete choices with a `(Recommended)` option** (prefer the interactive `ask_question` tool if available, otherwise a short numbered list marking the recommended choice).
+- Cover these topics sequentially as needed:
+  1. **Project Scope & Workspace (`config.workspace` & off-limits)**:
+     - Isolated `src/` (`"../src"`) vs full project root (`".."`, e.g., `backend/` + `frontend/`), plus any off-limits paths (`data/`, `.env`, `migrations/`, etc.).
+  2. **Agent Backend & Permissions**:
+     - `agy` (Antigravity CLI, e.g. `accept-edits` vs `auto` vs `plan`) vs `claude` (Claude Code), plus optional `model` / `effort`.
+  3. **Execution, Dependencies & Verification (`config.verify`)**:
+     - Local vs Docker runtime (`docker compose ... exec -T <service> ...`), forbidden commands, `config.verify` command (or `null`), and installing missing harness deps (e.g., `ajv`).
+  4. **Git Checkpoint Strategy**:
+     - Note: `checkpoint.js` runs `git add -A && git commit` in `config.workspace`, and `--reset` runs `git reset --hard` (after saving a `backup/<timestamp>` branch).
+     - Dedicated branch (e.g., `harness-run`) vs current branch, `.gitignore` rules for harness runtime files (`logs/`, `node_modules/`), and whether to clear old `task_runs.json`.
+  5. **Architecture Docs, Rules & Skill Discovery**:
+     - Creating/populating `<project_root>/docs/architecture.md`, adding a short reference in `AGENTS.md`/`CLAUDE.md`, and registering `.harness/skills/` in `.agents/skills/` (or `.agents/skills.json`).
 
-Do **not** modify `.harness/config.js`, `AGENTS.md`, `CLAUDE.md`, or `docs/architecture.md` until the user confirms their choices.
+Do **not** modify `.harness/config.js`, `AGENTS.md`, `CLAUDE.md`, or `docs/architecture.md` until all relevant choices are confirmed.
 
 ## Step 3: Apply Configuration & Docs
 

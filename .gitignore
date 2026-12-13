@@ -50,3 +50,7 @@ desktop.ini
 # Data
 data/
 logs
+
+# Harness runtime
+.harness/logs/
+.harness/node_modules/

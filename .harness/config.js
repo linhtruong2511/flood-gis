@@ -1,8 +1,8 @@
 // The knobs you design. Paths are relative to this harness/ folder.
 
 module.exports = {
-  agent: "claude", // "claude" | "agy" (override with --agent <name>)
-  workspace: "..", // the agent's cwd; generated code lands here
+  agent: "agy", // "claude" | "agy" (override with --agent <name>)
+  workspace: "..", // project root (backend/ + frontend/)
 
   // Data files
   tasksFile: "tasks.json", // task list + status (the runner marks tasks done/blocked here)
@@ -25,13 +25,20 @@ module.exports = {
     allow: [
       "Read", "Glob", "Grep", "Edit", "Write",
       "Bash(node *)",
-      "Bash(npm install*)", "Bash(npm test*)", "Bash(npm run *)",
-      "Bash(docker compose *)",
+      "Bash(npm --prefix frontend *)", "Bash(npm run *)", "Bash(npm test*)", "Bash(npx --prefix frontend *)",
+      "Bash(docker compose -f backend/docker-compose.yml ps*)",
+      "Bash(docker compose -f backend/docker-compose.yml logs*)",
+      "Bash(docker compose -f backend/docker-compose.yml exec -T api python manage.py check*)",
+      "Bash(docker compose -f backend/docker-compose.yml exec -T api python manage.py test*)",
     ],
     deny: [
       "Bash(rm *)", "Bash(git push*)", "WebFetch", "WebSearch",
-      // the harness owns the git history of src/ (checkpoints); the agent must not rewrite it
+      // the harness owns the git history of the workspace (checkpoints); the agent must not rewrite it
       "Bash(git commit*)", "Bash(git reset*)", "Bash(git checkout*)", "Bash(git clean*)", "Bash(git branch*)", "Bash(git tag*)",
+      // backend commands must run inside Docker, never directly on local host (see AGENTS.md)
+      "Bash(python*)", "Bash(pip*)", "Bash(conda*)", "Bash(pytest*)", "Bash(django-admin*)", "Bash(psql*)",
+      "Bash(docker compose * migrate*)", "Bash(docker compose * makemigrations*)",
+      "Bash(docker compose * down -v*)", "Bash(docker system prune*)",
     ],
   },
 
@@ -68,6 +75,11 @@ module.exports = {
       "",
       "## Acceptance criteria",
       ...task.acceptance_criteria.map((c) => `- ${c}`),
+      "",
+      "## Project constraints",
+      "- Read `AGENTS.md` and `docs/architecture.md` first.",
+      "- Backend checks/tests must run via `docker compose -f backend/docker-compose.yml exec -T api ...`; frontend runs locally (`npm --prefix frontend run build`).",
+      "- Off-limits (do not modify): `data/`, `.env`, `backend/.env`, `frontend/.env`, `backend/app/*/migrations/`, `docs/db.sql`.",
     ];
     if (task.human_notes) lines.push("", "## Notes from the human", task.human_notes);
     lines.push("", `You have up to ${maxAttempts} attempts. When done, reply with the result JSON.`);

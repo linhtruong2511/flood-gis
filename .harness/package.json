@@ -1,0 +1,11 @@
+{
+  "name": "project-harness",
+  "private": true,
+  "description": "Autonomous coding agent harness runner",
+  "scripts": {
+    "start": "node run.js"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1"
+  }
+}
