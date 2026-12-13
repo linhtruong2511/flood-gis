@@ -13,5 +13,6 @@
   - Ghi chú `-w /app/app` cho container `api` trong [`docs/architecture.md`](docs/architecture.md).
 
 ## Lưu ý cho phiên tiếp theo
-- Kiểm tra kết quả chạy thử `T009` với cấu hình harness mới (`node .harness/run.js --only T009`), sau đó có thể chạy tiếp `T010`–`T015` bằng `node .harness/run.js`.
+- Kiểm tra kết quả chạy thử `T009` thành công với cấu hình harness mới (`node .harness/run.js --only T009`, commit `64138ba`, thời gian 86s, `commands_run: []`, sensors `off-limits`, `diff-sanity`, `frontend-build` đều `ok`, `in: 53,088` / `out: 13,963` / `cache_read: 93,328` tokens).
+- Tiếp theo có thể chạy `node .harness/run.js` từ `T010`–`T015`.
 - Đảm bảo Docker services (`db`, `api`) đang chạy trước các task backend `T010`–`T013`.

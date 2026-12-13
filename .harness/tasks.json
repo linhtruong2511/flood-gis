@@ -337,7 +337,7 @@
         "Giao diện không vỡ layout hoặc tràn ngang trên màn hình <= 768px.",
         "Lệnh `npm --prefix frontend run build` thoát với mã 0."
       ],
-      "status": "pending",
+      "status": "done",
       "context_files": [
         "frontend/src/index.css",
         "frontend/src/components/map/LayerControlPanel.tsx",
@@ -350,7 +350,23 @@
         "frontend-build"
       ],
       "effort": "medium",
-      "base_commit": "8796710ca37e6737c27ec2396a3cd02f23110b76"
+      "base_commit": "8796710ca37e6737c27ec2396a3cd02f23110b76",
+      "attempts": 1,
+      "completed_at": "2026-12-13T16:31:44.978Z",
+      "blocked_reason": null,
+      "result": {
+        "commands_run": [],
+        "error": null,
+        "files_created": [],
+        "files_modified": [
+          "frontend/src/index.css"
+        ],
+        "human_reason": null,
+        "needs_human": false,
+        "status": "done",
+        "summary": "Added CSS styles in frontend/src/index.css for the flood event/zone accordion sidebar, severity and active/receded status badges, Leaflet popup detail button, and FloodZoneDetailModal (overlay, modal layout, metadata grid, photo gallery, impact summary cards, tabs, and scrollable tables) with responsive rules for viewports <= 768px."
+      },
+      "commit": "64138babe23642139ad61d9ff7ddc9230bf1beae"
     },
     {
       "id": "T010",
