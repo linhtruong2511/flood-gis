@@ -24,14 +24,16 @@ Use this skill when a task in `.harness/tasks.json` becomes `"blocked"`, fails v
 
 - **Retry only the blocked task** (after fixing the cause and optionally adding `human_notes`):
   ```bash
-  node .harness/run.js --only <TASK_ID>
+  npm --prefix .harness run only -- <TASK_ID>
+  # or with explicit agent:
+  npm --prefix .harness run agy -- --only <TASK_ID>
   ```
 - **Reset a task (and all later tasks) to its pre-task git checkpoint**:
   ```bash
-  node .harness/run.js --reset <TASK_ID>
+  npm --prefix .harness run reset -- <TASK_ID>
   ```
   `checkpoint.js` commits any uncommitted changes to a `backup/<timestamp>` branch before running `git reset --hard`.
 - **Reset everything back to baseline**:
   ```bash
-  node .harness/run.js --reset-all
+  npm --prefix .harness run reset:all
   ```

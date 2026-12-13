@@ -3,7 +3,16 @@
   "private": true,
   "description": "Autonomous coding agent harness runner",
   "scripts": {
-    "start": "node run.js"
+    "start": "node run.js",
+    "dry-run": "node run.js --dry-run",
+    "agy": "node run.js --agent agy",
+    "agy:dry-run": "node run.js --agent agy --dry-run",
+    "claude": "node run.js --agent claude",
+    "claude:dry-run": "node run.js --agent claude --dry-run",
+    "only": "node run.js --only",
+    "reset": "node run.js --reset",
+    "reset:all": "node run.js --reset-all",
+    "check": "node -c run.js && node -c config.js && node -c agy-cli.js && node -c claude-cli.js && node -c store.js && node -c checkpoint.js && node -c snapshot.js"
   },
   "dependencies": {
     "ajv": "^8.17.1"

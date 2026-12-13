@@ -32,4 +32,4 @@ Follow these rules to maximize unattended success rate:
 
 1. Present the proposed task list (`id`, `title`, key files, dependencies) or confirm edits before overwriting an existing `tasks.json` that already has `done`/`blocked` history.
 2. Write `.harness/tasks.json`.
-3. Validate by running `node .harness/run.js --dry-run` (or validating JSON against `.harness/schemas/tasks.schema.json`).
+3. Validate by running `npm --prefix .harness run dry-run` (or validating JSON against `.harness/schemas/tasks.schema.json`).

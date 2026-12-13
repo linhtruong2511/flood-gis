@@ -62,7 +62,7 @@ Once the user answers:
 
 ## Step 4: Verify Setup
 
-1. Check that `ajv` is resolvable by Node.js and CLI binaries (`agy` / `claude`) exist on `PATH`.
-2. Verify syntax of `.harness/config.js` (`node -c .harness/config.js`).
-3. Run `node .harness/run.js --dry-run` (if `tasks.json` exists) to confirm workspace path, prompt assembly, and schema loading.
+1. Check that dependencies in `.harness/package.json` (such as `ajv`) are installed (`npm --prefix .harness install` if missing) and CLI binaries (`agy` / `claude`) exist on `PATH`.
+2. Verify syntax of `.harness/` scripts (`npm --prefix .harness run check`).
+3. Run `npm --prefix .harness run dry-run` (or `agy:dry-run` / `claude:dry-run`) if `tasks.json` exists to confirm workspace path, prompt assembly, and schema loading.
 4. Report exact files created/updated and remind the user of git status / suggested commit message if the repo has uncommitted changes.

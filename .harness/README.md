@@ -27,25 +27,30 @@ When setting up or operating `.harness` in any project, point your AI assistant 
 
 ## Quick Usage
 
-Install `ajv` if not already resolvable by Node.js, then run from `.harness/` (or project root):
+Install dependencies once (`npm --prefix .harness install`), then run from `.harness/` (with `npm run ...`) or from project root (with `npm --prefix .harness run ...`):
 
 ```bash
+# Check JS syntax of all harness files
+npm --prefix .harness run check
+
 # Preview next task & prompts without calling any agent
-node .harness/run.js --dry-run
+npm --prefix .harness run dry-run
+npm --prefix .harness run agy:dry-run
+npm --prefix .harness run claude:dry-run
 
-# Run all pending tasks using config.agent
-node .harness/run.js
-
-# Override agent backend (claude | agy)
-node .harness/run.js --agent agy
+# Run all pending tasks (default config.agent, or force agy / claude)
+npm --prefix .harness start
+npm --prefix .harness run agy
+npm --prefix .harness run claude
 
 # Run a single task (or retry a blocked task)
-node .harness/run.js --only T001
+npm --prefix .harness run only -- T001
+npm --prefix .harness run agy -- --only T001
 
 # Override verification command or retry budget
-node .harness/run.js --verify "npm test" --max-attempts 5
+npm --prefix .harness start -- --verify "npm test" --max-attempts 5
 
 # Roll back workspace to before a task (creates a backup/<timestamp> git branch first)
-node .harness/run.js --reset T002
-node .harness/run.js --reset-all
+npm --prefix .harness run reset -- T002
+npm --prefix .harness run reset:all
 ```
