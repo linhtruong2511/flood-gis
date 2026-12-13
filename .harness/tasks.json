@@ -222,7 +222,8 @@
         "Hiển thị summary và danh sách affected_roads, affected_buildings, affected_pois theo từng tab.",
         "Đóng được modal bằng nút đóng, click backdrop hoặc phím Escape; `npm --prefix frontend run build` thoát với mã 0."
       ],
-      "status": "pending"
+      "status": "pending",
+      "base_commit": "e8bb15f2a4dd3825ff6579b974c6e30c7f789e19"
     },
     {
       "id": "T007",
