@@ -545,6 +545,97 @@
         ]
       },
       "prompt": "# Task T010 (10/15): [Baseline QA] Xác minh Docker backend và build TypeScript/Vite frontend\n\nRà soát nhanh tích hợp Baseline giữa backend (`backend/app/flood/`) và frontend (`frontend/src/`) xem có lệch contract hoặc lỗi tiềm ẩn nào không. Lưu ý: các lệnh kiểm tra Docker và Vite build sẽ do sensor tự động của harness thực thi ngay sau khi bạn trả kết quả; nếu sensor báo lỗi ở lần kiểm tra, hãy sửa code tương ứng.\n\n## Acceptance criteria\n- `docker compose -f backend/docker-compose.yml ps` xác nhận các service `db` và `api` đang chạy.\n- `docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py check` thoát với mã 0.\n- `docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood` pass toàn bộ test cases với mã 0.\n- `npm --prefix frontend run build` thoát với mã 0.\n\n## Context files (inspect these first)\n- backend/app/flood/views.py\n- backend/app/flood/serializers.py\n- backend/app/flood/tests.py\n- frontend/src/services/floodService.ts\n- frontend/src/pages/MapPage.tsx\n\n## Recent completed tasks (already in workspace)\n- T007: Updated frontend/src/components/map/MapView.tsx to use react-leaflet LayersControl and LayersControl.BaseLayer with BASE_TILE_LAYERS (OpenStreetMap checked by default), integrated FloodZonesLayer and BoundsController fitBounds on focusedZone changes, kept legacy basemap props optional for pre-T008 compatibility, and verified `npm --prefix frontend run build` exits with code 0.\n- T008: Replaced the basemap selector in LayerControlPanel.tsx with an accordion tree of FloodEvents and FloodZones (including an independent zones group, severity/status badges, reload button, and loading/error/empty states), rewired MapPage.tsx to fetch floodEvents and floodZones with AbortController and manage event selection, zone focus, and FloodZoneDetailModal, and removed unused legacy basemap props from MapView.tsx. Verified with npm --prefix frontend run build exiting 0.\n- T009: Added CSS styles in frontend/src/index.css for the flood event/zone accordion sidebar, severity and active/receded status badges, Leaflet popup detail button, and FloodZoneDetailModal (overlay, modal layout, metadata grid, photo gallery, impact summary cards, tabs, and scrollable tables) with responsive rules for viewports <= 768px.\n\n## Project constraints\n- Read `AGENTS.md` and `docs/architecture.md` only if you need repo conventions; do NOT re-read `.harness/tasks.json` or `docs/tasks.md`.\n- Off-limits (do not modify): `data/**`, `.env`, `backend/.env`, `frontend/.env`, `backend/app/*/migrations/**`, `docs/db.sql`.\n- CODE-ONLY MODE: Do NOT run any shell/terminal commands, builds, tests, or checks (`run_command`, `Bash`, etc.). Only read, create, and edit source files. External harness sensors will run verification automatically after you finish.\n\n## Notes from the human\nChế độ code-only: sensor sẽ tự chạy check/test Docker và frontend build; chỉ sửa code nếu phát hiện lỗi tích hợp hoặc sensor trả về lỗi.\n\nYou have up to 3 attempts. When done, reply with the result JSON."
+    },
+    {
+      "task_id": "T011",
+      "attempt": 1,
+      "started_at": "2026-12-13T16:38:08.696Z",
+      "duration_s": 151,
+      "session_id": "bcfc560c-e109-485d-b639-3b01380d5372",
+      "cost_usd": 0,
+      "usage": {
+        "input_tokens": 76937,
+        "output_tokens": 24431,
+        "thinking_tokens": 14888,
+        "cache_read_tokens": 530606,
+        "total_tokens": 101368
+      },
+      "outcome": "done",
+      "agent_output": {
+        "commands_run": [],
+        "error": null,
+        "files_created": [],
+        "files_modified": [
+          "backend/app/flood/services.py",
+          "backend/app/flood/views.py",
+          "backend/app/flood/tests.py"
+        ],
+        "human_reason": null,
+        "needs_human": false,
+        "status": "done",
+        "summary": "Updated get_flood_zone_spatial_impact in backend/app/flood/services.py (keeping include_geom=True default for Python callers while supporting include_geom, limit, and offset without altering summary aggregates), updated FloodZoneView.impact in backend/app/flood/views.py (defaulting HTTP ?include_geom to false and validating include_geom, limit, and offset query parameters), and added comprehensive unit and API tests in backend/app/flood/tests.py."
+      },
+      "observed_changes": {
+        "created": [],
+        "modified": [
+          "backend/app/flood/services.py",
+          "backend/app/flood/tests.py",
+          "backend/app/flood/views.py"
+        ],
+        "deleted": []
+      },
+      "denials": [],
+      "verify": {
+        "ok": true,
+        "action": "done",
+        "sensors": [
+          {
+            "name": "off-limits",
+            "type": "off_limits",
+            "ok": true,
+            "action": "done",
+            "output_tail": "No off-limits files modified."
+          },
+          {
+            "name": "diff-sanity",
+            "type": "diff_sanity",
+            "ok": true,
+            "action": "done",
+            "output_tail": "3 workspace file(s) changed."
+          },
+          {
+            "name": "docker-api-up",
+            "type": "command",
+            "command": "docker compose -f backend/docker-compose.yml exec -T api true",
+            "exit_code": 0,
+            "duration_ms": 485,
+            "ok": true,
+            "action": "done",
+            "output_tail": "ok"
+          },
+          {
+            "name": "backend-check",
+            "type": "command",
+            "command": "docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py check",
+            "exit_code": 0,
+            "duration_ms": 2907,
+            "ok": true,
+            "action": "done",
+            "output_tail": "System check identified no issues (0 silenced)."
+          },
+          {
+            "name": "backend-test",
+            "type": "command",
+            "command": "docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood",
+            "exit_code": 0,
+            "duration_ms": 6660,
+            "ok": true,
+            "action": "done",
+            "output_tail": "Found 16 test(s).\nSystem check identified no issues (0 silenced).\nCreating test database for alias 'default'...\n...Số tuyến đường bị ngập hợp lệ: 1\nSố công trình bị ngập hợp lệ: 0\nSố địa điểm nằm trong vùng ngập: 0\n....Số tuyến đường bị ngập hợp lệ: 3\nSố công trình bị ngập hợp lệ: 3\nSố địa điểm nằm trong vùng ngập: 3\nSố tuyến đường bị ngập hợp lệ: 3\nSố công trình bị ngập hợp lệ: 3\nSố địa điểm nằm trong vùng ngập: 3\n.Số tuyến đường bị ngập hợp lệ: 3\nSố công trình bị ngập hợp lệ: 3\nSố địa điểm nằm trong vùng ngập: 3\nSố tuyến đường bị ngập hợp lệ: 3\nSố công trình bị ngập hợp lệ: 3\nSố địa điểm nằm trong vùng ngập: 3\n..Số tuyến đường bị ngập hợp lệ: 3\nSố công trình bị ngập hợp lệ: 3\nSố địa điểm nằm trong vùng ngập: 3\nSố tuyến đường bị ngập hợp lệ: 3\nSố công trình bị ngập hợp lệ: 3\nSố địa điểm nằm trong vùng ngập: 3\nSố tuyến đường bị ngập hợp lệ: 3\nSố công trình bị ngập hợp lệ: 3\nSố địa điểm nằm trong vùng ngập: 3\nSố tuyến đường bị ngập hợp lệ: 3\nSố công trình bị ngập hợp lệ: 3\nSố địa điểm nằm trong vùng ngập: 3\nSố tuyến đường bị ngập hợp lệ: 3\nSố công trình bị ngập hợp lệ: 3\nSố địa điểm nằm trong vùng ngập: 3\n.Số tuyến đường bị ngập hợp lệ: 1\nSố công trình bị ngập hợp lệ: 1\nSố địa điểm nằm trong vùng ngập: 2\n.Số tuyến đường bị ngập hợp lệ: 2\nSố công trình bị ngập hợp lệ: 2\nSố địa điểm nằm trong vùng ngập: 2\nSố tuyến đường bị ngập hợp lệ: 2\nSố công trình bị ngập hợp lệ: 2\nSố địa điểm nằm trong vùng ngập: 2\nSố tuyến đường bị ngập hợp lệ: 2\nSố công trình bị ngập hợp lệ: 2\nSố địa điểm nằm trong vùng ngập: 2\nSố tuyến đường bị ngập hợp lệ: 2\nSố công trình bị ngập hợp lệ: 2\nSố địa điểm nằm trong vùng ngập: 2\n.Số tuyến đường bị ngập hợp lệ: 1\nSố công trình bị ngập hợp lệ: 1\nSố địa điểm nằm trong vùng ngập: 2\nSố tuyến đường bị ngập hợp lệ: 1\nSố công trình bị ngập hợp lệ: 1\nSố địa điểm nằm trong vùng ngập: 2\n...\n----------------------------------------------------------------------\nRan 16 tests in 1.429s\n\nOK\nDestroying test database for alias 'default'..."
+          }
+        ]
+      },
+      "prompt": "# Task T011 (11/15): [Cải tiến Backend] Tối ưu API impact với ?include_geom và phân trang limit/offset\n\nCập nhật get_flood_zone_spatial_impact trong backend/app/flood/services.py và FloodZoneView.impact trong backend/app/flood/views.py để hỗ trợ tham số include_geom (hàm service giữ mặc định include_geom=True cho tương thích ngược lời gọi Python nội bộ, còn HTTP endpoint ?include_geom mặc định false để response mở modal nhẹ) và tùy chọn limit/offset phân trang danh sách đối tượng. Khi include_geom=False, bỏ qua bước Transform sang 4326 và serialize GeoJSON (flooded_segment_geojson / flooded_part_geojson trả None hoặc không kèm nặng) nhưng vẫn tính đủ summary và thông số flooded_length_m / flooded_area_m2. Cập nhật backend/app/flood/tests.py kiểm chứng cả 2 chế độ và giữ test cũ pass.\n\n## Acceptance criteria\n- GET /api/v1/flood/zone/<id>/impact/ (hoặc ?include_geom=false) trả đủ summary, danh sách thuộc tính đường/công trình/POI mà không serialize GeoJSON hình học cắt được.\n- GET /api/v1/flood/zone/<id>/impact/?include_geom=true trả đầy đủ flooded_segment_geojson và flooded_part_geojson.\n- Hỗ trợ limit/offset hợp lệ mà không làm sai số tổng hợp trong summary.\n- `docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood` pass toàn bộ test cases.\n\n## Context files (inspect these first)\n- backend/app/flood/services.py\n- backend/app/flood/views.py\n- backend/app/flood/tests.py\n\n## Recent completed tasks (already in workspace)\n- T008: Replaced the basemap selector in LayerControlPanel.tsx with an accordion tree of FloodEvents and FloodZones (including an independent zones group, severity/status badges, reload button, and loading/error/empty states), rewired MapPage.tsx to fetch floodEvents and floodZones with AbortController and manage event selection, zone focus, and FloodZoneDetailModal, and removed unused legacy basemap props from MapView.tsx. Verified with npm --prefix frontend run build exiting 0.\n- T009: Added CSS styles in frontend/src/index.css for the flood event/zone accordion sidebar, severity and active/receded status badges, Leaflet popup detail button, and FloodZoneDetailModal (overlay, modal layout, metadata grid, photo gallery, impact summary cards, tabs, and scrollable tables) with responsive rules for viewports <= 768px.\n- T010: Reviewed backend/app/flood (views.py, serializers.py, services.py, urls.py, tests.py) and frontend/src (services/floodService.ts, pages/MapPage.tsx, types/gis.ts, components/map/FloodZoneDetailModal.tsx) in code-only mode; API endpoints, GeoJSON Feature/FeatureCollection schemas, and impact response contracts match with no integration discrepancies found.\n\n## Project constraints\n- Read `AGENTS.md` and `docs/architecture.md` only if you need repo conventions; do NOT re-read `.harness/tasks.json` or `docs/tasks.md`.\n- Off-limits (do not modify): `data/**`, `.env`, `backend/.env`, `frontend/.env`, `backend/app/*/migrations/**`, `docs/db.sql`.\n- CODE-ONLY MODE: Do NOT run any shell/terminal commands, builds, tests, or checks (`run_command`, `Bash`, etc.). Only read, create, and edit source files. External harness sensors will run verification automatically after you finish.\n\n## Notes from the human\nGiữ tương thích cho FloodZoneImpactTest.test_impact đang gọi trực tiếp get_flood_zone_spatial_impact(self.zone).\n\nYou have up to 3 attempts. When done, reply with the result JSON."
     }
   ]
 }

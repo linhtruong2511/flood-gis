@@ -111,6 +111,86 @@ class FloodZoneImpactTest(TestCase):
         self.assertCountEqual([p["name"] for p in result["affected_pois"]],
                               ["Trong vung", "Khuon vien"])
 
+    def test_impact_without_geom_skips_geojson_but_keeps_metrics(self):
+        with_geom = get_flood_zone_spatial_impact(self.zone, include_geom=True)
+        without_geom = get_flood_zone_spatial_impact(self.zone, include_geom=False)
+
+        self.assertEqual(without_geom["summary"], with_geom["summary"])
+        self.assertEqual(len(without_geom["affected_roads"]), 1)
+        road = without_geom["affected_roads"][0]
+        self.assertEqual(road["name"], "Duong ngap")
+        self.assertEqual(
+            road["flooded_length_m"],
+            with_geom["affected_roads"][0]["flooded_length_m"],
+        )
+        self.assertIsNone(road["flooded_segment_geojson"])
+
+        self.assertEqual(len(without_geom["affected_buildings"]), 1)
+        building = without_geom["affected_buildings"][0]
+        self.assertEqual(building["name"], "Nha ngap mot nua")
+        self.assertEqual(
+            building["flooded_area_m2"],
+            with_geom["affected_buildings"][0]["flooded_area_m2"],
+        )
+        self.assertIsNone(building["flooded_part_geojson"])
+
+    def test_impact_pagination_preserves_summary(self):
+        Roads.objects.create(
+            osm_id="3",
+            name="Duong ngap ngan",
+            code=5111,
+            bridge="F",
+            tunnel="F",
+            fclass="residential",
+            oneway="B",
+            maxspeed=40,
+            geom=MultiLineString(
+                LineString((105.802, 21.002), (105.804, 21.002)), srid=4326
+            ),
+        )
+        Buildings.objects.create(
+            osm_id="22",
+            name="Nha ngap toan bo",
+            code=1500,
+            fclass="building",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.802, 21.002, 105.804, 21.004)), srid=4326
+            ),
+        )
+
+        full = get_flood_zone_spatial_impact(self.zone, include_geom=False)
+        page1 = get_flood_zone_spatial_impact(
+            self.zone, include_geom=False, limit=1, offset=0
+        )
+        page2 = get_flood_zone_spatial_impact(
+            self.zone, include_geom=False, limit=1, offset=1
+        )
+        empty_page = get_flood_zone_spatial_impact(
+            self.zone, include_geom=False, limit=0, offset=0
+        )
+
+        self.assertEqual(full["summary"]["total_affected_roads"], 2)
+        self.assertEqual(full["summary"]["total_affected_buildings"], 2)
+        self.assertEqual(full["summary"]["total_affected_pois"], 2)
+
+        for paged in (page1, page2, empty_page):
+            self.assertEqual(paged["summary"], full["summary"])
+
+        self.assertEqual(len(page1["affected_roads"]), 1)
+        self.assertEqual(len(page2["affected_roads"]), 1)
+        self.assertEqual(
+            [r["id"] for r in page1["affected_roads"] + page2["affected_roads"]],
+            [r["id"] for r in full["affected_roads"]],
+        )
+        self.assertEqual(empty_page["affected_roads"], [])
+        self.assertEqual(empty_page["affected_buildings"], [])
+        self.assertEqual(empty_page["affected_pois"], [])
+
+        with self.assertRaises(ValueError):
+            get_flood_zone_spatial_impact(self.zone, offset=-1)
+        with self.assertRaises(ValueError):
+            get_flood_zone_spatial_impact(self.zone, limit=-1)
+
 
 class FloodZoneDetailAPITest(APITestCase):
     @classmethod
@@ -248,6 +328,7 @@ class FloodZoneDetailAPITest(APITestCase):
         data = response.json()
         self.assertEqual(data["summary"]["total_affected_roads"], 1)
         self.assertEqual(data["affected_roads"][0]["name"], "Pho Hue")
+        self.assertIsNone(data["affected_roads"][0]["flooded_segment_geojson"])
         self.assertIn("affected_buildings", data)
         self.assertIn("affected_pois", data)
 
@@ -494,3 +575,199 @@ class FloodZoneListAPITest(APITestCase):
         self.assertEqual(hidden_response.status_code, status.HTTP_200_OK)
         self.assertEqual(hidden_response.json()["type"], "FeatureCollection")
         self.assertEqual(hidden_response.json()["features"], [])
+
+
+class FloodZoneImpactAPITest(APITestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        ensure_basemap_tables()
+
+    def setUp(self):
+        self.user = User.objects.create(username="impact_api_tester")
+        now = timezone.now()
+        self.geom = MultiPolygon(
+            Polygon.from_bbox((105.80, 21.00, 105.81, 21.01)), srid=4326
+        )
+        self.zone = _create_test_zone(
+            self.user,
+            "FZ-IMP-001",
+            self.geom,
+            now - timedelta(hours=1),
+        )
+
+        road_defaults = dict(
+            code=5111,
+            bridge="F",
+            tunnel="F",
+            fclass="primary",
+            oneway="B",
+            maxspeed=50,
+        )
+        for osm_id, name, coords in (
+            ("501", "Duong 1", ((105.800, 21.002), (105.809, 21.002))),
+            ("502", "Duong 2", ((105.801, 21.004), (105.806, 21.004))),
+            ("503", "Duong 3", ((105.802, 21.006), (105.804, 21.006))),
+        ):
+            Roads.objects.create(
+                osm_id=osm_id,
+                name=name,
+                **road_defaults,
+                geom=MultiLineString(LineString(*coords), srid=4326),
+            )
+
+        for osm_id, name, bbox in (
+            ("601", "Cong trinh 1", (105.801, 21.001, 105.804, 21.003)),
+            ("602", "Cong trinh 2", (105.805, 21.001, 105.807, 21.003)),
+            ("603", "Cong trinh 3", (105.808, 21.001, 105.809, 21.002)),
+        ):
+            Buildings.objects.create(
+                osm_id=osm_id,
+                name=name,
+                code=1500,
+                fclass="building",
+                type="residential",
+                geom=MultiPolygon(Polygon.from_bbox(bbox), srid=4326),
+            )
+
+        Pois.objects.create(
+            osm_id="701",
+            name="Truong hoc",
+            code=2001,
+            fclass="school",
+            geom=Point(105.805, 21.005, srid=4326),
+        )
+        Pois.objects.create(
+            osm_id="702",
+            name="Benh vien",
+            code=2002,
+            fclass="hospital",
+            geom=Point(105.806, 21.006, srid=4326),
+        )
+        PoisA.objects.create(
+            osm_id="703",
+            name="Cong vien",
+            code=2003,
+            fclass="park",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.802, 21.007, 105.803, 21.008)), srid=4326
+            ),
+        )
+
+    def test_impact_default_and_include_geom_false_omit_geojson(self):
+        url = reverse("floodzone-impact", kwargs={"pk": self.zone.pk})
+
+        default_resp = self.client.get(url)
+        false_resp = self.client.get(url, {"include_geom": "false"})
+
+        self.assertEqual(default_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(false_resp.status_code, status.HTTP_200_OK)
+
+        default_data = default_resp.json()
+        false_data = false_resp.json()
+        self.assertEqual(default_data, false_data)
+
+        summary = default_data["summary"]
+        self.assertEqual(summary["total_affected_roads"], 3)
+        self.assertEqual(summary["total_affected_buildings"], 3)
+        self.assertEqual(summary["total_affected_pois"], 3)
+        self.assertGreater(summary["total_flooded_roads_length_m"], 0)
+        self.assertGreater(summary["total_flooded_buildings_area_m2"], 0)
+
+        for road in default_data["affected_roads"]:
+            self.assertGreater(road["flooded_length_m"], 0)
+            self.assertIsNone(road["flooded_segment_geojson"])
+
+        for building in default_data["affected_buildings"]:
+            self.assertGreater(building["flooded_area_m2"], 0)
+            self.assertIsNone(building["flooded_part_geojson"])
+
+        self.assertCountEqual(
+            [p["name"] for p in default_data["affected_pois"]],
+            ["Truong hoc", "Benh vien", "Cong vien"],
+        )
+
+    def test_impact_include_geom_true_returns_geojson(self):
+        url = reverse("floodzone-impact", kwargs={"pk": self.zone.pk})
+
+        light_data = self.client.get(url).json()
+        full_resp = self.client.get(url, {"include_geom": "true"})
+
+        self.assertEqual(full_resp.status_code, status.HTTP_200_OK)
+        full_data = full_resp.json()
+        self.assertEqual(full_data["summary"], light_data["summary"])
+
+        for road in full_data["affected_roads"]:
+            self.assertIsInstance(road["flooded_segment_geojson"], dict)
+            self.assertIn(
+                road["flooded_segment_geojson"]["type"],
+                ("LineString", "MultiLineString"),
+            )
+
+        for building in full_data["affected_buildings"]:
+            self.assertIsInstance(building["flooded_part_geojson"], dict)
+            self.assertIn(
+                building["flooded_part_geojson"]["type"],
+                ("Polygon", "MultiPolygon"),
+            )
+
+    def test_impact_pagination_limit_and_offset_preserve_summary(self):
+        url = reverse("floodzone-impact", kwargs={"pk": self.zone.pk})
+        full_data = self.client.get(url).json()
+
+        page1 = self.client.get(url, {"limit": 2, "offset": 0})
+        page2 = self.client.get(url, {"limit": 2, "offset": 2})
+        page_geom = self.client.get(
+            url, {"include_geom": "true", "limit": 1, "offset": 1}
+        )
+        zero_limit = self.client.get(url, {"limit": 0})
+
+        for resp in (page1, page2, page_geom, zero_limit):
+            self.assertEqual(resp.status_code, status.HTTP_200_OK)
+            self.assertEqual(resp.json()["summary"], full_data["summary"])
+
+        p1 = page1.json()
+        p2 = page2.json()
+        self.assertEqual(len(p1["affected_roads"]), 2)
+        self.assertEqual(len(p2["affected_roads"]), 1)
+        self.assertEqual(
+            [r["id"] for r in p1["affected_roads"] + p2["affected_roads"]],
+            [r["id"] for r in full_data["affected_roads"]],
+        )
+        self.assertEqual(len(p1["affected_buildings"]), 2)
+        self.assertEqual(len(p2["affected_buildings"]), 1)
+        self.assertEqual(
+            [b["id"] for b in p1["affected_buildings"] + p2["affected_buildings"]],
+            [b["id"] for b in full_data["affected_buildings"]],
+        )
+        self.assertEqual(len(p1["affected_pois"]), 2)
+        self.assertEqual(len(p2["affected_pois"]), 1)
+        self.assertEqual(
+            [(p["source"], p["id"]) for p in p1["affected_pois"] + p2["affected_pois"]],
+            [(p["source"], p["id"]) for p in full_data["affected_pois"]],
+        )
+
+        pg = page_geom.json()
+        self.assertEqual(len(pg["affected_roads"]), 1)
+        self.assertEqual(pg["affected_roads"][0]["id"], full_data["affected_roads"][1]["id"])
+        self.assertIsNotNone(pg["affected_roads"][0]["flooded_segment_geojson"])
+        self.assertEqual(len(pg["affected_buildings"]), 1)
+        self.assertIsNotNone(pg["affected_buildings"][0]["flooded_part_geojson"])
+
+        zl = zero_limit.json()
+        self.assertEqual(zl["affected_roads"], [])
+        self.assertEqual(zl["affected_buildings"], [])
+        self.assertEqual(zl["affected_pois"], [])
+
+    def test_impact_invalid_query_params_return_400(self):
+        url = reverse("floodzone-impact", kwargs={"pk": self.zone.pk})
+
+        for params in (
+            {"include_geom": "invalid"},
+            {"limit": "-1"},
+            {"limit": "abc"},
+            {"offset": "-2"},
+            {"offset": "xyz"},
+        ):
+            response = self.client.get(url, params)
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
