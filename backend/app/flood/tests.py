@@ -192,6 +192,285 @@ class FloodZoneImpactTest(TestCase):
             get_flood_zone_spatial_impact(self.zone, limit=-1)
 
 
+class FloodZoneImpactPriorityAndFclassTest(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        ensure_basemap_tables()
+
+    def setUp(self):
+        user = User.objects.create(username="priority_tester")
+        polygon = Polygon.from_bbox((105.80, 21.00, 105.81, 21.01))
+        self.zone = FloodZone.objects.create(
+            code="FZ-PRIO-001",
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=MultiPolygon(polygon, srid=4326),
+            started_at=timezone.now(),
+            max_depth_cm=45,
+            area_ha=Decimal("115.0000"),
+            created_by=user,
+        )
+
+        road_base = dict(code=5111, bridge="F", tunnel="F", oneway="B", maxspeed=50)
+        # Cố tình tạo đường vô danh residential dài hơn để kiểm tra thứ tự ưu tiên không bị chiều dài lấn át
+        Roads.objects.create(
+            osm_id="r-anon-long",
+            name=None,
+            fclass="residential",
+            **road_base,
+            geom=MultiLineString(
+                LineString((105.800, 21.001), (105.809, 21.001)), srid=4326
+            ),
+        )
+        Roads.objects.create(
+            osm_id="r-res-named",
+            name="Ngo 12",
+            fclass="residential",
+            **road_base,
+            geom=MultiLineString(
+                LineString((105.801, 21.002), (105.803, 21.002)), srid=4326
+            ),
+        )
+        Roads.objects.create(
+            osm_id="r-pri-anon",
+            name="",
+            fclass="primary",
+            **road_base,
+            geom=MultiLineString(
+                LineString((105.801, 21.003), (105.804, 21.003)), srid=4326
+            ),
+        )
+        Roads.objects.create(
+            osm_id="r-sec-named",
+            name="Pho Hue",
+            fclass="secondary",
+            **road_base,
+            geom=MultiLineString(
+                LineString((105.801, 21.004), (105.802, 21.004)), srid=4326
+            ),
+        )
+        Roads.objects.create(
+            osm_id="r-trunk",
+            name="Quoc lo 1A",
+            fclass="trunk",
+            **road_base,
+            geom=MultiLineString(
+                LineString((105.801, 21.005), (105.802, 21.005)), srid=4326
+            ),
+        )
+        Roads.objects.create(
+            osm_id="r-motorway",
+            name="Vanh dai 3",
+            fclass="motorway",
+            **road_base,
+            geom=MultiLineString(
+                LineString((105.801, 21.006), (105.802, 21.006)), srid=4326
+            ),
+        )
+        Roads.objects.create(
+            osm_id="r-unknown",
+            name=None,
+            fclass=None,
+            **road_base,
+            geom=MultiLineString(
+                LineString((105.801, 21.007), (105.802, 21.007)), srid=4326
+            ),
+        )
+
+        # Công trình: vô danh diện tích lớn < có tên thông thường < trọng yếu vô danh < trọng yếu có tên
+        Buildings.objects.create(
+            osm_id="b-anon-big",
+            name=None,
+            code=1500,
+            fclass="building",
+            type="residential",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.801, 21.001, 105.805, 21.005)), srid=4326
+            ),
+        )
+        Buildings.objects.create(
+            osm_id="b-normal",
+            name="Chung cu A",
+            code=1500,
+            fclass="building",
+            type="apartments",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.806, 21.001, 105.807, 21.002)), srid=4326
+            ),
+        )
+        Buildings.objects.create(
+            osm_id="b-school",
+            name="   ",
+            code=1500,
+            fclass="school",
+            type="school",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.807, 21.002, 105.808, 21.003)), srid=4326
+            ),
+        )
+        Buildings.objects.create(
+            osm_id="b-clinic",
+            name="Phong kham khu vuc",
+            code=1500,
+            fclass="building",
+            type="clinic",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.808, 21.003, 105.809, 21.004)), srid=4326
+            ),
+        )
+        Buildings.objects.create(
+            osm_id="b-hospital",
+            name="Benh vien Da khoa",
+            code=1500,
+            fclass="hospital",
+            type="hospital",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.808, 21.005, 105.809, 21.006)), srid=4326
+            ),
+        )
+
+        # POIs trên cả bảng Pois và PoisA
+        Pois.objects.create(
+            osm_id="p-anon-park",
+            name=None,
+            code=2000,
+            fclass="park",
+            geom=Point(105.802, 21.002, srid=4326),
+        )
+        Pois.objects.create(
+            osm_id="p-named-park",
+            name="Cong vien Thong Nhat",
+            code=2000,
+            fclass="park",
+            geom=Point(105.803, 21.003, srid=4326),
+        )
+        Pois.objects.create(
+            osm_id="p-police",
+            name=None,
+            code=2001,
+            fclass="police",
+            geom=Point(105.804, 21.004, srid=4326),
+        )
+        Pois.objects.create(
+            osm_id="p-kinder",
+            name="Mam non Hoa Mai",
+            code=2002,
+            fclass="kindergarten",
+            geom=Point(105.805, 21.005, srid=4326),
+        )
+        Pois.objects.create(
+            osm_id="p-fire",
+            name="PCCC Quan 1",
+            code=2003,
+            fclass="fire_station",
+            geom=Point(105.806, 21.006, srid=4326),
+        )
+        PoisA.objects.create(
+            osm_id="pa-hospital",
+            name="Benh vien Trung uong",
+            code=2004,
+            fclass="hospital",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.806, 21.007, 105.807, 21.008)), srid=4326
+            ),
+        )
+        PoisA.objects.create(
+            osm_id="pa-unknown",
+            name=None,
+            code=2005,
+            fclass="",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.804, 21.007, 105.805, 21.008)), srid=4326
+            ),
+        )
+
+    def test_priority_ordering_for_roads_buildings_and_pois(self):
+        result = get_flood_zone_spatial_impact(self.zone, include_geom=False)
+
+        self.assertEqual(
+            [r["id"] for r in result["affected_roads"]],
+            [
+                "r-motorway",
+                "r-trunk",
+                "r-sec-named",
+                "r-pri-anon",
+                "r-res-named",
+                "r-anon-long",
+                "r-unknown",
+            ],
+        )
+
+        self.assertEqual(
+            [b["id"] for b in result["affected_buildings"]],
+            [
+                "b-hospital",
+                "b-clinic",
+                "b-school",
+                "b-normal",
+                "b-anon-big",
+            ],
+        )
+
+        self.assertEqual(
+            [p["id"] for p in result["affected_pois"]],
+            [
+                "pa-hospital",
+                "p-fire",
+                "p-kinder",
+                "p-police",
+                "p-named-park",
+                "p-anon-park",
+                "pa-unknown",
+            ],
+        )
+
+    def test_summary_by_fclass_groups_counts_and_metrics_across_pagination(self):
+        full = get_flood_zone_spatial_impact(self.zone, include_geom=False)
+        paged = get_flood_zone_spatial_impact(
+            self.zone, include_geom=False, limit=2, offset=1
+        )
+
+        self.assertEqual(paged["summary"], full["summary"])
+
+        by_fclass = full["summary"]["by_fclass"]
+        self.assertEqual(set(by_fclass.keys()), {"roads", "buildings", "pois"})
+
+        self.assertEqual(by_fclass["roads"]["motorway"]["count"], 1)
+        self.assertEqual(by_fclass["roads"]["trunk"]["count"], 1)
+        self.assertEqual(by_fclass["roads"]["primary"]["count"], 1)
+        self.assertEqual(by_fclass["roads"]["secondary"]["count"], 1)
+        self.assertEqual(by_fclass["roads"]["residential"]["count"], 2)
+        self.assertEqual(by_fclass["roads"]["unknown"]["count"], 1)
+        self.assertEqual(
+            sum(group["count"] for group in by_fclass["roads"].values()),
+            full["summary"]["total_affected_roads"],
+        )
+        for group in by_fclass["roads"].values():
+            self.assertGreater(group["total_length_m"], 0)
+
+        self.assertEqual(by_fclass["buildings"]["hospital"]["count"], 1)
+        self.assertEqual(by_fclass["buildings"]["school"]["count"], 1)
+        self.assertEqual(by_fclass["buildings"]["building"]["count"], 3)
+        self.assertEqual(
+            sum(group["count"] for group in by_fclass["buildings"].values()),
+            full["summary"]["total_affected_buildings"],
+        )
+        for group in by_fclass["buildings"].values():
+            self.assertGreater(group["total_area_m2"], 0)
+
+        self.assertEqual(
+            by_fclass["pois"],
+            {
+                "hospital": {"count": 1},
+                "fire_station": {"count": 1},
+                "police": {"count": 1},
+                "kindergarten": {"count": 1},
+                "park": {"count": 2},
+                "unknown": {"count": 1},
+            },
+        )
+
+
 class FloodZoneDetailAPITest(APITestCase):
     @classmethod
     def setUpClass(cls):
@@ -771,3 +1050,53 @@ class FloodZoneImpactAPITest(APITestCase):
         ):
             response = self.client.get(url, params)
             self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_impact_endpoint_includes_by_fclass_and_priority_order(self):
+        # Thêm đường vô danh residential dài hơn và POI vô danh để kiểm tra qua HTTP
+        Roads.objects.create(
+            osm_id="504",
+            name=None,
+            code=5111,
+            bridge="F",
+            tunnel="F",
+            fclass="residential",
+            oneway="B",
+            maxspeed=40,
+            geom=MultiLineString(
+                LineString((105.800, 21.009), (105.810, 21.009)), srid=4326
+            ),
+        )
+        Pois.objects.create(
+            osm_id="704",
+            name=None,
+            code=2004,
+            fclass="bench",
+            geom=Point(105.803, 21.003, srid=4326),
+        )
+
+        url = reverse("floodzone-impact", kwargs={"pk": self.zone.pk})
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        data = response.json()
+        by_fclass = data["summary"]["by_fclass"]
+        self.assertEqual(by_fclass["roads"]["primary"]["count"], 3)
+        self.assertEqual(by_fclass["roads"]["residential"]["count"], 1)
+        self.assertEqual(by_fclass["buildings"]["building"]["count"], 3)
+        self.assertEqual(
+            by_fclass["pois"],
+            {
+                "hospital": {"count": 1},
+                "school": {"count": 1},
+                "park": {"count": 1},
+                "bench": {"count": 1},
+            },
+        )
+
+        # Các đường primary có tên phải đứng trước đường residential vô danh dài hơn
+        self.assertEqual(data["affected_roads"][-1]["id"], "504")
+        # POI ưu tiên hospital -> school -> park -> bench vô danh
+        self.assertEqual(
+            [p["id"] for p in data["affected_pois"]],
+            ["702", "701", "703", "704"],
+        )

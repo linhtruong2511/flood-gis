@@ -14,5 +14,6 @@
 
 ## Lưu ý cho phiên tiếp theo
 - Kiểm tra kết quả chạy thử `T009` thành công với cấu hình harness mới (`node .harness/run.js --only T009`, commit `64138ba`, thời gian 86s, `commands_run: []`, sensors `off-limits`, `diff-sanity`, `frontend-build` đều `ok`, `in: 53,088` / `out: 13,963` / `cache_read: 93,328` tokens).
-- Tiếp theo có thể chạy `node .harness/run.js` từ `T010`–`T015`.
+- Bổ sung giao diện web local portable cho `.harness/` ([`.harness/ui.js`](.harness/ui.js), [`.harness/ui/index.html`](.harness/ui/index.html), script `npm --prefix .harness run ui` tại `http://127.0.0.1:4310`) để theo dõi tiến độ task, timeline từng bước trong `.jsonl`, token usage, kết quả sensor, git diff và điều khiển runner / `human_notes`.
+- Hiện nhánh `harness-run` đang có tiến trình `run.js` chạy bên ngoài từ `T010` trở đi (`T010` đã pass tất cả 5 sensor).
 - Đảm bảo Docker services (`db`, `api`) đang chạy trước các task backend `T010`–`T013`.

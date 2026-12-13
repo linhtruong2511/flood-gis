@@ -1,0 +1,829 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Harness Monitor & Control</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --panel-2: #172033;
+      --border: #243047;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a78bfa;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 18px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .brand h1 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: 0.2px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 9px; border-radius: 999px;
+      font-size: 11px; font-weight: 600;
+      background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
+    }
+    .pill.ok { color: #86efac; border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.1); }
+    .pill.warn { color: #fcd34d; border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.1); }
+    .pill.err { color: #fca5a5; border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.12); }
+    .pill.info { color: #7dd3fc; border-color: rgba(56,189,248,0.4); background: rgba(56,189,248,0.1); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .dot.pulse { animation: pulse 1.4s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+    .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); color: #fff; }
+    button.primary { background: #0284c7; border-color: #0ea5e9; color: #fff; }
+    button.primary:hover:not(:disabled) { background: #0369a1; }
+    button.danger { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.45); color: #fca5a5; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+      padding: 12px 18px;
+      border-bottom: 1px solid var(--border);
+      background: #0e1526;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+    }
+    .kpi-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+    .kpi-val { font-size: 17px; font-weight: 700; margin-top: 2px; font-family: var(--mono); }
+    .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .bar { height: 5px; background: var(--panel-2); border-radius: 99px; overflow: hidden; margin-top: 6px; }
+    .bar > div { height: 100%; background: linear-gradient(90deg, #0ea5e9, #22c55e); transition: width .25s; }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      height: calc(100vh - 146px);
+      min-height: 480px;
+    }
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; height: auto; }
+    }
+    .sidebar {
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--panel);
+    }
+    .filters {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    input[type="text"], textarea, select {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 9px;
+      font-family: inherit;
+      font-size: 12px;
+    }
+    .filter-tabs { display: flex; gap: 5px; flex-wrap: wrap; }
+    .filter-tabs button { padding: 4px 8px; font-size: 11px; border-radius: 6px; }
+    .filter-tabs button.active { background: #0284c7; border-color: #38bdf8; color: #fff; }
+
+    .task-list { overflow-y: auto; flex: 1; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .task-card {
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      border-radius: 8px;
+      padding: 9px 10px;
+      cursor: pointer;
+      transition: border-color .15s;
+    }
+    .task-card:hover { border-color: #475569; }
+    .task-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(56,189,248,0.35); }
+    .task-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .task-id { font-family: var(--mono); font-weight: 700; color: var(--accent); font-size: 12px; }
+    .task-title { margin-top: 4px; font-weight: 600; font-size: 12.5px; }
+    .task-meta { margin-top: 6px; display: flex; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+
+    .main {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    .detail-head {
+      padding: 12px 18px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .detail-head h2 { margin: 0; font-size: 15px; }
+    .tabs {
+      display: flex;
+      gap: 4px;
+      padding: 0 18px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      padding: 9px 12px;
+      color: var(--muted);
+    }
+    .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+    .tab-body { flex: 1; overflow-y: auto; padding: 14px 18px; }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+    }
+    .card h3 { margin: 0 0 8px 0; font-size: 13px; color: var(--accent); }
+    .mono { font-family: var(--mono); }
+    pre {
+      background: #070b14;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      margin: 6px 0 0 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .attempt-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
+    .step-row {
+      display: grid;
+      grid-template-columns: 54px 135px 1fr 78px;
+      gap: 10px;
+      align-items: start;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .step-row:last-child { border-bottom: none; }
+    .step-row.forbidden { background: rgba(239,68,68,0.08); }
+    .step-idx { font-family: var(--mono); color: var(--muted); font-size: 11px; }
+    .step-tool { font-family: var(--mono); font-weight: 700; font-size: 11.5px; }
+    .step-dur { font-family: var(--mono); color: var(--muted); font-size: 11px; text-align: right; }
+    details summary { cursor: pointer; color: var(--muted); font-size: 11px; margin-top: 3px; }
+    .sensor-item {
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      background: var(--panel-2);
+    }
+    .sensor-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .list-clean { margin: 4px 0 0 18px; padding: 0; }
+    .list-clean li { margin-bottom: 3px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 780px) { .grid-2 { grid-template-columns: 1fr; } .step-row { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1 id="projectTitle">Harness Monitor</h1>
+      <span class="pill info" id="gitPill">git: -</span>
+      <span class="pill" id="modePill">-</span>
+      <span class="pill" id="runnerPill"><span class="dot"></span>Idle</span>
+    </div>
+    <div class="actions">
+      <button class="primary" id="btnRunAll">Run All Pending</button>
+      <button class="danger" id="btnStop" disabled>Stop Runner</button>
+      <button id="btnRefresh">Refresh</button>
+    </div>
+  </header>
+
+  <section class="kpis">
+    <div class="kpi">
+      <div class="kpi-label">Tiến độ Tasks</div>
+      <div class="kpi-val" id="kpiProgress">0 / 0</div>
+      <div class="bar"><div id="kpiBar" style="width:0%"></div></div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Input / Output Tokens</div>
+      <div class="kpi-val" id="kpiTokens">0 / 0</div>
+      <div class="kpi-sub" id="kpiCache">Cache: 0 · Thinking: 0</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Tổng thời gian chạy</div>
+      <div class="kpi-val" id="kpiDuration">0s</div>
+      <div class="kpi-sub" id="kpiAttempts">0 attempts</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Sensors cấu hình</div>
+      <div class="kpi-val" id="kpiSensorsCount">0</div>
+      <div class="kpi-sub" id="kpiSensorsList">-</div>
+    </div>
+  </section>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <div class="filters">
+        <input type="text" id="searchInput" placeholder="Tìm theo ID, tiêu đề, file..." />
+        <div class="filter-tabs" id="statusTabs">
+          <button data-status="all" class="active">All</button>
+          <button data-status="pending">Pending</button>
+          <button data-status="done">Done</button>
+          <button data-status="blocked">Blocked</button>
+        </div>
+      </div>
+      <div class="task-list" id="taskList"></div>
+    </aside>
+
+    <section class="main">
+      <div class="detail-head" id="detailHead">
+        <div>
+          <h2 id="detailTitle">Chọn một task để xem chi tiết</h2>
+          <div class="kpi-sub" id="detailSub"></div>
+        </div>
+        <div class="actions" id="detailActions"></div>
+      </div>
+
+      <div class="tabs" id="mainTabs">
+        <button class="tab-btn active" data-tab="timeline">Hành vi Agent (Timeline)</button>
+        <button class="tab-btn" data-tab="sensors">Sensors &amp; Kiểm chứng</button>
+        <button class="tab-btn" data-tab="diff">Diff &amp; Output</button>
+        <button class="tab-btn" data-tab="control">Cấu hình &amp; Điều khiển</button>
+      </div>
+
+      <div class="tab-body" id="tabBody"></div>
+    </section>
+  </main>
+
+  <script>
+    const state = {
+      data: null,
+      selectedTaskId: null,
+      selectedAttemptIdx: null,
+      filterStatus: "all",
+      search: "",
+      activeTab: "timeline",
+      logCache: new Map(),
+      diffCache: new Map(),
+      consoleLines: [],
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function esc(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function fmtNum(n) {
+      if (n == null) return "-";
+      if (n >= 1_000_000) return (n / 1_000_000).toFixed(2) + "M";
+      if (n >= 1_000) return (n / 1_000).toFixed(1) + "k";
+      return String(n);
+    }
+
+    function fmtDur(s) {
+      if (s == null) return "-";
+      if (s < 60) return s + "s";
+      const m = Math.floor(s / 60);
+      return `${m}m ${s % 60}s`;
+    }
+
+    function statusClass(st) {
+      if (st === "done" || st === "SUCCESS") return "ok";
+      if (st === "blocked" || st === "error" || st === "verify_failed" || st === "crashed") return "err";
+      if (st === "interrupted" || st === "needs_human") return "warn";
+      return "info";
+    }
+
+    async function api(url, opts) {
+      const res = await fetch(url, opts);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    async function ensureLog(logPath) {
+      if (!logPath) return null;
+      const running = state.data?.runner?.mode !== "idle" && state.data?.runner?.activeLogRel === logPath;
+      if (!running && state.logCache.has(logPath)) return state.logCache.get(logPath);
+      const trace = await api(`/api/log?path=${encodeURIComponent(logPath)}`);
+      state.logCache.set(logPath, trace);
+      return trace;
+    }
+
+    async function loadDiff(task) {
+      if (!task?.commit) return null;
+      const key = `${task.base_commit || ""}..${task.commit}`;
+      if (state.diffCache.has(key)) return state.diffCache.get(key);
+      const q = new URLSearchParams({ commit: task.commit, ...(task.base_commit ? { base: task.base_commit } : {}) });
+      const data = await api(`/api/diff?${q.toString()}`);
+      state.diffCache.set(key, data);
+      return data;
+    }
+
+    function renderHeaderAndKpis() {
+      const d = state.data;
+      if (!d) return;
+      $("projectTitle").textContent = `Harness Monitor · ${d.projectName}`;
+      $("gitPill").textContent = `git: ${d.git.branch}${d.git.dirtyCount ? ` (${d.git.dirtyCount} dirty)` : ""}`;
+      $("modePill").textContent = `${d.config.agent}${d.config.codeOnly ? " · code-only" : ""}`;
+
+      const r = d.runner;
+      const pill = $("runnerPill");
+      if (r.mode === "ui") {
+        pill.className = "pill warn";
+        pill.innerHTML = `<span class="dot pulse"></span>Running (UI)${r.only ? ` · ${esc(r.only)}` : ""}`;
+      } else if (r.mode === "external") {
+        pill.className = "pill warn";
+        pill.innerHTML = `<span class="dot pulse"></span>Running (External)${r.only ? ` · ${esc(r.only)}` : ""}`;
+      } else {
+        pill.className = "pill ok";
+        pill.innerHTML = `<span class="dot"></span>Idle`;
+      }
+
+      $("btnRunAll").disabled = r.mode !== "idle";
+      $("btnStop").disabled = r.mode !== "ui";
+
+      const s = d.summary;
+      $("kpiProgress").textContent = `${s.done} / ${s.total}`;
+      $("kpiBar").style.width = s.total ? `${Math.round((s.done / s.total) * 100)}%` : "0%";
+      $("kpiTokens").textContent = `${fmtNum(s.totalUsage.input_tokens)} / ${fmtNum(s.totalUsage.output_tokens)}`;
+      $("kpiCache").textContent = `Cache: ${fmtNum(s.totalUsage.cache_read_tokens)} · Thinking: ${fmtNum(s.totalUsage.thinking_tokens)}`;
+      $("kpiDuration").textContent = fmtDur(s.totalDurationS);
+      $("kpiAttempts").textContent = `${d.runs.length} attempts logged`;
+      $("kpiSensorsCount").textContent = String(d.config.sensors.length);
+      $("kpiSensorsList").textContent = d.config.sensors.map((x) => x.name).join(", ") || "-";
+    }
+
+    function renderSidebar() {
+      const d = state.data;
+      if (!d) return;
+      const runsByTask = new Map();
+      for (const r of d.runs) {
+        if (!runsByTask.has(r.task_id)) runsByTask.set(r.task_id, []);
+        runsByTask.get(r.task_id).push(r);
+      }
+
+      const q = state.search.trim().toLowerCase();
+      const filtered = d.tasks.filter((t) => {
+        if (state.filterStatus !== "all" && t.status !== state.filterStatus) return false;
+        if (!q) return true;
+        const hay = `${t.id} ${t.title} ${t.description} ${(t.context_files || []).join(" ")}`.toLowerCase();
+        return hay.includes(q);
+      });
+
+      const listEl = $("taskList");
+      listEl.innerHTML = "";
+      for (const t of filtered) {
+        const taskRuns = runsByTask.get(t.id) || [];
+        const latest = taskRuns[taskRuns.length - 1];
+        const totalTok = taskRuns.reduce((acc, r) => acc + (r.usage?.input_tokens || 0) + (r.usage?.output_tokens || 0), 0);
+        const totalDur = taskRuns.reduce((acc, r) => acc + (r.duration_s || 0), 0);
+        const isRunningThis = d.runner.mode !== "idle" && d.runner.only === t.id;
+
+        const card = document.createElement("div");
+        card.className = `task-card${state.selectedTaskId === t.id ? " selected" : ""}`;
+        card.onclick = () => {
+          state.selectedTaskId = t.id;
+          state.selectedAttemptIdx = null;
+          render();
+        };
+        card.innerHTML = `
+          <div class="task-top">
+            <span class="task-id">${esc(t.id)}</span>
+            <span class="pill ${isRunningThis ? "warn" : statusClass(t.status)}">
+              ${isRunningThis ? '<span class="dot pulse"></span>running' : esc(t.status)}
+            </span>
+          </div>
+          <div class="task-title">${esc(t.title)}</div>
+          <div class="task-meta">
+            <span>att:${taskRuns.length || t.attempts || 0}</span>
+            ${totalDur ? `<span>${fmtDur(totalDur)}</span>` : ""}
+            ${totalTok ? `<span>tok:${fmtNum(totalTok)}</span>` : ""}
+            ${latest?.verify ? `<span>sensors:${latest.verify.ok ? "ok" : "FAIL"}</span>` : ""}
+          </div>
+        `;
+        listEl.appendChild(card);
+      }
+    }
+
+    function summarizeParams(toolName, params) {
+      if (!params || typeof params !== "object") return "";
+      const p = params.Path || params.path || params.file_path || params.CommandLine || params.command || params.Target;
+      if (p) return String(p);
+      const str = JSON.stringify(params);
+      return str.length > 100 ? str.slice(0, 97) + "..." : str;
+    }
+
+    async function renderTabBody(task, taskRuns) {
+      const body = $("tabBody");
+      const rIdx = state.selectedAttemptIdx != null ? state.selectedAttemptIdx : Math.max(0, taskRuns.length - 1);
+      const activeRun = taskRuns[rIdx] || null;
+      const isLiveExternal =
+        state.data?.runner?.mode !== "idle" &&
+        state.data?.runner?.activeLogRel &&
+        (state.data?.runner?.only === task.id || (!activeRun && task.status === "pending" && task.base_commit));
+
+      if (state.activeTab === "timeline") {
+        let html = "";
+        if (taskRuns.length > 0) {
+          html += `<div class="attempt-bar"><span class="kpi-sub">Attempts:</span>`;
+          taskRuns.forEach((r, idx) => {
+            html += `<button class="${idx === rIdx ? "primary" : ""}" data-att="${idx}">#${r.attempt} · ${esc(r.outcome)} (${fmtDur(r.duration_s)})</button>`;
+          });
+          html += `</div>`;
+        }
+
+        const targetLog = isLiveExternal && !activeRun ? state.data.runner.activeLogRel : activeRun?.log_path;
+        if (activeRun) {
+          const u = activeRun.usage;
+          html += `
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center">
+                <div>
+                  <strong>Attempt #${activeRun.attempt}</strong>
+                  <span class="pill ${statusClass(activeRun.outcome)}" style="margin-left:6px">${esc(activeRun.outcome)}</span>
+                </div>
+                <div class="mono kpi-sub">
+                  ${fmtDur(activeRun.duration_s)}
+                  ${u ? ` · in:${fmtNum(u.input_tokens)} out:${fmtNum(u.output_tokens)} cache:${fmtNum(u.cache_read_tokens)} think:${fmtNum(u.thinking_tokens)}` : ""}
+                </div>
+              </div>
+              ${activeRun.denials?.length ? `<div class="pill err" style="margin-top:8px">Forbidden/Denied tools: ${esc(activeRun.denials.map((d) => d.tool_name).join(", "))}</div>` : ""}
+              ${activeRun.agent_output?.summary ? `<p style="margin:8px 0 0 0">${esc(activeRun.agent_output.summary)}</p>` : ""}
+            </div>
+          `;
+        } else if (isLiveExternal) {
+          html += `<div class="card"><span class="pill warn"><span class="dot pulse"></span>Đang theo dõi log realtime: <span class="mono">${esc(targetLog)}</span></span></div>`;
+        } else {
+          body.innerHTML = `<div class="card">Task này chưa có lượt chạy nào được ghi lại.</div>`;
+          return;
+        }
+
+        body.innerHTML = html + `<div class="card"><h3>Trace hành vi từng bước</h3><div id="traceBox" class="kpi-sub">Đang tải log .jsonl...</div></div>`;
+        body.querySelectorAll("[data-att]").forEach((btn) => {
+          btn.onclick = () => {
+            state.selectedAttemptIdx = Number(btn.dataset.att);
+            render();
+          };
+        });
+
+        if (!targetLog) {
+          $("traceBox").textContent = "Không tìm thấy file log .jsonl cho attempt này.";
+          return;
+        }
+        try {
+          const trace = await ensureLog(targetLog);
+          const box = $("traceBox");
+          if (!box) return;
+          if (!trace?.steps?.length) {
+            box.textContent = "Chưa có step nào được ghi trong log.";
+            return;
+          }
+          box.innerHTML = trace.steps
+            .map((st) => {
+              if (st.type === "tool") {
+                const cls = st.isForbidden ? "step-row forbidden" : "step-row";
+                const color = st.isForbidden ? "var(--red)" : st.error ? "var(--amber)" : "var(--accent)";
+                return `
+                  <div class="${cls}">
+                    <div class="step-idx">#${st.index}</div>
+                    <div class="step-tool" style="color:${color}">${st.isForbidden ? "FORBIDDEN " : ""}${esc(st.tool_name)}</div>
+                    <div>
+                      <div class="mono">${esc(summarizeParams(st.tool_name, st.parameters))}</div>
+                      ${st.output ? `<div class="kpi-sub">${esc(st.output)}</div>` : ""}
+                      ${st.error ? `<div style="color:#fca5a5">${esc(st.error)}</div>` : ""}
+                      <details><summary>Chi tiết parameters</summary><pre>${esc(JSON.stringify(st.parameters, null, 2))}</pre></details>
+                    </div>
+                    <div class="step-dur">${st.duration_seconds != null ? st.duration_seconds.toFixed(2) + "s" : esc(st.state || "")}</div>
+                  </div>
+                `;
+              }
+              if (st.type === "agent_response") {
+                const u = st.usage;
+                return `
+                  <div class="step-row">
+                    <div class="step-idx">#${st.index}</div>
+                    <div class="step-tool" style="color:var(--purple)">agent_think</div>
+                    <div>
+                      <div class="kpi-sub">${u ? `in:${fmtNum(u.input_tokens)} out:${fmtNum(u.output_tokens)} cache:${fmtNum(u.cache_read_tokens)} think:${fmtNum(u.thinking_tokens)}` : "response"}</div>
+                      ${st.text ? `<details><summary>Text output (${st.text.length} chars)</summary><pre>${esc(st.text)}</pre></details>` : ""}
+                    </div>
+                    <div class="step-dur">${st.duration_seconds != null ? st.duration_seconds.toFixed(2) + "s" : ""}</div>
+                  </div>
+                `;
+              }
+              return `
+                <div class="step-row">
+                  <div class="step-idx">#${st.index}</div>
+                  <div class="step-tool" style="color:var(--muted)">${esc(st.type)}</div>
+                  <div class="kpi-sub">state: ${esc(st.state || "-")}</div>
+                  <div class="step-dur">${st.duration_seconds != null ? st.duration_seconds.toFixed(2) + "s" : ""}</div>
+                </div>
+              `;
+            })
+            .join("");
+        } catch (err) {
+          const box = $("traceBox");
+          if (box) box.textContent = "Lỗi đọc log: " + err.message;
+        }
+        return;
+      }
+
+      if (state.activeTab === "sensors") {
+        if (!activeRun) {
+          body.innerHTML = `<div class="card">Chưa có kết quả sensor cho task này.</div>`;
+          return;
+        }
+        const obs = activeRun.observed_changes || { created: [], modified: [], deleted: [] };
+        const sensors = activeRun.verify?.sensors || [];
+        let html = `
+          <div class="card">
+            <h3>Observed Workspace Changes</h3>
+            <div class="grid-2">
+              <div><strong class="kpi-sub">Created (${obs.created.length})</strong><pre>${esc(obs.created.join("\n") || "(none)")}</pre></div>
+              <div><strong class="kpi-sub">Modified (${obs.modified.length}) / Deleted (${obs.deleted.length})</strong><pre>${esc([...obs.modified, ...obs.deleted.map((x) => "- " + x)].join("\n") || "(none)")}</pre></div>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Automated Sensors ${activeRun.verify ? `<span class="pill ${activeRun.verify.ok ? "ok" : "err"}">${activeRun.verify.ok ? "ALL PASSED" : "FAILED"}</span>` : `<span class="pill">legacy run (no sensor log)</span>`}</h3>
+        `;
+        if (!sensors.length) {
+          html += `<div class="kpi-sub">Attempt này chạy trước khi bật multi-sensor hoặc chưa kích hoạt sensor.</div>`;
+        } else {
+          for (const s of sensors) {
+            html += `
+              <div class="sensor-item">
+                <div class="sensor-head">
+                  <div>
+                    <strong class="mono">${esc(s.name)}</strong>
+                    <span class="pill" style="margin-left:6px">${esc(s.type)}</span>
+                    ${s.duration_ms != null ? `<span class="kpi-sub mono" style="margin-left:6px">${(s.duration_ms / 1000).toFixed(2)}s</span>` : ""}
+                  </div>
+                  <span class="pill ${s.ok ? "ok" : "err"}">${s.ok ? "OK" : `FAIL (exit ${s.exit_code ?? 1})`}</span>
+                </div>
+                ${s.command ? `<div class="mono kpi-sub" style="margin-top:5px">$ ${esc(s.command)}</div>` : ""}
+                ${s.output_tail ? `<pre>${esc(s.output_tail)}</pre>` : ""}
+              </div>
+            `;
+          }
+        }
+        html += `</div>`;
+        body.innerHTML = html;
+        return;
+      }
+
+      if (state.activeTab === "diff") {
+        let html = `<div class="card"><h3>Agent Output</h3><pre>${esc(JSON.stringify(activeRun?.agent_output ?? task.result ?? null, null, 2))}</pre></div>`;
+        if (!task.commit) {
+          body.innerHTML = html + `<div class="card">Task chưa có git checkpoint commit.</div>`;
+          return;
+        }
+        body.innerHTML = html + `<div class="card"><h3>Git Diff (${esc(task.base_commit?.slice(0, 7) || "")}..${esc(task.commit.slice(0, 7))})</h3><div id="diffBox" class="kpi-sub">Đang tải diff...</div></div>`;
+        try {
+          const diff = await loadDiff(task);
+          const box = $("diffBox");
+          if (box) box.innerHTML = `<pre>${esc(diff.stat)}</pre><pre>${esc(diff.patch || "(no diff)")}</pre>`;
+        } catch (err) {
+          const box = $("diffBox");
+          if (box) box.textContent = "Lỗi tải diff: " + err.message;
+        }
+        return;
+      }
+
+      if (state.activeTab === "control") {
+        const disabledEdit = state.data.runner.mode !== "idle";
+        body.innerHTML = `
+          <div class="card">
+            <h3>Mô tả &amp; Tiêu chí nghiệm thu</h3>
+            <p>${esc(task.description)}</p>
+            <strong class="kpi-sub">Acceptance criteria:</strong>
+            <ul class="list-clean">${(task.acceptance_criteria || []).map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
+            ${task.context_files?.length ? `<div style="margin-top:10px"><strong class="kpi-sub">Context files:</strong><pre>${esc(task.context_files.join("\n"))}</pre></div>` : ""}
+            ${task.sensors?.length ? `<div style="margin-top:10px"><strong class="kpi-sub">Configured sensors:</strong> <span class="mono">${esc(task.sensors.join(", "))}</span></div>` : ""}
+            ${task.blocked_reason ? `<div class="pill err" style="margin-top:10px;display:block">Blocked: ${esc(task.blocked_reason)}</div>` : ""}
+          </div>
+          <div class="card">
+            <h3>Điều chỉnh Task ${disabledEdit ? '<span class="pill warn">Khóa khi runner đang chạy</span>' : ""}</h3>
+            <div class="grid-2">
+              <div>
+                <label class="kpi-sub">Trạng thái</label>
+                <select id="editStatus" ${disabledEdit ? "disabled" : ""}>
+                  <option value="pending" ${task.status === "pending" ? "selected" : ""}>pending</option>
+                  <option value="done" ${task.status === "done" ? "selected" : ""}>done</option>
+                  <option value="blocked" ${task.status === "blocked" ? "selected" : ""}>blocked</option>
+                </select>
+              </div>
+              <div>
+                <label class="kpi-sub">Commit checkpoint</label>
+                <div class="mono kpi-sub" style="padding-top:8px">base: ${esc(task.base_commit?.slice(0, 10) || "-")} · done: ${esc(task.commit?.slice(0, 10) || "-")}</div>
+              </div>
+            </div>
+            <div style="margin-top:10px">
+              <label class="kpi-sub">Human notes (truyền vào prompt nếu chạy lại)</label>
+              <textarea id="editNotes" rows="3" ${disabledEdit ? "disabled" : ""}>${esc(task.human_notes || "")}</textarea>
+            </div>
+            <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
+              <button class="primary" id="btnSaveTask" ${disabledEdit ? "disabled" : ""}>Lưu thay đổi</button>
+              <span class="kpi-sub" id="saveMsg"></span>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Live Runner Console (UI-launched)</h3>
+            <pre id="consoleBox">${esc(state.consoleLines.map((c) => c.text).join("") || "(Chưa có log console từ UI runner)")}</pre>
+          </div>
+        `;
+        const saveBtn = $("btnSaveTask");
+        if (saveBtn) {
+          saveBtn.onclick = async () => {
+            try {
+              $("saveMsg").textContent = "Đang lưu...";
+              await api("/api/task/update", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  id: task.id,
+                  status: $("editStatus").value,
+                  human_notes: $("editNotes").value,
+                }),
+              });
+              $("saveMsg").textContent = "Đã lưu!";
+              await refreshState();
+            } catch (err) {
+              $("saveMsg").textContent = "Lỗi: " + err.message;
+            }
+          };
+        }
+      }
+    }
+
+    async function renderDetail() {
+      const d = state.data;
+      if (!d) return;
+      const task = d.tasks.find((t) => t.id === state.selectedTaskId) || d.tasks[0];
+      if (!task) {
+        $("detailTitle").textContent = "Không có task nào trong tasks.json";
+        $("tabBody").innerHTML = "";
+        return;
+      }
+      state.selectedTaskId = task.id;
+      const taskRuns = d.runs.filter((r) => r.task_id === task.id);
+
+      $("detailTitle").textContent = `${task.id} · ${task.title}`;
+      $("detailSub").textContent = `status: ${task.status} · attempts: ${taskRuns.length || task.attempts || 0}${task.effort ? ` · effort: ${task.effort}` : ""}`;
+
+      const actEl = $("detailActions");
+      actEl.innerHTML = "";
+      const btnRunOne = document.createElement("button");
+      btnRunOne.className = "primary";
+      btnRunOne.textContent = `Run ${task.id}`;
+      btnRunOne.disabled = d.runner.mode !== "idle" || task.status === "done";
+      btnRunOne.onclick = () => startRunner(task.id);
+      actEl.appendChild(btnRunOne);
+
+      await renderTabBody(task, taskRuns);
+    }
+
+    async function render() {
+      renderHeaderAndKpis();
+      renderSidebar();
+      await renderDetail();
+    }
+
+    async function refreshState() {
+      state.data = await api("/api/state");
+      if (state.data.console?.length && state.consoleLines.length === 0) {
+        state.consoleLines = state.data.console;
+      }
+      if (!state.selectedTaskId && state.data.tasks.length) {
+        const running = state.data.tasks.find((t) => t.status === "pending");
+        state.selectedTaskId = (running || state.data.tasks[0]).id;
+      }
+      await render();
+    }
+
+    async function startRunner(only) {
+      try {
+        state.consoleLines = [];
+        await api("/api/runner/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(only ? { only } : {}),
+        });
+        await refreshState();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    $("btnRunAll").onclick = () => startRunner(null);
+    $("btnStop").onclick = async () => {
+      try {
+        await api("/api/runner/stop", { method: "POST" });
+      } catch (err) {
+        alert(err.message);
+      }
+    };
+    $("btnRefresh").onclick = () => {
+      state.logCache.clear();
+      state.diffCache.clear();
+      refreshState();
+    };
+    $("searchInput").oninput = (e) => {
+      state.search = e.target.value;
+      renderSidebar();
+    };
+    $("statusTabs").querySelectorAll("button").forEach((b) => {
+      b.onclick = () => {
+        $("statusTabs").querySelectorAll("button").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        state.filterStatus = b.dataset.status;
+        renderSidebar();
+      };
+    });
+    $("mainTabs").querySelectorAll("button").forEach((b) => {
+      b.onclick = () => {
+        $("mainTabs").querySelectorAll("button").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        state.activeTab = b.dataset.tab;
+        renderDetail();
+      };
+    });
+
+    // Live updates via SSE
+    const es = new EventSource("/api/live");
+    es.addEventListener("state", (ev) => {
+      state.data = JSON.parse(ev.data);
+      if (!state.selectedTaskId && state.data.tasks.length) {
+        const running = state.data.tasks.find((t) => t.status === "pending");
+        state.selectedTaskId = (running || state.data.tasks[0]).id;
+      }
+      render();
+    });
+    es.addEventListener("console", (ev) => {
+      const entry = JSON.parse(ev.data);
+      state.consoleLines.push(entry);
+      if (state.consoleLines.length > 400) state.consoleLines.shift();
+      const box = $("consoleBox");
+      if (box) box.textContent = state.consoleLines.map((c) => c.text).join("");
+    });
+
+    refreshState();
+  </script>
+</body>
+</html>
