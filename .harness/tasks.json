@@ -3,158 +3,181 @@
   "tasks": [
     {
       "id": "T001",
-      "title": "[Backend Baseline] Lọc đợt lũ VISIBLE và đếm số vùng lũ trong FloodEventView",
-      "description": "Cập nhật backend/app/flood/views.py (FloodEventView) và backend/app/flood/serializers.py (FloodEventSerializer) để GET /api/v1/flood/event/ chỉ trả về các FloodEvent có status=FloodEvent.Status.VISIBLE, sắp xếp theo -started_at, và bổ sung trường zone_count đếm số FloodZone hợp lệ (is_cancelled=False) thuộc đợt lũ đó.",
+      "title": "[Backend Baseline] Lọc đợt lũ VISIBLE, đếm zone_count và phân quyền đọc FloodEventView",
+      "description": "Cập nhật backend/app/flood/views.py (FloodEventView) và backend/app/flood/serializers.py (FloodEventSerializer) để GET /api/v1/flood/event/ chỉ trả về các FloodEvent có status=FloodEvent.Status.VISIBLE, sắp xếp theo -started_at, bổ sung trường zone_count đếm số FloodZone hợp lệ (is_cancelled=False) qua related_name 'flood_zones', và đảm bảo get_permissions() cho phép AllowAny với action list và retrieve.",
       "acceptance_criteria": [
-        "FloodEventView.get_queryset() lọc status=FloodEvent.Status.VISIBLE, annotate zone_count với filter Q(flood_zones__is_cancelled=False) và sắp xếp theo -started_at.",
-        "FloodEventSerializer trả về đầy đủ các trường của FloodEvent kèm zone_count.",
-        "GET /api/v1/flood/event/ không trả về các FloodEvent có status=HIDDEN."
+        "FloodEventView.get_queryset() lọc status=FloodEvent.Status.VISIBLE, annotate zone_count=Count('flood_zones', filter=Q(flood_zones__is_cancelled=False)) và sắp xếp theo -started_at.",
+        "FloodEventView.get_permissions() trả về [AllowAny()] cho action 'list' và 'retrieve'.",
+        "FloodEventSerializer trả về đầy đủ các trường của FloodEvent kèm zone_count (read-only integer).",
+        "Lệnh `docker compose -f backend/docker-compose.yml exec -T api python manage.py check` thoát với mã 0."
       ],
       "status": "pending",
-      "human_notes": "Giai đoạn Baseline - không thay đổi database schema/migration."
+      "human_notes": "Giai đoạn Baseline - không thay đổi database schema/migration. Mọi lệnh Django chạy qua `docker compose -f backend/docker-compose.yml exec -T api ...`."
     },
     {
       "id": "T002",
-      "title": "[Backend Baseline] Chuẩn hóa GeoJSON FeatureCollection cho danh sách FloodZone",
-      "description": "Thêm FloodZoneListGeoSerializer kế thừa GeoFeatureModelSerializer trong backend/app/flood/serializers.py (geo_field='geom', id_field='id', fields gồm id, code, flood_event, boundary_type, severity_level, max_depth_cm, avg_depth_cm, area_ha, started_at, ended_at, is_active). Áp dụng serializer này cho action 'list' trong FloodZoneView, hỗ trợ lọc tùy chọn qua query param ?flood_event=<id>, và bổ sung unit tests trong backend/app/flood/tests.py.",
+      "title": "[Backend Baseline] Chuẩn hóa GeoJSON FeatureCollection cho FloodZoneView list và lọc ?flood_event=",
+      "description": "Thêm FloodZoneListGeoSerializer (kế thừa GeoFeatureModelSerializer) trong backend/app/flood/serializers.py với geo_field='geom', id_field='id', fields gồm id, code, flood_event, boundary_type, severity_level, max_depth_cm, avg_depth_cm, area_ha, started_at, ended_at, is_active (SerializerMethodField: obj.ended_at is None), geom. Cập nhật FloodZoneView trong backend/app/flood/views.py để dùng FloodZoneListGeoSerializer cho action 'list', hỗ trợ lọc tùy chọn qua query param ?flood_event=<id> trong get_queryset() (bỏ qua nếu không hợp lệ hoặc xử lý an toàn), và cập nhật get_permissions() trả về [AllowAny()] nhất quán cho ('list', 'retrieve', 'impact').",
       "acceptance_criteria": [
-        "GET /api/v1/flood/zone/ trả về chuẩn GeoJSON FeatureCollection với danh sách các vùng ngập hợp lệ (is_cancelled=False và flood_event null hoặc VISIBLE).",
-        "Hỗ trợ lọc ?flood_event=<id> trả về đúng các vùng thuộc đợt lũ tương ứng.",
-        "Unit tests trong backend/app/flood/tests.py kiểm tra FloodEventView list (chỉ VISIBLE, có zone_count) và FloodZoneView list (GeoJSON FeatureCollection + filter flood_event) đều pass."
+        "GET /api/v1/flood/zone/ trả về GeoJSON FeatureCollection gồm các vùng ngập hợp lệ (is_cancelled=False và flood_event null hoặc VISIBLE) với đầy đủ properties đã liệt kê và is_active.",
+        "GET /api/v1/flood/zone/?flood_event=<id> lọc đúng các vùng lũ thuộc đợt lũ có id tương ứng.",
+        "FloodZoneView.get_permissions() cho phép AllowAny cho cả 'list', 'retrieve' và 'impact'; action 'retrieve' vẫn giữ nguyên FloodZoneDetailSerializer.",
+        "Lệnh `docker compose -f backend/docker-compose.yml exec -T api python manage.py check` thoát với mã 0."
       ],
       "status": "pending",
-      "human_notes": "Giai đoạn Baseline - giữ nguyên FloodZoneDetailSerializer cho action retrieve."
+      "human_notes": "Giai đoạn Baseline - không thay đổi database schema/migration. Giữ nguyên FloodZoneDetailSerializer cho action retrieve."
     },
     {
       "id": "T003",
-      "title": "[Frontend Baseline] Định nghĩa TypeScript types và floodService",
-      "description": "Cập nhật frontend/src/types/gis.ts bổ sung các interface cho FloodEvent, FloodZoneProperties, FloodZoneFeature, FloodZoneCollection, FloodZoneDetail, FloodZoneImpact (khớp với payload backend từ /flood/event/, /flood/zone/, /flood/zone/<id>/, /flood/zone/<id>/impact/). Tạo mới frontend/src/services/floodService.ts sử dụng axios instance từ frontend/src/services/api.ts để cung cấp fetchFloodEvents, fetchFloodZones, fetchFloodZoneDetail, fetchFloodZoneImpact có hỗ trợ AbortSignal.",
+      "title": "[Backend Baseline] Bổ sung unit tests cho FloodEventView và FloodZoneView",
+      "description": "Cập nhật backend/app/flood/tests.py bổ sung các test case API (không phụ thuộc đăng nhập) kiểm tra GET /api/v1/flood/event/ (chỉ trả về VISIBLE, sắp xếp -started_at, zone_count không đếm vùng is_cancelled=True) và GET /api/v1/flood/zone/ (chuẩn GeoJSON FeatureCollection, lọc ?flood_event=<id>, loại trừ vùng is_cancelled=True và vùng thuộc đợt lũ HIDDEN, có is_active), đồng thời giữ toàn bộ test retrieve/impact hiện có đều pass.",
       "acceptance_criteria": [
-        "frontend/src/types/gis.ts định nghĩa đầy đủ type-safe cho đợt lũ, vùng lũ GeoJSON, chi tiết vùng lũ và impact.",
-        "frontend/src/services/floodService.ts export đủ 4 hàm gọi API có tham số AbortSignal.",
-        "TypeScript compile không báo lỗi ở các file types và service vừa tạo."
+        "backend/app/flood/tests.py có test kiểm tra FloodEventView list (VISIBLE, -started_at, zone_count chính xác).",
+        "backend/app/flood/tests.py có test kiểm tra FloodZoneView list (FeatureCollection, ?flood_event=<id>, is_active, AllowAny).",
+        "Lệnh `docker compose -f backend/docker-compose.yml exec -T api python manage.py test flood` pass 100% test cases với exit code 0."
       ],
-      "status": "pending"
+      "status": "pending",
+      "human_notes": "Bắt buộc chạy test trong container `api` qua Docker; không chạy python/pytest trực tiếp trên máy local."
     },
     {
       "id": "T004",
-      "title": "[Frontend Baseline] Dọn state basemap cũ và quản lý state Đợt lũ/Vùng lũ tại MapPage.tsx",
-      "description": "Cập nhật frontend/src/pages/MapPage.tsx: loại bỏ state và logic tự động gọi các lớp BASEMAP_LAYERS cũ (tránh gọi vào các endpoint basemap đang bị comment ở backend) cùng state chọn basemap tile cũ. Thay bằng state tải danh sách floodEvents và floodZones, quản lý selectedEventId (highlight đợt lũ), focusedZone (zoom tới vùng lũ), detailZoneId (mở modal chi tiết), hàm tải lại dữ liệu và cleanup AbortController.",
+      "title": "[Frontend Baseline] Bổ sung TypeScript types đợt lũ/vùng lũ và tạo floodService.ts",
+      "description": "Cập nhật frontend/src/types/gis.ts bổ sung các interface/type khớp payload backend: FloodEvent, FloodEventSummary, FloodZoneSeverity, FloodZoneProperties, FloodZoneFeature, FloodZoneCollection, FloodZoneDetail, FloodZoneImpact (summary, affected_roads, affected_buildings, affected_pois), giữ nguyên các type cũ đang được MapPage/LayerControlPanel sử dụng để không làm gãy build. Tạo mới frontend/src/services/floodService.ts dùng axios instance từ frontend/src/services/api.ts cung cấp fetchFloodEvents(signal?), fetchFloodZones(floodEventId?, signal?), fetchFloodZoneDetail(zoneId, signal?), fetchFloodZoneImpact(zoneId, options?, signal?).",
       "acceptance_criteria": [
-        "MapPage.tsx không còn gọi fetchBasemapLayer cho BASEMAP_LAYERS cũ.",
-        "MapPage.tsx tải đồng thời floodEvents và floodZones khi mount và hỗ trợ nút reload.",
-        "Quản lý đầy đủ các callback: onSelectEvent, onFocusZone, onOpenZoneDetail, onCloseZoneDetail."
+        "frontend/src/types/gis.ts định nghĩa đầy đủ type-safe cho FloodEvent, FloodZone GeoJSON, FloodZoneDetail và FloodZoneImpact.",
+        "frontend/src/services/floodService.ts export đủ 4 hàm gọi đúng endpoint /flood/event/, /flood/zone/, /flood/zone/<id>/, /flood/zone/<id>/impact/ và truyền AbortSignal.",
+        "Lệnh `npm --prefix frontend run build` (`tsc --noEmit && vite build`) thoát với mã 0."
       ],
       "status": "pending"
     },
     {
       "id": "T005",
-      "title": "[Frontend Baseline] Thay thế nội dung LayerControlPanel.tsx bằng Đợt lũ và Vùng lũ",
-      "description": "Xóa toàn bộ nội dung chọn bản đồ nền và danh sách các lớp basemap hiện tại trong frontend/src/components/map/LayerControlPanel.tsx. Xây dựng giao diện mới hiển thị danh sách các đợt lũ (FloodEvent) và các vùng lũ (FloodZone) trực thuộc (bao gồm nhóm 'Vùng lũ độc lập' nếu có vùng flood_event=null). Khi click vào 1 đợt lũ: chọn/bỏ chọn đợt lũ để highlight cả đợt lũ trên bản đồ và mở rộng danh sách vùng lũ. Khi click vào 1 vùng lũ ở sidebar: chỉ gọi onFocusZone để bản đồ tự động zoom tới vùng lũ đó (không mở modal).",
+      "title": "[Frontend Baseline] Tạo component FloodZonesLayer.tsx vẽ vùng lũ, highlight đợt lũ và Popup",
+      "description": "Tạo mới frontend/src/components/map/FloodZonesLayer.tsx nhận dữ liệu FloodZoneCollection (hoặc danh sách FloodZoneFeature), selectedEventId, focusedZoneId (hoặc focusedZone), eventsById (hoặc tên đợt lũ) và callback onOpenZoneDetail(zoneId). Render GeoJSON polygons tô màu theo severity_level (LIGHT, MODERATE, SEVERE, EXTREME); khi có selectedEventId thì highlight các vùng thuộc đợt lũ đó (viền đậm, fillOpacity cao) và làm dịu các vùng khác; nhấn mạnh vùng đang focus. Khi click lên vùng lũ trên bản đồ, hiển thị Leaflet Popup tóm tắt (mã vùng, tên đợt lũ hoặc Độc lập, mức độ ngập, độ sâu tối đa, diện tích ha, trạng thái Đang ngập/Đã rút) kèm nút 'Xem chi tiết' kích hoạt onOpenZoneDetail(zoneId).",
       "acceptance_criteria": [
-        "Nội dung cũ (tile-grid bản đồ nền, bbox-toggle, BASEMAP_LAYERS) được xóa hoàn toàn khỏi LayerControlPanel.tsx.",
-        "Hiển thị danh sách đợt lũ kèm số lượng vùng lũ, trạng thái loading/error/rỗng và nút tải lại.",
-        "Click vào đợt lũ highlight/chọn đợt lũ đó; click vào vùng lũ trong sidebar chỉ kích hoạt zoom tới vùng lũ."
+        "frontend/src/components/map/FloodZonesLayer.tsx render đầy đủ polygon vùng lũ từ GeoJSON với màu phân biệt theo 4 mức độ severity_level.",
+        "Khi chọn selectedEventId, các vùng thuộc đợt lũ được làm nổi bật và các vùng khác giảm độ nổi bật.",
+        "Click polygon vùng lũ mở Leaflet Popup tóm tắt có nút 'Xem chi tiết' gọi đúng onOpenZoneDetail(zoneId).",
+        "Lệnh `npm --prefix frontend run build` thoát với mã 0."
       ],
       "status": "pending"
     },
     {
       "id": "T006",
-      "title": "[Frontend Baseline] Dùng LayersControl của Leaflet để chọn bản đồ nền trong MapView.tsx",
-      "description": "Cập nhật frontend/src/components/map/MapView.tsx để tích hợp LayersControl và LayersControl.BaseLayer có sẵn của react-leaflet với danh sách BASE_TILE_LAYERS từ frontend/src/config/layers.ts (OpenStreetMap mặc định checked, CartoDB Sáng, CartoDB Tối, Vệ tinh Esri). Loại bỏ việc render BASEMAP_LAYERS cũ và các props không còn dùng.",
+      "title": "[Frontend Baseline] Tạo FloodZoneDetailModal.tsx hiển thị chi tiết vùng lũ và tác động",
+      "description": "Tạo mới frontend/src/components/map/FloodZoneDetailModal.tsx nhận zoneId (number | null) và onClose(). Khi zoneId !== null, gọi đồng thời fetchFloodZoneDetail(zoneId, signal) và fetchFloodZoneImpact(zoneId, undefined, signal) với AbortController để hủy request cũ khi đổi vùng hoặc đóng modal. Hiển thị đầy đủ thông tin vùng lũ (mã, đợt lũ, loại ranh giới, tâm/bán kính ước lượng nếu boundary_type='ESTIMATED', độ sâu max/TB, diện tích ha, mức độ ngập, trạng thái Đang ngập/Đã rút, thời gian bắt đầu/kết thúc, nguồn dữ liệu, người tạo, ghi chú, hình ảnh) và phần tác động baseline gồm thẻ tổng quan summary + 3 tab (Đường giao thông, Công trình, Địa điểm POI) có trạng thái loading/lỗi riêng biệt với phần thông tin chi tiết. Hỗ trợ đóng modal bằng nút đóng, click overlay và phím Escape.",
       "acceptance_criteria": [
-        "MapView.tsx hiển thị bộ chọn basemap mặc định của Leaflet (LayersControl) ở góc bản đồ với 4 lớp nền từ BASE_TILE_LAYERS.",
-        "Người dùng có thể chuyển đổi qua lại giữa các bản đồ nền trực tiếp trên bản đồ.",
-        "MapView.tsx không còn nhận props visibleLayers, layerStates, activeBaseTile, useBboxFilter cũ."
+        "Modal tải độc lập chi tiết (/flood/zone/<id>/) và tác động (/flood/zone/<id>/impact/), hiển thị thông tin vùng lũ ngay khi detail xong mà không bị block bởi impact.",
+        "Hủy các request đang chạy bằng AbortController khi zoneId thay đổi hoặc modal unmount/đóng.",
+        "Hiển thị summary và danh sách affected_roads, affected_buildings, affected_pois theo từng tab.",
+        "Đóng được modal bằng nút đóng, click backdrop hoặc phím Escape; `npm --prefix frontend run build` thoát với mã 0."
       ],
       "status": "pending"
     },
     {
       "id": "T007",
-      "title": "[Frontend Baseline] Render layer Vùng lũ, highlight đợt lũ, zoom vùng và Popup nút Xem chi tiết",
-      "description": "Tạo frontend/src/components/map/FloodZonesLayer.tsx và tích hợp vào MapView.tsx cùng bộ điều khiển fitBounds khi focusedZone thay đổi. Vẽ các polygon FloodZone theo màu mức độ ngập (severity_level). Khi selectedEventId được chọn: highlight toàn bộ vùng lũ thuộc đợt đó (viền đậm, fill nổi bật) và làm dịu các vùng khác; nhấn mạnh vùng đang focus. Khi click vào 1 vùng lũ trên bản đồ: hiển thị Leaflet Popup tóm tắt (mã vùng, tên đợt lũ, mức độ, độ sâu max, diện tích, trạng thái) kèm nút 'Xem chi tiết' để mở Modal.",
+      "title": "[Frontend Baseline] Tích hợp LayersControl bản đồ nền và FloodZonesLayer vào MapView.tsx",
+      "description": "Cập nhật frontend/src/components/map/MapView.tsx: thay TileLayer đơn lẻ bằng LayersControl và LayersControl.BaseLayer của react-leaflet sử dụng danh sách BASE_TILE_LAYERS từ frontend/src/config/layers.ts (OpenStreetMap mặc định checked). Tích hợp FloodZonesLayer và bộ điều khiển fitBounds tự động phóng tới focusedZone khi người dùng chọn vùng lũ trên sidebar. Giữ tạm các props cũ (activeBaseTile, visibleLayers, layerStates, useBboxFilter, onBoundsChange, focusGeoJson) dưới dạng optional trong bước này để MapPage.tsx không lỗi biên dịch trước T008.",
       "acceptance_criteria": [
-        "Tất cả vùng lũ từ GeoJSON được render lên bản đồ Leaflet với màu sắc phân biệt theo severity_level.",
-        "Chọn 1 đợt lũ làm highlight nổi bật toàn bộ vùng lũ thuộc đợt đó và làm mờ các vùng còn lại.",
-        "Click vùng lũ trên sidebar tự động zoom (fitBounds) tới vùng lũ đó mà không mở modal.",
-        "Click vùng lũ trên bản đồ mở Leaflet Popup có nút 'Xem chi tiết'; bấm nút này gọi onOpenZoneDetail(zoneId)."
+        "MapView.tsx sử dụng LayersControl và LayersControl.BaseLayer render 4 lớp bản đồ nền từ BASE_TILE_LAYERS với lớp đầu tiên checked mặc định.",
+        "MapView.tsx tích hợp FloodZonesLayer và BoundsController tự động fitBounds khi focusedZone thay đổi.",
+        "Lệnh `npm --prefix frontend run build` thoát với mã 0."
       ],
-      "status": "pending"
+      "status": "pending",
+      "human_notes": "Giữ tương thích ngược tạm thời cho props cũ ở MapView.tsx để bước T007 pass tsc; toàn bộ props cũ sẽ được dọn sạch ở T008."
     },
     {
       "id": "T008",
-      "title": "[Frontend Baseline] Xây dựng FloodZoneDetailModal.tsx hiển thị chi tiết vùng lũ và tác động",
-      "description": "Tạo frontend/src/components/map/FloodZoneDetailModal.tsx và gắn vào MapPage.tsx khi detailZoneId !== null. Khi mở modal, gọi fetchFloodZoneDetail(zoneId) và fetchFloodZoneImpact(zoneId) kèm AbortController. Hiển thị đầy đủ thông tin vùng lũ (mã, đợt lũ, loại ranh giới, tâm/bán kính nếu ước lượng, độ sâu tối đa/TB, diện tích ha, mức độ ngập, trạng thái đang ngập/đã rút, thời gian, nguồn dữ liệu, người tạo, ghi chú, hình ảnh) và phần tác động baseline (thẻ tổng quan summary + các tab Đường giao thông / Công trình / Địa điểm POI với loading/error riêng cho impact).",
+      "title": "[Frontend Baseline] Thay LayerControlPanel.tsx bằng cây Đợt lũ/Vùng lũ và nối dây MapPage.tsx",
+      "description": "Thay thế toàn bộ nội dung basemap/tile selector trong frontend/src/components/map/LayerControlPanel.tsx bằng giao diện cây/accordion Đợt lũ (FloodEvent) và Vùng lũ (FloodZone) trực thuộc (kèm nhóm 'Vùng lũ độc lập' nếu có FloodZone với flood_event=null). Hiển thị thông tin đợt lũ (tên, mã, loại sự kiện, thời gian, số vùng lũ), badge mức độ ngập (LIGHT/MODERATE/SEVERE/EXTREME) và trạng thái (Đang ngập/Đã rút) cho từng vùng lũ, nút tải lại và trạng thái loading/lỗi/rỗng. Click vào Đợt lũ chọn/bỏ chọn để highlight toàn đợt trên bản đồ và mở rộng/thu gọn danh sách vùng; click vào Vùng lũ trên sidebar chỉ zoom/focus tới vùng đó (không mở modal). Cập nhật frontend/src/pages/MapPage.tsx bỏ toàn bộ logic BASEMAP_LAYERS cũ, quản lý floodEvents, floodZones, selectedEventId, focusedZone, detailZoneId, gắn FloodZoneDetailModal, và dọn sạch các props cũ tạm thời khỏi MapView.tsx.",
       "acceptance_criteria": [
-        "Modal mở khi bấm 'Xem chi tiết' trong Popup vùng lũ và đóng được qua nút đóng / click overlay / phím Escape.",
-        "Thông tin chi tiết vùng lũ từ /flood/zone/<id>/ hiển thị ngay khi tải xong, độc lập với trạng thái loading của /impact/.",
-        "Hiển thị summary và danh sách affected_roads, affected_buildings, affected_pois; hủy request cũ bằng AbortController khi chuyển vùng."
+        "LayerControlPanel.tsx không còn tile-grid bản đồ nền, bbox-toggle hay BASEMAP_LAYERS; hiển thị đầy đủ danh sách đợt lũ, nhóm Vùng lũ độc lập (nếu có), nút reload và trạng thái loading/lỗi/rỗng.",
+        "MapPage.tsx không còn gọi fetchBasemapLayer cho BASEMAP_LAYERS cũ; tải floodEvents và floodZones khi mount bằng AbortController.",
+        "Click Đợt lũ highlight vùng thuộc đợt đó trên bản đồ; click Vùng lũ ở sidebar zoom tới vùng mà không mở Modal; click 'Xem chi tiết' trong Popup mở FloodZoneDetailModal.",
+        "MapView.tsx đã xóa sạch các props basemap cũ không còn dùng; `npm --prefix frontend run build` thoát với mã 0."
       ],
       "status": "pending"
     },
     {
       "id": "T009",
-      "title": "[Frontend Baseline] Bổ sung CSS cho sidebar Đợt lũ/Vùng lũ, Popup và Modal",
-      "description": "Cập nhật frontend/src/index.css để định kiểu cho danh sách đợt lũ, danh sách vùng lũ trực thuộc, badge mức độ ngập (LIGHT/MODERATE/SEVERE/EXTREME), trạng thái active/selected, nút 'Xem chi tiết' trong Leaflet Popup và giao diện FloodZoneDetailModal (overlay, header, grid thông tin, tabs tác động, bảng danh sách) tương thích cả desktop và mobile.",
+      "title": "[Frontend Baseline] Bổ sung CSS cho sidebar Đợt lũ/Vùng lũ, Popup và Modal chi tiết",
+      "description": "Cập nhật frontend/src/index.css bổ sung định kiểu cho danh sách đợt lũ dạng accordion, danh sách vùng lũ trực thuộc, badge mức độ ngập (LIGHT, MODERATE, SEVERE, EXTREME) và trạng thái Đang ngập/Đã rút, trạng thái selected/focused, nút 'Xem chi tiết' trong Leaflet Popup, và giao diện FloodZoneDetailModal (overlay, khung modal, lưới metadata, hình ảnh, tab tác động, bảng danh sách) đảm bảo responsive trên cả desktop và mobile (<= 768px).",
       "acceptance_criteria": [
-        "Giao diện sidebar đợt lũ/vùng lũ, popup và modal rõ ràng, không tràn khung hoặc vỡ layout trên màn hình <= 768px.",
-        "Các badge severity_level có màu phân biệt trực quan."
+        "frontend/src/index.css có đầy đủ class cho sidebar đợt lũ/vùng lũ, badge severity_level phân biệt màu rõ ràng, popup action button và FloodZoneDetailModal.",
+        "Giao diện không vỡ layout hoặc tràn ngang trên màn hình <= 768px.",
+        "Lệnh `npm --prefix frontend run build` thoát với mã 0."
       ],
       "status": "pending"
     },
     {
       "id": "T010",
-      "title": "[Baseline QA] Kiểm tra chạy check, test backend và build frontend trong Docker",
-      "description": "Kiểm tra trạng thái các container bằng docker compose ps; chạy kiểm tra Django (python manage.py check và python manage.py test flood) và chạy TypeScript + Vite build (npm run build) bên trong container Docker tương ứng. Nếu phát hiện lỗi hoặc warning nghiêm trọng do thay đổi baseline thì sửa dứt điểm.",
+      "title": "[Baseline QA] Xác minh Docker backend và build TypeScript/Vite frontend",
+      "description": "Kiểm tra trạng thái container bằng `docker compose -f backend/docker-compose.yml ps`, chạy `docker compose -f backend/docker-compose.yml exec -T api python manage.py check` và `docker compose -f backend/docker-compose.yml exec -T api python manage.py test flood`, đồng thời chạy `npm --prefix frontend run build` (`tsc --noEmit && vite build`) trên máy local theo đúng quy ước AGENTS.md và docs/architecture.md. Nếu phát hiện lỗi hoặc warning nghiêm trọng do các thay đổi baseline, sửa dứt điểm và xác minh lại.",
       "acceptance_criteria": [
-        "python manage.py check trong container backend không có lỗi.",
-        "python manage.py test flood trong container backend pass toàn bộ test cases.",
-        "Frontend build (tsc --noEmit && vite build) trong container frontend thành công với exit code 0."
+        "`docker compose -f backend/docker-compose.yml ps` xác nhận các service `db` và `api` đang chạy.",
+        "`docker compose -f backend/docker-compose.yml exec -T api python manage.py check` thoát với mã 0.",
+        "`docker compose -f backend/docker-compose.yml exec -T api python manage.py test flood` pass toàn bộ test cases với mã 0.",
+        "`npm --prefix frontend run build` thoát với mã 0."
       ],
       "status": "pending",
-      "human_notes": "Tuân thủ AGENTS.md: mọi lệnh python/node/npm phải chạy qua docker compose exec -T."
+      "human_notes": "Backend bắt buộc chạy qua `docker compose -f backend/docker-compose.yml exec -T api ...`; frontend chạy trực tiếp trên máy local (`npm --prefix frontend run build`), không có container frontend."
     },
     {
       "id": "T011",
-      "title": "[Cải thiện Backend] Tối ưu API impact với ?include_geom và thống kê theo fclass",
-      "description": "Nâng cấp get_flood_zone_spatial_impact (backend/app/flood/services.py) và FloodZoneView.impact (backend/app/flood/views.py) để hỗ trợ query param include_geom (mặc định false cho modal nhẹ, true khi cần GeoJSON vẽ bản đồ), tránh serialize geometry nặng khi chưa cần; bổ sung thống kê nhóm theo fclass và tùy chọn limit/offset. Cập nhật frontend floodService.ts và FloodZoneDetailModal.tsx sử dụng include_geom=false khi mở modal.",
+      "title": "[Cải tiến Backend] Tối ưu API impact với ?include_geom và phân trang limit/offset",
+      "description": "Cập nhật get_flood_zone_spatial_impact trong backend/app/flood/services.py và FloodZoneView.impact trong backend/app/flood/views.py để hỗ trợ tham số include_geom (hàm service giữ mặc định include_geom=True cho tương thích ngược lời gọi Python nội bộ, còn HTTP endpoint ?include_geom mặc định false để response mở modal nhẹ) và tùy chọn limit/offset phân trang danh sách đối tượng. Khi include_geom=False, bỏ qua bước Transform sang 4326 và serialize GeoJSON (flooded_segment_geojson / flooded_part_geojson trả None hoặc không kèm nặng) nhưng vẫn tính đủ summary và thông số flooded_length_m / flooded_area_m2. Cập nhật backend/app/flood/tests.py kiểm chứng cả 2 chế độ và giữ test cũ pass.",
       "acceptance_criteria": [
-        "GET /api/v1/flood/zone/<id>/impact/?include_geom=false không trả về flooded_segment_geojson và flooded_part_geojson nhưng vẫn trả đủ summary, thống kê fclass và danh sách thuộc tính.",
-        "GET /api/v1/flood/zone/<id>/impact/?include_geom=true giữ đầy đủ geometry cắt được.",
-        "Unit tests trong backend/app/flood/tests.py kiểm tra cả 2 chế độ và pass trong Docker."
+        "GET /api/v1/flood/zone/<id>/impact/ (hoặc ?include_geom=false) trả đủ summary, danh sách thuộc tính đường/công trình/POI mà không serialize GeoJSON hình học cắt được.",
+        "GET /api/v1/flood/zone/<id>/impact/?include_geom=true trả đầy đủ flooded_segment_geojson và flooded_part_geojson.",
+        "Hỗ trợ limit/offset hợp lệ mà không làm sai số tổng hợp trong summary.",
+        "`docker compose -f backend/docker-compose.yml exec -T api python manage.py test flood` pass toàn bộ test cases."
       ],
-      "status": "pending"
+      "status": "pending",
+      "human_notes": "Giữ tương thích cho FloodZoneImpactTest.test_impact đang gọi trực tiếp get_flood_zone_spatial_impact(self.zone)."
     },
     {
       "id": "T012",
-      "title": "[Cải thiện Backend] Cache kết quả tính toán tác động không gian",
-      "description": "Bổ sung caching cho kết quả impact tại backend/app/flood/services.py hoặc views.py theo khóa (zone.id, zone.updated_at, include_geom) sử dụng Django cache framework để tránh chạy lại truy vấn PostGIS Intersection/MakeValid khi người dùng xem lại cùng một vùng lũ.",
+      "title": "[Cải tiến Backend] Nhóm thống kê theo fclass và ưu tiên đối tượng trọng yếu trong impact",
+      "description": "Nâng cấp get_flood_zone_spatial_impact trong backend/app/flood/services.py để bổ sung thống kê nhóm theo fclass (ví dụ summary.by_fclass cho roads, buildings, pois) và sắp xếp ưu tiên các đối tượng trọng yếu có tên / fclass quan trọng (như hospital, clinic, school, kindergarten, fire_station, police, motorway, trunk, primary, secondary) lên đầu danh sách trước các đối tượng vô danh thông thường. Bổ sung unit test trong backend/app/flood/tests.py.",
       "acceptance_criteria": [
-        "Lần gọi thứ hai tới cùng vùng lũ với cùng updated_at và include_geom trả về kết quả từ cache.",
-        "Khi FloodZone được cập nhật (updated_at thay đổi), cache key mới tự động được sử dụng.",
-        "Test backend kiểm chứng hành vi cache pass trong Docker."
+        "Payload /api/v1/flood/zone/<id>/impact/ bổ sung thống kê nhóm theo fclass trong summary.",
+        "Danh sách affected_roads, affected_buildings, affected_pois ưu tiên các đối tượng trọng yếu và có tên lên trước.",
+        "`docker compose -f backend/docker-compose.yml exec -T api python manage.py test flood` pass toàn bộ test cases."
       ],
       "status": "pending"
     },
     {
       "id": "T013",
-      "title": "[Cải thiện Frontend] Bật/tắt lớp đối tượng bị tác động trên bản đồ từ Modal",
-      "description": "Cho phép người dùng bật/tắt hiển thị các đoạn đường ngập (flooded_segment_geojson) và phần công trình ngập (flooded_part_geojson) của vùng lũ đang xem lên bản đồ Leaflet (gọi lazy fetchFloodZoneImpact với include_geom=true khi người dùng bật lớp overlay) và tự động dọn layer khi đóng/chuyển vùng.",
+      "title": "[Cải tiến Backend] Cache kết quả tính toán tác động không gian",
+      "description": "Bổ sung caching cho kết quả impact tại backend/app/flood/services.py hoặc FloodZoneView.impact (backend/app/flood/views.py) bằng django.core.cache.cache (LocMemCache mặc định của Django) theo khóa chứa zone.id, zone.updated_at, include_geom, limit, offset để tránh chạy lại truy vấn PostGIS Intersection/MakeValid khi xem lại cùng vùng lũ. Bổ sung unit test trong backend/app/flood/tests.py chứng minh cache hit ở lần gọi thứ hai và tự động miss khi zone.updated_at thay đổi.",
       "acceptance_criteria": [
-        "Có nút/checkbox bật xem đối tượng bị tác động trên bản đồ.",
-        "Chỉ gọi API impact với include_geom=true khi người dùng kích hoạt hiển thị trên bản đồ.",
-        "Đoạn đường và phần công trình bị ngập hiển thị nổi bật trên MapView với popup thông tin cơ bản."
+        "Lần gọi thứ hai với cùng zone.id, updated_at và tham số truy vấn trả kết quả từ Django cache mà không lặp lại truy vấn PostGIS.",
+        "Khi FloodZone được cập nhật (updated_at thay đổi), cache key mới được sử dụng và trả dữ liệu mới.",
+        "`docker compose -f backend/docker-compose.yml exec -T api python manage.py test flood` pass toàn bộ test cases."
+      ],
+      "status": "pending",
+      "human_notes": "Dùng django.core.cache mặc định (LocMemCache); không thêm Redis, không sửa docker-compose.yml hay requirements.txt."
+    },
+    {
+      "id": "T014",
+      "title": "[Cải tiến Frontend] Tải impact nhẹ trong Modal, nhóm fclass và bật/tắt overlay tác động trên bản đồ",
+      "description": "Cập nhật frontend/src/types/gis.ts, frontend/src/services/floodService.ts, frontend/src/components/map/FloodZoneDetailModal.tsx, frontend/src/components/map/MapView.tsx, frontend/src/pages/MapPage.tsx và frontend/src/index.css: khi mở Modal, chỉ gọi fetchFloodZoneImpact(zoneId, { includeGeom: false }) và hiển thị thống kê nhóm theo fclass; thêm tùy chọn/checkbox bật hiển thị lớp đối tượng bị tác động trên bản đồ (Đường ngập / Công trình ngập) để chỉ gọi lazy include_geom=true khi người dùng bật, vẽ GeoJSON overlay lên MapView (với preferCanvas và Popup thông tin cơ bản) và tự động xóa overlay khi đóng modal hoặc chuyển vùng.",
+      "acceptance_criteria": [
+        "Mở FloodZoneDetailModal chỉ gọi /impact/ với include_geom=false và hiển thị phân nhóm fclass.",
+        "Chỉ khi người dùng bật tùy chọn xem trên bản đồ mới gọi fetchFloodZoneImpact với include_geom=true và render các lớp đã chọn lên MapView.",
+        "Đóng modal hoặc chuyển sang vùng lũ khác tự động dọn sạch layer overlay tác động trên bản đồ.",
+        "`npm --prefix frontend run build` thoát với mã 0."
       ],
       "status": "pending"
     },
     {
-      "id": "T014",
-      "title": "[Cải thiện UX] Tìm kiếm/lọc đợt lũ, zoom bao quát đợt lũ và Legend mức độ ngập",
-      "description": "Cải thiện trải nghiệm người dùng trên bản đồ: thêm ô tìm kiếm/lọc theo mức độ ngập trong LayerControlPanel.tsx, tự động fitBounds bao trọn tất cả vùng lũ thuộc đợt khi chọn một đợt lũ (nếu đợt có ít nhất 1 vùng), và hiển thị hộp chú giải màu (Legend) các mức độ ngập trên MapView.tsx.",
+      "id": "T015",
+      "title": "[Cải tiến UX] Tìm kiếm/lọc đợt lũ & mức độ ngập, fitBounds toàn đợt lũ và Legend",
+      "description": "Nâng cấp trải nghiệm người dùng trên frontend/src/components/map/LayerControlPanel.tsx, frontend/src/components/map/MapView.tsx, frontend/src/pages/MapPage.tsx và frontend/src/index.css: bổ sung ô tìm kiếm theo tên/mã đợt lũ hoặc vùng lũ và bộ lọc theo mức độ ngập (LIGHT/MODERATE/SEVERE/EXTREME) trên sidebar; khi người dùng chọn một Đợt lũ có ít nhất 1 vùng lũ, tự động fitBounds bao quát toàn bộ các vùng thuộc đợt lũ đó; và hiển thị hộp chú giải (Legend) 4 mức độ ngập (Nhẹ, Trung bình, Nặng, Đặc biệt nghiêm trọng) ở góc bản đồ MapView.",
       "acceptance_criteria": [
-        "Tìm kiếm lọc nhanh danh sách đợt lũ/vùng lũ theo tên hoặc mã trên sidebar.",
-        "Click đợt lũ tự động highlight và căn khung nhìn bao quát các vùng thuộc đợt lũ đó.",
-        "MapView hiển thị chú giải 4 mức độ ngập (Nhẹ, Trung bình, Nặng, Đặc biệt nghiêm trọng)."
+        "Sidebar hỗ trợ lọc nhanh danh sách đợt lũ/vùng lũ theo từ khóa (tên/mã) và theo mức độ ngập.",
+        "Click chọn một Đợt lũ vừa highlight vừa fitBounds bao trọn các vùng lũ trực thuộc trên bản đồ.",
+        "MapView hiển thị Legend rõ ràng cho 4 mức độ ngập và `npm --prefix frontend run build` thoát với mã 0."
       ],
       "status": "pending"
     }

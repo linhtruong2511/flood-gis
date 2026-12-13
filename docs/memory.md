@@ -12,7 +12,7 @@
   - **Click vào 1 Vùng lũ (Sidebar)**: chỉ zoom (`fitBounds`) và focus tới vùng lũ đó trên bản đồ (không tự mở modal).
   - **Click vào 1 Vùng lũ (Bản đồ)**: mở Leaflet Popup tóm tắt có nút **"Xem chi tiết"**; bấm nút này mới mở Modal thông tin chi tiết (`GET /api/v1/flood/zone/<id>/`) và tác động (`GET /api/v1/flood/zone/<id>/impact/`).
 - **Chiến lược triển khai**:
-  - Thực hiện **Baseline trước** (`T001`–`T010` trong `.harness/tasks.json`), sau đó **cải thiện dần** phần tối ưu `impact` (`?include_geom`, cache, overlay bản đồ, lọc/tìm kiếm/legend ở `T011`–`T014`).
+  - Thực hiện **Baseline trước** (`T001`–`T010` trong `.harness/tasks.json`), sau đó **cải thiện dần** phần tối ưu `impact` (`?include_geom`, nhóm/ưu tiên `fclass`, cache `LocMemCache`, overlay bản đồ, lọc/tìm kiếm/legend ở `T011`–`T015`).
 
 ## 2026-12-13: Quy ước môi trường & Harness (`.harness/`)
 - **Môi trường thực thi**:
