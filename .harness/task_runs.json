@@ -197,6 +197,43 @@
       "denials": [],
       "verify": null,
       "prompt": "# Task T004 (4/15): [Frontend Baseline] Bổ sung TypeScript types đợt lũ/vùng lũ và tạo floodService.ts\n\nCập nhật frontend/src/types/gis.ts bổ sung các interface/type khớp payload backend: FloodEvent, FloodEventSummary, FloodZoneSeverity, FloodZoneProperties, FloodZoneFeature, FloodZoneCollection, FloodZoneDetail, FloodZoneImpact (summary, affected_roads, affected_buildings, affected_pois), giữ nguyên các type cũ đang được MapPage/LayerControlPanel sử dụng để không làm gãy build. Tạo mới frontend/src/services/floodService.ts dùng axios instance từ frontend/src/services/api.ts cung cấp fetchFloodEvents(signal?), fetchFloodZones(floodEventId?, signal?), fetchFloodZoneDetail(zoneId, signal?), fetchFloodZoneImpact(zoneId, options?, signal?).\n\n## Acceptance criteria\n- frontend/src/types/gis.ts định nghĩa đầy đủ type-safe cho FloodEvent, FloodZone GeoJSON, FloodZoneDetail và FloodZoneImpact.\n- frontend/src/services/floodService.ts export đủ 4 hàm gọi đúng endpoint /flood/event/, /flood/zone/, /flood/zone/<id>/, /flood/zone/<id>/impact/ và truyền AbortSignal.\n- Lệnh `npm --prefix frontend run build` (`tsc --noEmit && vite build`) thoát với mã 0.\n\n## Project constraints\n- Read `AGENTS.md` and `docs/architecture.md` first.\n- Backend checks/tests must run via `docker compose -f backend/docker-compose.yml exec -T api ...`; frontend runs locally (`npm --prefix frontend run build`).\n- Off-limits (do not modify): `data/`, `.env`, `backend/.env`, `frontend/.env`, `backend/app/*/migrations/`, `docs/db.sql`.\n\nYou have up to 3 attempts. When done, reply with the result JSON."
+    },
+    {
+      "task_id": "T005",
+      "attempt": 1,
+      "started_at": "2026-12-13T16:14:11.869Z",
+      "duration_s": 158,
+      "session_id": "5c0c3c66-7623-47d8-913c-602c72ad0a5d",
+      "cost_usd": 0,
+      "outcome": "done",
+      "agent_output": {
+        "commands_run": [
+          {
+            "command": "npm --prefix frontend run build",
+            "ok": true
+          }
+        ],
+        "error": null,
+        "files_created": [
+          "frontend/src/components/map/FloodZonesLayer.tsx"
+        ],
+        "files_modified": [],
+        "human_reason": null,
+        "needs_human": false,
+        "status": "done",
+        "summary": "Created frontend/src/components/map/FloodZonesLayer.tsx to render FloodZone GeoJSON polygons styled by severity_level (LIGHT, MODERATE, SEVERE, EXTREME), highlight/dim zones by selectedEventId and emphasize focused zones without remounting, and bind dynamic Leaflet summary popups with a 'Xem chi tiết' button invoking onOpenZoneDetail(zoneId). Verified `npm --prefix frontend run build` exits with code 0."
+      },
+      "observed_changes": {
+        "created": [
+          ".harness/logs/2026-12-13T16-05-10-291Z/bd8f012a-d9ea-49be-b9fb-33d080c7f77b.jsonl",
+          "frontend/src/components/map/FloodZonesLayer.tsx"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "denials": [],
+      "verify": null,
+      "prompt": "# Task T005 (5/15): [Frontend Baseline] Tạo component FloodZonesLayer.tsx vẽ vùng lũ, highlight đợt lũ và Popup\n\nTạo mới frontend/src/components/map/FloodZonesLayer.tsx nhận dữ liệu FloodZoneCollection (hoặc danh sách FloodZoneFeature), selectedEventId, focusedZoneId (hoặc focusedZone), eventsById (hoặc tên đợt lũ) và callback onOpenZoneDetail(zoneId). Render GeoJSON polygons tô màu theo severity_level (LIGHT, MODERATE, SEVERE, EXTREME); khi có selectedEventId thì highlight các vùng thuộc đợt lũ đó (viền đậm, fillOpacity cao) và làm dịu các vùng khác; nhấn mạnh vùng đang focus. Khi click lên vùng lũ trên bản đồ, hiển thị Leaflet Popup tóm tắt (mã vùng, tên đợt lũ hoặc Độc lập, mức độ ngập, độ sâu tối đa, diện tích ha, trạng thái Đang ngập/Đã rút) kèm nút 'Xem chi tiết' kích hoạt onOpenZoneDetail(zoneId).\n\n## Acceptance criteria\n- frontend/src/components/map/FloodZonesLayer.tsx render đầy đủ polygon vùng lũ từ GeoJSON với màu phân biệt theo 4 mức độ severity_level.\n- Khi chọn selectedEventId, các vùng thuộc đợt lũ được làm nổi bật và các vùng khác giảm độ nổi bật.\n- Click polygon vùng lũ mở Leaflet Popup tóm tắt có nút 'Xem chi tiết' gọi đúng onOpenZoneDetail(zoneId).\n- Lệnh `npm --prefix frontend run build` thoát với mã 0.\n\n## Project constraints\n- Read `AGENTS.md` and `docs/architecture.md` first.\n- Backend checks/tests must run via `docker compose -f backend/docker-compose.yml exec -T api ...`; frontend runs locally (`npm --prefix frontend run build`).\n- Off-limits (do not modify): `data/`, `.env`, `backend/.env`, `frontend/.env`, `backend/app/*/migrations/`, `docs/db.sql`.\n\nYou have up to 3 attempts. When done, reply with the result JSON."
     }
   ]
 }

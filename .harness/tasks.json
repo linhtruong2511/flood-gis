@@ -188,7 +188,8 @@
         "Click polygon vùng lũ mở Leaflet Popup tóm tắt có nút 'Xem chi tiết' gọi đúng onOpenZoneDetail(zoneId).",
         "Lệnh `npm --prefix frontend run build` thoát với mã 0."
       ],
-      "status": "pending"
+      "status": "pending",
+      "base_commit": "cffc9a3c89bff92286ab50b8379cc0107f00b025"
     },
     {
       "id": "T006",
