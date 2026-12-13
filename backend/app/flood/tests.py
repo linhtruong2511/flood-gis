@@ -256,3 +256,241 @@ class FloodZoneDetailAPITest(APITestCase):
             url = reverse("floodzone-impact", kwargs={"pk": zone.pk})
             response = self.client.get(url)
             self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+
+def _create_test_zone(user, code, geom, started_at, **overrides):
+    """Tạo nhanh FloodZone hợp lệ phục vụ test API danh sách."""
+    defaults = {
+        "boundary_type": FloodZone.BoundaryType.SURVEYED,
+        "geom": geom,
+        "started_at": started_at,
+        "max_depth_cm": 25,
+        "area_ha": Decimal("15.0000"),
+        "created_by": user,
+    }
+    defaults.update(overrides)
+    return FloodZone.objects.create(code=code, **defaults)
+
+
+class FloodEventAPITest(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create(username="event_tester")
+        now = timezone.now()
+        self.geom = MultiPolygon(
+            Polygon.from_bbox((105.80, 21.00, 105.81, 21.01)), srid=4326
+        )
+
+        self.older_visible = FloodEvent.objects.create(
+            code="FE-LIST-OLD",
+            name="Dot lu cu",
+            event_type=FloodEvent.EventType.RAIN,
+            started_at=now - timedelta(hours=5),
+            status=FloodEvent.Status.VISIBLE,
+            created_by=self.user,
+        )
+        self.newer_visible = FloodEvent.objects.create(
+            code="FE-LIST-NEW",
+            name="Dot lu moi",
+            event_type=FloodEvent.EventType.STORM,
+            started_at=now - timedelta(hours=2),
+            status=FloodEvent.Status.VISIBLE,
+            created_by=self.user,
+        )
+        self.hidden_event = FloodEvent.objects.create(
+            code="FE-LIST-HID",
+            name="Dot lu an",
+            event_type=FloodEvent.EventType.FLOOD,
+            started_at=now - timedelta(hours=1),
+            status=FloodEvent.Status.HIDDEN,
+            created_by=self.user,
+        )
+
+        # newer_visible: 2 vùng hợp lệ (1 đang ngập, 1 đã kết thúc) + 1 vùng đã hủy
+        _create_test_zone(
+            self.user,
+            "FZ-EV-01",
+            self.geom,
+            now - timedelta(hours=2),
+            flood_event=self.newer_visible,
+        )
+        _create_test_zone(
+            self.user,
+            "FZ-EV-02",
+            self.geom,
+            now - timedelta(hours=2),
+            ended_at=now - timedelta(hours=1),
+            flood_event=self.newer_visible,
+        )
+        _create_test_zone(
+            self.user,
+            "FZ-EV-03-CANC",
+            self.geom,
+            now - timedelta(hours=2),
+            flood_event=self.newer_visible,
+            is_cancelled=True,
+        )
+
+        # older_visible: chỉ có 1 vùng đã hủy -> zone_count phải bằng 0
+        _create_test_zone(
+            self.user,
+            "FZ-EV-04-CANC",
+            self.geom,
+            now - timedelta(hours=5),
+            flood_event=self.older_visible,
+            is_cancelled=True,
+        )
+
+        # hidden_event: có vùng hợp lệ nhưng đợt lũ HIDDEN nên không được trả về ở list
+        _create_test_zone(
+            self.user,
+            "FZ-EV-05-HID",
+            self.geom,
+            now - timedelta(hours=1),
+            flood_event=self.hidden_event,
+        )
+
+    def test_list_events_anonymous_returns_visible_ordered_with_zone_count(self):
+        url = reverse("floodevent-list")
+        self.assertEqual(url, "/api/v1/flood/event/")
+
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        data = response.json()
+        self.assertEqual(
+            [item["code"] for item in data],
+            [self.newer_visible.code, self.older_visible.code],
+        )
+        self.assertEqual(data[0]["zone_count"], 2)
+        self.assertEqual(data[1]["zone_count"], 0)
+
+    def test_retrieve_event_anonymous_respects_visible_status(self):
+        visible_url = reverse("floodevent-detail", kwargs={"pk": self.newer_visible.pk})
+        visible_response = self.client.get(visible_url)
+        self.assertEqual(visible_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(visible_response.json()["zone_count"], 2)
+
+        hidden_url = reverse("floodevent-detail", kwargs={"pk": self.hidden_event.pk})
+        hidden_response = self.client.get(hidden_url)
+        self.assertEqual(hidden_response.status_code, status.HTTP_404_NOT_FOUND)
+
+
+class FloodZoneListAPITest(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create(username="zone_list_tester")
+        now = timezone.now()
+        self.geom = MultiPolygon(
+            Polygon.from_bbox((105.80, 21.00, 105.81, 21.01)), srid=4326
+        )
+
+        self.event_a = FloodEvent.objects.create(
+            code="FE-ZL-A",
+            name="Dot lu A",
+            event_type=FloodEvent.EventType.RAIN,
+            started_at=now - timedelta(hours=3),
+            status=FloodEvent.Status.VISIBLE,
+            created_by=self.user,
+        )
+        self.event_b = FloodEvent.objects.create(
+            code="FE-ZL-B",
+            name="Dot lu B",
+            event_type=FloodEvent.EventType.FLOOD,
+            started_at=now - timedelta(hours=2),
+            status=FloodEvent.Status.VISIBLE,
+            created_by=self.user,
+        )
+        self.hidden_event = FloodEvent.objects.create(
+            code="FE-ZL-HID",
+            name="Dot lu an",
+            event_type=FloodEvent.EventType.STORM,
+            started_at=now - timedelta(hours=1),
+            status=FloodEvent.Status.HIDDEN,
+            created_by=self.user,
+        )
+
+        self.zone_a_active = _create_test_zone(
+            self.user,
+            "FZ-ZL-01",
+            self.geom,
+            now - timedelta(hours=2),
+            flood_event=self.event_a,
+        )
+        self.zone_b_ended = _create_test_zone(
+            self.user,
+            "FZ-ZL-02",
+            self.geom,
+            now - timedelta(hours=3),
+            ended_at=now - timedelta(minutes=30),
+            flood_event=self.event_b,
+        )
+        self.zone_standalone = _create_test_zone(
+            self.user,
+            "FZ-ZL-03",
+            self.geom,
+            now - timedelta(hours=1),
+            flood_event=None,
+        )
+        self.zone_cancelled = _create_test_zone(
+            self.user,
+            "FZ-ZL-04-CANC",
+            self.geom,
+            now - timedelta(hours=1),
+            flood_event=self.event_a,
+            is_cancelled=True,
+        )
+        self.zone_hidden_event = _create_test_zone(
+            self.user,
+            "FZ-ZL-05-HID",
+            self.geom,
+            now - timedelta(hours=1),
+            flood_event=self.hidden_event,
+        )
+
+    def test_list_zones_anonymous_returns_geojson_feature_collection(self):
+        url = reverse("floodzone-list")
+        self.assertEqual(url, "/api/v1/flood/zone/")
+
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        data = response.json()
+        self.assertEqual(data["type"], "FeatureCollection")
+        self.assertIsInstance(data["features"], list)
+
+        features_by_code = {
+            feature["properties"]["code"]: feature for feature in data["features"]
+        }
+        self.assertEqual(
+            set(features_by_code.keys()),
+            {
+                self.zone_a_active.code,
+                self.zone_b_ended.code,
+                self.zone_standalone.code,
+            },
+        )
+
+        for feature in features_by_code.values():
+            self.assertEqual(feature["type"], "Feature")
+            self.assertEqual(feature["geometry"]["type"], "MultiPolygon")
+            self.assertIn("is_active", feature["properties"])
+
+        self.assertTrue(features_by_code[self.zone_a_active.code]["properties"]["is_active"])
+        self.assertFalse(features_by_code[self.zone_b_ended.code]["properties"]["is_active"])
+        self.assertTrue(features_by_code[self.zone_standalone.code]["properties"]["is_active"])
+
+    def test_list_zones_filter_by_flood_event_anonymous(self):
+        url = reverse("floodzone-list")
+
+        response = self.client.get(url, {"flood_event": self.event_a.pk})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.json()
+        self.assertEqual(data["type"], "FeatureCollection")
+        self.assertEqual(
+            [feature["properties"]["code"] for feature in data["features"]],
+            [self.zone_a_active.code],
+        )
+
+        hidden_response = self.client.get(url, {"flood_event": self.hidden_event.pk})
+        self.assertEqual(hidden_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(hidden_response.json()["type"], "FeatureCollection")
+        self.assertEqual(hidden_response.json()["features"], [])

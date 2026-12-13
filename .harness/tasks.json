@@ -107,7 +107,8 @@
         "Lệnh `docker compose -f backend/docker-compose.yml exec -T api python manage.py test flood` pass 100% test cases với exit code 0."
       ],
       "status": "pending",
-      "human_notes": "Bắt buộc chạy test trong container `api` qua Docker; không chạy python/pytest trực tiếp trên máy local."
+      "human_notes": "Bắt buộc chạy test trong container `api` qua Docker; không chạy python/pytest trực tiếp trên máy local.",
+      "base_commit": "c0edf0e999c4a0e629aec01691be4c1e492608e3"
     },
     {
       "id": "T004",
