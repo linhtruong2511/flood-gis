@@ -1,28 +1,36 @@
 from decimal import Decimal
+from datetime import timedelta
 
 from django.contrib.gis.geos import (
     LineString, MultiLineString, MultiPolygon, Point, Polygon,
 )
 from django.db import connection
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
+from rest_framework import status
+from rest_framework.test import APITestCase
 
 from basemap.models import Buildings, Pois, PoisA, Roads
-from flood.models import FloodZone
+from flood.models import FloodEvent, FloodZone
 from flood.services import get_flood_zone_spatial_impact
 from users.models import User
+
+
+def ensure_basemap_tables():
+    """Tạo các bảng basemap (managed=False) trong DB test nếu chưa tồn tại."""
+    existing = connection.introspection.table_names()
+    with connection.schema_editor() as editor:
+        for model in (Roads, Buildings, Pois, PoisA):
+            if model._meta.db_table not in existing:
+                editor.create_model(model)
 
 
 class FloodZoneImpactTest(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        # Các bảng này là managed = False nên phải tự tạo bảng trong DB test
-        existing = connection.introspection.table_names()
-        with connection.schema_editor() as editor:
-            for model in (Roads, Buildings, Pois, PoisA):
-                if model._meta.db_table not in existing:
-                    editor.create_model(model)
+        ensure_basemap_tables()
 
     def setUp(self):
         user = User.objects.create(username="tester")
@@ -57,8 +65,22 @@ class FloodZoneImpactTest(TestCase):
         Pois.objects.create(osm_id="11", name="Ngoai vung", **poin,
                              geom=Point(105.85, 21.005, srid=4326))
 
-        PoisA.objects.create(osm_id="12", name="Khuon vien", **poin,
-                             geom=Point(105.806, 21.006, srid=4326))
+        PoisA.objects.create(
+            osm_id="12",
+            name="Khuon vien",
+            **poin,
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.805, 21.005, 105.807, 21.007)), srid=4326
+            ),
+        )
+        PoisA.objects.create(
+            osm_id="13",
+            name="Khuon vien ngoai vung",
+            **poin,
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.830, 21.005, 105.832, 21.007)), srid=4326
+            ),
+        )
 
         # Công trình nằm vắt ngang mép phải: một nửa bị ngập
         for osm_id, name, bbox in (
@@ -88,3 +110,149 @@ class FloodZoneImpactTest(TestCase):
 
         self.assertCountEqual([p["name"] for p in result["affected_pois"]],
                               ["Trong vung", "Khuon vien"])
+
+
+class FloodZoneDetailAPITest(APITestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        ensure_basemap_tables()
+
+    def setUp(self):
+        self.user = User.objects.create(username="reporter01")
+        now = timezone.now()
+        polygon = Polygon.from_bbox((105.80, 21.00, 105.81, 21.01))
+        self.geom = MultiPolygon(polygon, srid=4326)
+
+        self.visible_event = FloodEvent.objects.create(
+            code="FE-2026-01",
+            name="Mua lon Ha Noi",
+            event_type=FloodEvent.EventType.RAIN,
+            started_at=now - timedelta(hours=2),
+            status=FloodEvent.Status.VISIBLE,
+            created_by=self.user,
+        )
+        self.hidden_event = FloodEvent.objects.create(
+            code="FE-2026-02",
+            name="Su kien an",
+            event_type=FloodEvent.EventType.FLOOD,
+            started_at=now - timedelta(hours=3),
+            status=FloodEvent.Status.HIDDEN,
+            created_by=self.user,
+        )
+
+        self.active_zone = FloodZone.objects.create(
+            code="FZ-API-001",
+            flood_event=self.visible_event,
+            boundary_type=FloodZone.BoundaryType.ESTIMATED,
+            center_point=Point(105.805, 21.005, srid=4326),
+            estimated_radius_m=Decimal("500.00"),
+            geom=self.geom,
+            started_at=now - timedelta(hours=1),
+            max_depth_cm=35,
+            avg_depth_cm=20,
+            area_ha=Decimal("115.0000"),
+            data_source=FloodZone.DataSource.SURVEY,
+            note="Ngap sau tai nga tu",
+            photos=["https://example.com/p1.jpg"],
+            created_by=self.user,
+        )
+        self.standalone_ended_zone = FloodZone.objects.create(
+            code="FZ-API-002",
+            flood_event=None,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=self.geom,
+            started_at=now - timedelta(hours=5),
+            ended_at=now - timedelta(hours=1),
+            max_depth_cm=12,
+            area_ha=Decimal("25.0000"),
+            created_by=self.user,
+        )
+        self.cancelled_zone = FloodZone.objects.create(
+            code="FZ-API-003",
+            flood_event=self.visible_event,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=self.geom,
+            started_at=now - timedelta(hours=1),
+            max_depth_cm=20,
+            area_ha=Decimal("10.0000"),
+            created_by=self.user,
+            is_cancelled=True,
+        )
+        self.hidden_event_zone = FloodZone.objects.create(
+            code="FZ-API-004",
+            flood_event=self.hidden_event,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=self.geom,
+            started_at=now - timedelta(hours=1),
+            max_depth_cm=20,
+            area_ha=Decimal("10.0000"),
+            created_by=self.user,
+        )
+
+        Roads.objects.create(
+            osm_id="101",
+            name="Pho Hue",
+            code=5111,
+            bridge="F",
+            tunnel="F",
+            fclass="primary",
+            oneway="B",
+            maxspeed=50,
+            geom=MultiLineString(
+                LineString((105.79, 21.005), (105.82, 21.005)), srid=4326
+            ),
+        )
+
+    def test_retrieve_active_zone_returns_geojson_feature(self):
+        url = reverse("floodzone-detail", kwargs={"pk": self.active_zone.pk})
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.json()
+        self.assertEqual(data["type"], "Feature")
+        self.assertEqual(data["id"], self.active_zone.pk)
+        self.assertEqual(data["geometry"]["type"], "MultiPolygon")
+
+        props = data["properties"]
+        self.assertEqual(props["code"], "FZ-API-001")
+        self.assertTrue(props["is_active"])
+        self.assertEqual(props["severity_level"], "SEVERE")
+        self.assertEqual(props["center_point"]["type"], "Point")
+        self.assertEqual(props["flood_event"]["code"], "FE-2026-01")
+        self.assertEqual(props["flood_event"]["name"], "Mua lon Ha Noi")
+        self.assertEqual(props["created_by"], {"id": self.user.pk, "username": "reporter01"})
+        self.assertEqual(props["photos"], ["https://example.com/p1.jpg"])
+
+    def test_retrieve_standalone_ended_zone(self):
+        url = reverse("floodzone-detail", kwargs={"pk": self.standalone_ended_zone.pk})
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        props = response.json()["properties"]
+        self.assertIsNone(props["flood_event"])
+        self.assertIsNone(props["center_point"])
+        self.assertFalse(props["is_active"])
+
+    def test_retrieve_cancelled_or_hidden_event_zone_returns_404(self):
+        for zone in (self.cancelled_zone, self.hidden_event_zone):
+            url = reverse("floodzone-detail", kwargs={"pk": zone.pk})
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_impact_endpoint_returns_spatial_impact_for_visible_zone(self):
+        url = reverse("floodzone-impact", kwargs={"pk": self.active_zone.pk})
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.json()
+        self.assertEqual(data["summary"]["total_affected_roads"], 1)
+        self.assertEqual(data["affected_roads"][0]["name"], "Pho Hue")
+        self.assertIn("affected_buildings", data)
+        self.assertIn("affected_pois", data)
+
+    def test_impact_endpoint_returns_404_for_cancelled_or_hidden_event_zone(self):
+        for zone in (self.cancelled_zone, self.hidden_event_zone):
+            url = reverse("floodzone-impact", kwargs={"pk": zone.pk})
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)

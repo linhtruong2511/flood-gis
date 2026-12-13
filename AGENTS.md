@@ -24,4 +24,4 @@ Cú pháp: `docker compose exec -T <service> <lệnh>`
 - Được phép chạy trên local: `git status`, `git diff`, `docker compose`, và các lệnh chỉ đọc file.
 
 3. Trước khi debug, hãy kiểm tra trạng thái git, xem các thay đổi trong quá khứ.
-4. Nếu working tree dirty, hãy nhắc và gợi ý commit message trước khi thực hiện code mới
+4. Nếu working tree dirty, hãy nhắc và gợi ý commit message trước và sau khi thực hiện viết code mới

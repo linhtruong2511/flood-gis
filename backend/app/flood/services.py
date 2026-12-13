@@ -49,6 +49,7 @@ def get_flood_zone_spatial_impact(zone: FloodZone):
                 else None
             )
         })
+    
     affected_buildings_qs = (
         Buildings.objects.filter(geom__intersects=zone.geom)
         .annotate(

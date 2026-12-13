@@ -41,7 +41,7 @@ class PoisA(models.Model):
     code = models.SmallIntegerField(blank=True, null=True)
     fclass = models.CharField(max_length=28, blank=True, null=True)
     name = models.CharField(max_length=100, blank=True, null=True)
-    geom = models.PointField(srid=4326, blank=True, null=True)
+    geom = models.MultiPolygonField(srid=4326, blank=True, null=True)
 
     class Meta:
         managed = False
