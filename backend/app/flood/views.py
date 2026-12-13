@@ -1,4 +1,4 @@
-from django.db.models import Q
+from django.db.models import Count, Q
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -16,6 +16,25 @@ from .services import get_flood_zone_spatial_impact
 class FloodEventView(ModelViewSet):
     queryset = FloodEvent.objects.all()
     serializer_class = FloodEventSerializer
+
+    def get_queryset(self):
+        return (
+            super()
+            .get_queryset()
+            .filter(status=FloodEvent.Status.VISIBLE)
+            .annotate(
+                zone_count=Count(
+                    "flood_zones",
+                    filter=Q(flood_zones__is_cancelled=False),
+                )
+            )
+            .order_by("-started_at")
+        )
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve"):
+            return [AllowAny()]
+        return super().get_permissions()
 
 
 class FloodZoneView(ModelViewSet):

@@ -12,7 +12,8 @@
         "Lệnh `docker compose -f backend/docker-compose.yml exec -T api python manage.py check` thoát với mã 0."
       ],
       "status": "pending",
-      "human_notes": "Giai đoạn Baseline - không thay đổi database schema/migration. Mọi lệnh Django chạy qua `docker compose -f backend/docker-compose.yml exec -T api ...`."
+      "human_notes": "Giai đoạn Baseline - không thay đổi database schema/migration. Mọi lệnh Django chạy qua `docker compose -f backend/docker-compose.yml exec -T api ...`.",
+      "base_commit": "632a1b9736aa50699f922abcf810c083d0e3f228"
     },
     {
       "id": "T002",

@@ -6,6 +6,8 @@ from .models import FloodEvent, FloodZone
 
 
 class FloodEventSerializer(serializers.ModelSerializer):
+    zone_count = serializers.IntegerField(read_only=True, default=0)
+
     class Meta:
         model = FloodEvent
         fields = "__all__"
