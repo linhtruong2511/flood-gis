@@ -255,9 +255,30 @@
         "MapView.tsx tích hợp FloodZonesLayer và BoundsController tự động fitBounds khi focusedZone thay đổi.",
         "Lệnh `npm --prefix frontend run build` thoát với mã 0."
       ],
-      "status": "pending",
+      "status": "done",
       "human_notes": "Giữ tương thích ngược tạm thời cho props cũ ở MapView.tsx để bước T007 pass tsc; toàn bộ props cũ sẽ được dọn sạch ở T008.",
-      "base_commit": "50525952d413de54193cdad03096e7b61f3756ba"
+      "base_commit": "50525952d413de54193cdad03096e7b61f3756ba",
+      "attempts": 1,
+      "completed_at": "2026-12-13T16:20:26.369Z",
+      "blocked_reason": null,
+      "result": {
+        "commands_run": [
+          {
+            "command": "npm --prefix frontend run build",
+            "ok": true
+          }
+        ],
+        "error": null,
+        "files_created": [],
+        "files_modified": [
+          "frontend/src/components/map/MapView.tsx"
+        ],
+        "human_reason": null,
+        "needs_human": false,
+        "status": "done",
+        "summary": "Updated frontend/src/components/map/MapView.tsx to use react-leaflet LayersControl and LayersControl.BaseLayer with BASE_TILE_LAYERS (OpenStreetMap checked by default), integrated FloodZonesLayer and BoundsController fitBounds on focusedZone changes, kept legacy basemap props optional for pre-T008 compatibility, and verified `npm --prefix frontend run build` exits with code 0."
+      },
+      "commit": "2775eb6f90fc7a415b5fb32ed5927e56e59caec5"
     },
     {
       "id": "T008",
