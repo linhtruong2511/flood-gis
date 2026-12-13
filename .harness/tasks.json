@@ -1,0 +1,47 @@
+{
+  "$schema": "./schemas/tasks.schema.json",
+  "tasks": [
+    {
+      "id": "T001",
+      "title": "Tạo hàm slugify",
+      "description": "Tạo file slugify.js (CommonJS) export hàm slugify(text): chữ thường, bỏ dấu tiếng Việt (nhớ xử lý đ/Đ), mọi cụm ký tự không phải chữ/số thành một dấu '-', bỏ '-' ở đầu và cuối.",
+      "acceptance_criteria": [
+        "slugify.js tồn tại và export { slugify }",
+        "slugify('Xin chào, Đường Việt Nam!!') trả về 'xin-chao-duong-viet-nam'"
+      ],
+      "status": "done",
+      "base_commit": "a59933154ca8eab70d63e85f75cf4a07b68b7a19",
+      "attempts": 1,
+      "completed_at": "2026-12-10T08:17:36.143Z",
+      "blocked_reason": null,
+      "result": {
+        "status": "done",
+        "summary": "Created slugify.js (CommonJS) exporting { slugify }. It handles đ/Đ, strips Vietnamese diacritics via NFD, and collapses non-alphanumeric runs into '-' with leading and trailing '-' trimmed. slugify('Xin chào, Đường Việt Nam!!') returns 'xin-chao-duong-viet-nam'.",
+        "files_created": [
+          "slugify.js"
+        ],
+        "files_modified": [],
+        "commands_run": [
+          {
+            "command": "node -e \"console.log(require('./slugify.js').slugify('Xin chào, Đường Việt Nam!!'))\"",
+            "ok": true
+          }
+        ],
+        "error": null,
+        "needs_human": false,
+        "human_reason": null
+      },
+      "commit": "ceb25e0b16d83342fead6c05ce05edeac0784fa2"
+    },
+    {
+      "id": "T002",
+      "title": "Viết test cho slugify",
+      "description": "Viết slugify.test.js dùng node:test và node:assert, bao phủ: tiếng Việt có dấu, nhiều khoảng trắng, ký tự đặc biệt, chuỗi rỗng. Chạy 'node --test' để xác nhận pass.",
+      "acceptance_criteria": [
+        "slugify.test.js có ít nhất 4 test case",
+        "'node --test' thoát với mã 0"
+      ],
+      "status": "pending"
+    }
+  ]
+}

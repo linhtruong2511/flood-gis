@@ -25,3 +25,5 @@ Cú pháp: `docker compose exec -T <service> <lệnh>`
 
 3. Trước khi debug, hãy kiểm tra trạng thái git, xem các thay đổi trong quá khứ.
 4. Nếu working tree dirty, hãy nhắc và gợi ý commit message trước và sau khi thực hiện viết code mới
+5. Trước khi trả lời, hãy phân tích nội dung của `docs/architecture.md`, `docs/handoff.md`, `docs/memory.md`, giữ tính nhất quán của hệ thống
+5. Trong mỗi phiên làm việc, cập nhật thông tin phiên làm việc gần nhất vào `docs/handoff.md` để lưu trữ nội dung cho phiên sau. Đối với các quyết định quan trọng, ảnh hưởng tới luồng dữ liệu, kiến trúc hệ thống về sau thì sẽ lưu vào `docs/memory.md`.

@@ -1,0 +1,46 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "tasks.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tasks"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "tasks": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/task" }
+    }
+  },
+  "definitions": {
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "description", "acceptance_criteria", "status"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$", "description": "Unique, e.g. T001" },
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string", "minLength": 1, "description": "What the agent must do" },
+        "acceptance_criteria": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Concrete, checkable conditions for 'done'"
+        },
+        "status": {
+          "enum": ["pending", "done", "blocked"],
+          "description": "pending = to do; done = finished; blocked = stopped, a human must look. Set back to pending after you fix it."
+        },
+        "max_attempts": { "type": "integer", "minimum": 1, "description": "Overrides config.maxAttempts for this task" },
+        "human_notes": { "type": "string", "description": "Your guidance for the agent (use it after unblocking a task)" },
+
+        "attempts": { "type": "integer", "minimum": 0, "description": "Written by the runner: total attempts so far" },
+        "completed_at": { "type": ["string", "null"], "description": "Written by the runner" },
+        "blocked_reason": { "type": ["string", "null"], "description": "Written by the runner" },
+        "result": { "type": ["object", "null"], "description": "Written by the runner: the agent's final output" },
+        "base_commit": { "type": ["string", "null"], "description": "Written by the runner: workspace checkpoint taken before this task started (used by --reset)" },
+        "commit": { "type": ["string", "null"], "description": "Written by the runner: workspace commit made when the task finished" }
+      }
+    }
+  }
+}
