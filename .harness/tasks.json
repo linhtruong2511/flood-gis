@@ -378,7 +378,7 @@
         "`docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood` pass toàn bộ test cases với mã 0.",
         "`npm --prefix frontend run build` thoát với mã 0."
       ],
-      "status": "pending",
+      "status": "done",
       "human_notes": "Chế độ code-only: sensor sẽ tự chạy check/test Docker và frontend build; chỉ sửa code nếu phát hiện lỗi tích hợp hoặc sensor trả về lỗi.",
       "context_files": [
         "backend/app/flood/views.py",
@@ -396,7 +396,21 @@
       ],
       "allow_no_changes": true,
       "effort": "medium",
-      "base_commit": "85d0e12014b98abab793506d93178a57e6276c77"
+      "base_commit": "85d0e12014b98abab793506d93178a57e6276c77",
+      "attempts": 1,
+      "completed_at": "2026-12-13T16:38:08.014Z",
+      "blocked_reason": null,
+      "result": {
+        "commands_run": [],
+        "error": null,
+        "files_created": [],
+        "files_modified": [],
+        "human_reason": null,
+        "needs_human": false,
+        "status": "done",
+        "summary": "Reviewed backend/app/flood (views.py, serializers.py, services.py, urls.py, tests.py) and frontend/src (services/floodService.ts, pages/MapPage.tsx, types/gis.ts, components/map/FloodZoneDetailModal.tsx) in code-only mode; API endpoints, GeoJSON Feature/FeatureCollection schemas, and impact response contracts match with no integration discrepancies found."
+      },
+      "commit": "60e0eea7b450b6639c2bda4dc8a485b8b90a8292"
     },
     {
       "id": "T011",
