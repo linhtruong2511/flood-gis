@@ -152,8 +152,31 @@
         "frontend/src/services/floodService.ts export đủ 4 hàm gọi đúng endpoint /flood/event/, /flood/zone/, /flood/zone/<id>/, /flood/zone/<id>/impact/ và truyền AbortSignal.",
         "Lệnh `npm --prefix frontend run build` (`tsc --noEmit && vite build`) thoát với mã 0."
       ],
-      "status": "pending",
-      "base_commit": "f3a08fc1e0327434b982a6aa0c9068c35a5344ea"
+      "status": "done",
+      "base_commit": "f3a08fc1e0327434b982a6aa0c9068c35a5344ea",
+      "attempts": 1,
+      "completed_at": "2026-12-13T16:14:11.204Z",
+      "blocked_reason": null,
+      "result": {
+        "commands_run": [
+          {
+            "command": "npm --prefix frontend run build",
+            "ok": true
+          }
+        ],
+        "error": null,
+        "files_created": [
+          "frontend/src/services/floodService.ts"
+        ],
+        "files_modified": [
+          "frontend/src/types/gis.ts"
+        ],
+        "human_reason": null,
+        "needs_human": false,
+        "status": "done",
+        "summary": "Added TypeScript interfaces for FloodEvent, FloodZone GeoJSON, FloodZoneDetail, and FloodZoneImpact in frontend/src/types/gis.ts while preserving existing basemap types, created frontend/src/services/floodService.ts with AbortSignal-aware API helpers, and verified `npm --prefix frontend run build` exits with code 0."
+      },
+      "commit": "ad22cb07b0216a44cba42bf8e35a6b922bbd51a1"
     },
     {
       "id": "T005",
