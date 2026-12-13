@@ -222,8 +222,29 @@
         "Hiển thị summary và danh sách affected_roads, affected_buildings, affected_pois theo từng tab.",
         "Đóng được modal bằng nút đóng, click backdrop hoặc phím Escape; `npm --prefix frontend run build` thoát với mã 0."
       ],
-      "status": "pending",
-      "base_commit": "e8bb15f2a4dd3825ff6579b974c6e30c7f789e19"
+      "status": "done",
+      "base_commit": "e8bb15f2a4dd3825ff6579b974c6e30c7f789e19",
+      "attempts": 1,
+      "completed_at": "2026-12-13T16:18:31.524Z",
+      "blocked_reason": null,
+      "result": {
+        "commands_run": [
+          {
+            "command": "npm --prefix frontend run build",
+            "ok": true
+          }
+        ],
+        "error": null,
+        "files_created": [
+          "frontend/src/components/map/FloodZoneDetailModal.tsx"
+        ],
+        "files_modified": [],
+        "human_reason": null,
+        "needs_human": false,
+        "status": "done",
+        "summary": "Created frontend/src/components/map/FloodZoneDetailModal.tsx to fetch flood zone details and spatial impact concurrently with independent loading/error states and AbortController cleanup, render full flood zone metadata, display impact summary cards and 3 tabs (roads, buildings, POIs), and support closing via close button, overlay click, or Escape key; verified `npm --prefix frontend run build` exits with code 0."
+      },
+      "commit": "4b3fce07e7995ec7dc3687dfdec76f332201935a"
     },
     {
       "id": "T007",
