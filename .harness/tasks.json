@@ -152,7 +152,8 @@
         "frontend/src/services/floodService.ts export đủ 4 hàm gọi đúng endpoint /flood/event/, /flood/zone/, /flood/zone/<id>/, /flood/zone/<id>/impact/ và truyền AbortSignal.",
         "Lệnh `npm --prefix frontend run build` (`tsc --noEmit && vite build`) thoát với mã 0."
       ],
-      "status": "pending"
+      "status": "pending",
+      "base_commit": "f3a08fc1e0327434b982a6aa0c9068c35a5344ea"
     },
     {
       "id": "T005",

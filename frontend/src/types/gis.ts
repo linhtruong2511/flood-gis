@@ -1,4 +1,11 @@
-import type { FeatureCollection, GeoJsonProperties, Geometry } from 'geojson';
+import type {
+  Feature,
+  FeatureCollection,
+  GeoJsonProperties,
+  Geometry,
+  MultiPolygon,
+  Point,
+} from 'geojson';
 import type { CircleMarkerOptions, PathOptions } from 'leaflet';
 
 export interface AuthUser {
@@ -64,4 +71,133 @@ export interface FocusGeoJsonTarget {
   key: string;
   data: GeoJsonData;
   ts: number;
+}
+
+export type FloodEventType = 'RAIN' | 'STORM' | 'HIGH_TIDE' | 'FLOOD';
+export type FloodEventStatus = 'VISIBLE' | 'HIDDEN';
+
+export interface FloodEventSummary {
+  id: number;
+  code: string;
+  name: string;
+  event_type: FloodEventType;
+  started_at: string;
+  ended_at: string | null;
+  status: FloodEventStatus;
+}
+
+export interface FloodEvent extends FloodEventSummary {
+  description: string | null;
+  created_by: number;
+  created_at: string;
+  zone_count: number;
+}
+
+export type FloodZoneSeverity = 'LIGHT' | 'MODERATE' | 'SEVERE' | 'EXTREME';
+export type FloodZoneBoundaryType = 'SURVEYED' | 'ESTIMATED';
+export type FloodZoneDataSource = 'SURVEY' | 'CITIZEN_REPORT' | 'PHOTO' | 'SENSOR';
+
+export interface FloodZoneProperties {
+  code: string;
+  flood_event: number | null;
+  boundary_type: FloodZoneBoundaryType;
+  severity_level: FloodZoneSeverity;
+  max_depth_cm: number;
+  avg_depth_cm: number | null;
+  area_ha: string | number;
+  started_at: string;
+  ended_at: string | null;
+  is_active: boolean;
+}
+
+export interface FloodZoneFeature extends Feature<MultiPolygon, FloodZoneProperties> {
+  id: number;
+}
+
+export interface FloodZoneCollection
+  extends FeatureCollection<MultiPolygon, FloodZoneProperties> {
+  features: FloodZoneFeature[];
+}
+
+export interface FloodZoneCreator {
+  id: number;
+  username: string;
+}
+
+export interface FloodZoneDetailProperties {
+  code: string;
+  flood_event: FloodEventSummary | null;
+  boundary_type: FloodZoneBoundaryType;
+  center_point: Point | null;
+  estimated_radius_m: string | number | null;
+  started_at: string;
+  ended_at: string | null;
+  is_active: boolean;
+  max_depth_cm: number;
+  avg_depth_cm: number | null;
+  severity_level: FloodZoneSeverity;
+  area_ha: string | number;
+  data_source: FloodZoneDataSource | null;
+  note: string | null;
+  photos: string[];
+  created_by: FloodZoneCreator;
+  is_cancelled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FloodZoneDetail extends Feature<MultiPolygon, FloodZoneDetailProperties> {
+  id: number;
+}
+
+export interface FloodZoneImpactSummary {
+  total_affected_roads: number;
+  total_flooded_roads_length_m: number;
+  total_affected_buildings: number;
+  total_flooded_buildings_area_m2: number;
+  total_affected_pois: number;
+}
+
+export interface AffectedRoad {
+  id: string | null;
+  code: number | null;
+  bridge: string | null;
+  tunnel: string | null;
+  fclass: string | null;
+  name: string | null;
+  oneway: string | null;
+  maxspeed: number | null;
+  flooded_length_m: number;
+  flooded_segment_geojson: Geometry | null;
+}
+
+export interface AffectedBuilding {
+  id: string | null;
+  code: number | null;
+  fclass: string | null;
+  name: string | null;
+  type: string | null;
+  flooded_area_m2: number;
+  flooded_part_geojson: Geometry | null;
+}
+
+export interface AffectedPoi {
+  id: string | null;
+  code: number | null;
+  fclass: string | null;
+  name: string | null;
+  source: 'poins' | 'poins_a' | string;
+}
+
+export interface FloodZoneImpact {
+  summary: FloodZoneImpactSummary;
+  affected_roads: AffectedRoad[];
+  affected_buildings: AffectedBuilding[];
+  affected_pois: AffectedPoi[];
+}
+
+export interface FloodZoneImpactOptions {
+  include_geom?: boolean;
+  limit?: number;
+  offset?: number;
 }

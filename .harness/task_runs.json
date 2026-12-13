@@ -153,6 +153,50 @@
       "denials": [],
       "verify": null,
       "prompt": "# Task T003 (3/15): [Backend Baseline] Bổ sung unit tests cho FloodEventView và FloodZoneView\n\nCập nhật backend/app/flood/tests.py bổ sung các test case API (không phụ thuộc đăng nhập) kiểm tra GET /api/v1/flood/event/ (chỉ trả về VISIBLE, sắp xếp -started_at, zone_count không đếm vùng is_cancelled=True) và GET /api/v1/flood/zone/ (chuẩn GeoJSON FeatureCollection, lọc ?flood_event=<id>, loại trừ vùng is_cancelled=True và vùng thuộc đợt lũ HIDDEN, có is_active), đồng thời giữ toàn bộ test retrieve/impact hiện có đều pass.\n\n## Acceptance criteria\n- backend/app/flood/tests.py có test kiểm tra FloodEventView list (VISIBLE, -started_at, zone_count chính xác).\n- backend/app/flood/tests.py có test kiểm tra FloodZoneView list (FeatureCollection, ?flood_event=<id>, is_active, AllowAny).\n- Lệnh `docker compose -f backend/docker-compose.yml exec -T api python manage.py test flood` pass 100% test cases với exit code 0.\n\n## Project constraints\n- Read `AGENTS.md` and `docs/architecture.md` first.\n- Backend checks/tests must run via `docker compose -f backend/docker-compose.yml exec -T api ...`; frontend runs locally (`npm --prefix frontend run build`).\n- Off-limits (do not modify): `data/`, `.env`, `backend/.env`, `frontend/.env`, `backend/app/*/migrations/`, `docs/db.sql`.\n\n## Notes from the human\nBắt buộc chạy test trong container `api` qua Docker; không chạy python/pytest trực tiếp trên máy local.\n\nYou have up to 3 attempts. When done, reply with the result JSON."
+    },
+    {
+      "task_id": "T004",
+      "attempt": 1,
+      "started_at": "2026-12-13T16:12:32.539Z",
+      "duration_s": 99,
+      "session_id": "76c86991-21f0-4a76-9160-23c2cb1d5324",
+      "cost_usd": 0,
+      "outcome": "done",
+      "agent_output": {
+        "commands_run": [
+          {
+            "command": "npm --prefix frontend run build",
+            "ok": true
+          }
+        ],
+        "error": null,
+        "files_created": [
+          "frontend/src/services/floodService.ts"
+        ],
+        "files_modified": [
+          "frontend/src/types/gis.ts"
+        ],
+        "human_reason": null,
+        "needs_human": false,
+        "status": "done",
+        "summary": "Added TypeScript interfaces for FloodEvent, FloodZone GeoJSON, FloodZoneDetail, and FloodZoneImpact in frontend/src/types/gis.ts while preserving existing basemap types, created frontend/src/services/floodService.ts with AbortSignal-aware API helpers, and verified `npm --prefix frontend run build` exits with code 0."
+      },
+      "observed_changes": {
+        "created": [
+          ".harness/logs/2026-12-13T16-05-10-291Z/f7a34286-48e6-49ae-bfd8-c2b2bf737f95.jsonl",
+          "frontend/dist/assets/index-2T7ABABW.css",
+          "frontend/dist/assets/index-DAZPV2Bp.js",
+          "frontend/dist/index.html",
+          "frontend/src/services/floodService.ts"
+        ],
+        "modified": [
+          "frontend/src/types/gis.ts"
+        ],
+        "deleted": []
+      },
+      "denials": [],
+      "verify": null,
+      "prompt": "# Task T004 (4/15): [Frontend Baseline] Bổ sung TypeScript types đợt lũ/vùng lũ và tạo floodService.ts\n\nCập nhật frontend/src/types/gis.ts bổ sung các interface/type khớp payload backend: FloodEvent, FloodEventSummary, FloodZoneSeverity, FloodZoneProperties, FloodZoneFeature, FloodZoneCollection, FloodZoneDetail, FloodZoneImpact (summary, affected_roads, affected_buildings, affected_pois), giữ nguyên các type cũ đang được MapPage/LayerControlPanel sử dụng để không làm gãy build. Tạo mới frontend/src/services/floodService.ts dùng axios instance từ frontend/src/services/api.ts cung cấp fetchFloodEvents(signal?), fetchFloodZones(floodEventId?, signal?), fetchFloodZoneDetail(zoneId, signal?), fetchFloodZoneImpact(zoneId, options?, signal?).\n\n## Acceptance criteria\n- frontend/src/types/gis.ts định nghĩa đầy đủ type-safe cho FloodEvent, FloodZone GeoJSON, FloodZoneDetail và FloodZoneImpact.\n- frontend/src/services/floodService.ts export đủ 4 hàm gọi đúng endpoint /flood/event/, /flood/zone/, /flood/zone/<id>/, /flood/zone/<id>/impact/ và truyền AbortSignal.\n- Lệnh `npm --prefix frontend run build` (`tsc --noEmit && vite build`) thoát với mã 0.\n\n## Project constraints\n- Read `AGENTS.md` and `docs/architecture.md` first.\n- Backend checks/tests must run via `docker compose -f backend/docker-compose.yml exec -T api ...`; frontend runs locally (`npm --prefix frontend run build`).\n- Off-limits (do not modify): `data/`, `.env`, `backend/.env`, `frontend/.env`, `backend/app/*/migrations/`, `docs/db.sql`.\n\nYou have up to 3 attempts. When done, reply with the result JSON."
     }
   ]
 }
