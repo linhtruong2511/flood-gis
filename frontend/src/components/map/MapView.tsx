@@ -22,7 +22,10 @@ import type {
   FloodZoneCollection,
   FloodZoneFeature,
 } from '../../types/gis';
-import FloodZonesLayer, { type FloodEventLookup } from './FloodZonesLayer';
+import FloodZonesLayer, {
+  FLOOD_SEVERITY_STYLES,
+  type FloodEventLookup,
+} from './FloodZonesLayer';
 
 const noopOpenZoneDetail = () => {};
 
@@ -226,7 +229,58 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
 
 interface BoundsControllerProps {
   floodZones: FloodZoneCollection | null;
+  selectedEventId?: number | null;
   focusedZone?: FloodZoneFeature | null;
+}
+
+const LEGEND_SEVERITY_ITEMS = [
+  {
+    key: 'LIGHT',
+    label: 'Nhẹ',
+    color: FLOOD_SEVERITY_STYLES.LIGHT.color,
+    fillColor: FLOOD_SEVERITY_STYLES.LIGHT.fillColor,
+  },
+  {
+    key: 'MODERATE',
+    label: 'Trung bình',
+    color: FLOOD_SEVERITY_STYLES.MODERATE.color,
+    fillColor: FLOOD_SEVERITY_STYLES.MODERATE.fillColor,
+  },
+  {
+    key: 'SEVERE',
+    label: 'Nặng',
+    color: FLOOD_SEVERITY_STYLES.SEVERE.color,
+    fillColor: FLOOD_SEVERITY_STYLES.SEVERE.fillColor,
+  },
+  {
+    key: 'EXTREME',
+    label: 'Đặc biệt nghiêm trọng',
+    color: FLOOD_SEVERITY_STYLES.EXTREME.color,
+    fillColor: FLOOD_SEVERITY_STYLES.EXTREME.fillColor,
+  },
+] as const;
+
+function FloodSeverityLegend() {
+  return (
+    <div className="map-legend" role="region" aria-label="Chú giải mức độ ngập">
+      <div className="map-legend-title">Mức độ ngập</div>
+      <ul className="map-legend-list">
+        {LEGEND_SEVERITY_ITEMS.map((item) => (
+          <li key={item.key} className="map-legend-item">
+            <span
+              className="map-legend-swatch"
+              style={{
+                backgroundColor: item.fillColor,
+                borderColor: item.color,
+              }}
+              aria-hidden="true"
+            />
+            <span className="map-legend-label">{item.label}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 function fitMapToGeoJson(map: L.Map, geoJson: GeoJSON.GeoJsonObject): void {
@@ -240,7 +294,11 @@ function fitMapToGeoJson(map: L.Map, geoJson: GeoJSON.GeoJsonObject): void {
   }
 }
 
-function BoundsController({ floodZones, focusedZone = null }: BoundsControllerProps) {
+function BoundsController({
+  floodZones,
+  selectedEventId = null,
+  focusedZone = null,
+}: BoundsControllerProps) {
   const map = useMap();
   const hasAutoFittedRef = useRef(false);
 
@@ -251,11 +309,26 @@ function BoundsController({ floodZones, focusedZone = null }: BoundsControllerPr
   }, [focusedZone, map]);
 
   useEffect(() => {
-    if (hasAutoFittedRef.current || focusedZone) return;
+    if (selectedEventId === null || focusedZone) return;
+    const eventFeatures = (floodZones?.features ?? []).filter(
+      (feature) =>
+        feature.properties?.flood_event === selectedEventId && Boolean(feature.geometry)
+    );
+    if (eventFeatures.length === 0) return;
+    hasAutoFittedRef.current = true;
+    const eventCollection: FloodZoneCollection = {
+      type: 'FeatureCollection',
+      features: eventFeatures,
+    };
+    fitMapToGeoJson(map, eventCollection);
+  }, [selectedEventId, floodZones, focusedZone, map]);
+
+  useEffect(() => {
+    if (hasAutoFittedRef.current || focusedZone || selectedEventId !== null) return;
     if (!floodZones?.features?.length) return;
     hasAutoFittedRef.current = true;
     fitMapToGeoJson(map, floodZones);
-  }, [floodZones, focusedZone, map]);
+  }, [floodZones, selectedEventId, focusedZone, map]);
 
   return null;
 }
@@ -311,7 +384,11 @@ export default function MapView({
         </LayersControl>
 
         <ScaleControl position="bottomright" imperial={false} />
-        <BoundsController floodZones={floodZoneCollection} focusedZone={focusedZone} />
+        <BoundsController
+          floodZones={floodZoneCollection}
+          selectedEventId={selectedEventId}
+          focusedZone={focusedZone}
+        />
 
         <FloodZonesLayer
           data={floodZoneCollection}
@@ -324,6 +401,8 @@ export default function MapView({
 
         <FloodImpactOverlayLayer impactOverlay={impactOverlay} />
       </MapContainer>
+
+      <FloodSeverityLegend />
     </div>
   );
 }

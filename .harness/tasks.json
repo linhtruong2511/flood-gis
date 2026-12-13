@@ -607,7 +607,9 @@
         "diff-sanity",
         "frontend-build"
       ],
-      "effort": "medium"
+      "effort": "medium",
+      "base_commit": "dd010ba5ed70824ef2525bff45e4f072ff918cfc",
+      "attempts": 1
     }
   ]
 }

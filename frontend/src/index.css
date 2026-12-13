@@ -492,6 +492,110 @@ body,
 }
 
 /* Flood Sidebar Accordion & Badges */
+.flood-sidebar-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.flood-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.flood-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.flood-search-input {
+  width: 100%;
+  padding: 7px 28px 7px 30px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
+}
+
+.flood-search-input:focus {
+  border-color: var(--primary);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.12);
+}
+
+.flood-search-input::placeholder {
+  color: var(--text-muted);
+}
+
+.flood-search-clear {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.flood-search-clear:hover {
+  background: #e2e8f0;
+  color: var(--text);
+}
+
+.flood-severity-filter-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.flood-severity-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.flood-severity-chip:hover {
+  background: #f1f5f9;
+  color: var(--text);
+}
+
+.flood-severity-chip.active {
+  border-color: var(--primary);
+  background: #e0f2fe;
+  color: #0369a1;
+  font-weight: 600;
+}
+
+.flood-severity-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  flex-shrink: 0;
+}
+
 .flood-filter-banner {
   display: flex;
   align-items: center;
@@ -829,6 +933,59 @@ body,
   font-size: 11px;
   color: var(--text-muted);
   text-align: center;
+}
+
+/* Map Legend */
+.map-legend {
+  position: absolute;
+  left: 12px;
+  bottom: 20px;
+  z-index: 500;
+  min-width: 175px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(4px);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+  pointer-events: auto;
+}
+
+.map-legend-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 7px;
+}
+
+.map-legend-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.map-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.map-legend-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 2px solid transparent;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.map-legend-label {
+  line-height: 1.25;
 }
 
 /* Flood Zone Leaflet Popup */
@@ -1540,5 +1697,17 @@ body,
   .flood-impact-table td {
     padding: 8px 10px;
     font-size: 12px;
+  }
+
+  .map-legend {
+    left: 10px;
+    bottom: 16px;
+    min-width: 150px;
+    padding: 8px 10px;
+  }
+
+  .map-legend-title,
+  .map-legend-item {
+    font-size: 11px;
   }
 }

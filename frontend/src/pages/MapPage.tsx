@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Navbar from '../components/Navbar';
 import FloodZoneDetailModal from '../components/map/FloodZoneDetailModal';
 import type { FloodEventLookup } from '../components/map/FloodZonesLayer';
-import LayerControlPanel from '../components/map/LayerControlPanel';
+import LayerControlPanel, { type FloodSeverityFilter } from '../components/map/LayerControlPanel';
 import MapView from '../components/map/MapView';
 import { fetchFloodEvents, fetchFloodZones } from '../services/floodService';
 import type {
@@ -33,6 +33,8 @@ export default function MapPage() {
   const [focusedZone, setFocusedZone] = useState<FloodZoneFeature | null>(null);
   const [detailZoneId, setDetailZoneId] = useState<number | null>(null);
   const [impactOverlay, setImpactOverlay] = useState<FloodImpactOverlayData | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedSeverity, setSelectedSeverity] = useState<FloodSeverityFilter>('ALL');
 
   const controllerRef = useRef<AbortController | null>(null);
 
@@ -153,6 +155,10 @@ export default function MapPage() {
             error={error}
             selectedEventId={selectedEventId}
             focusedZoneId={focusedZone?.id ?? null}
+            searchQuery={searchQuery}
+            selectedSeverity={selectedSeverity}
+            onSearchQueryChange={setSearchQuery}
+            onSelectedSeverityChange={setSelectedSeverity}
             onSelectEvent={handleSelectEvent}
             onFocusZone={handleFocusZone}
             onReload={loadFloodData}

@@ -6,7 +6,9 @@ import {
   Crosshair,
   Loader2,
   RefreshCw,
+  Search,
   Waves,
+  X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type {
@@ -18,6 +20,8 @@ import type {
 } from '../../types/gis';
 import { FLOOD_SEVERITY_STYLES } from './FloodZonesLayer';
 
+export type FloodSeverityFilter = FloodZoneSeverity | 'ALL';
+
 export interface LayerControlPanelProps {
   floodEvents: FloodEvent[];
   floodZones: FloodZoneCollection | null;
@@ -25,10 +29,51 @@ export interface LayerControlPanelProps {
   error: string | null;
   selectedEventId: number | null;
   focusedZoneId: number | null;
+  searchQuery?: string;
+  selectedSeverity?: FloodSeverityFilter;
+  onSearchQueryChange?: (query: string) => void;
+  onSelectedSeverityChange?: (severity: FloodSeverityFilter) => void;
   onSelectEvent: (eventId: number | null) => void;
   onFocusZone: (zone: FloodZoneFeature) => void;
   onReload: () => void;
 }
+
+const SEVERITY_FILTER_OPTIONS: Array<{
+  value: FloodZoneSeverity;
+  label: string;
+  shortLabel: string;
+  color: string;
+  fillColor: string;
+}> = [
+  {
+    value: 'LIGHT',
+    label: 'Nhẹ',
+    shortLabel: 'Nhẹ',
+    color: FLOOD_SEVERITY_STYLES.LIGHT.color,
+    fillColor: FLOOD_SEVERITY_STYLES.LIGHT.fillColor,
+  },
+  {
+    value: 'MODERATE',
+    label: 'Trung bình',
+    shortLabel: 'Trung bình',
+    color: FLOOD_SEVERITY_STYLES.MODERATE.color,
+    fillColor: FLOOD_SEVERITY_STYLES.MODERATE.fillColor,
+  },
+  {
+    value: 'SEVERE',
+    label: 'Nặng',
+    shortLabel: 'Nặng',
+    color: FLOOD_SEVERITY_STYLES.SEVERE.color,
+    fillColor: FLOOD_SEVERITY_STYLES.SEVERE.fillColor,
+  },
+  {
+    value: 'EXTREME',
+    label: 'Đặc biệt nghiêm trọng',
+    shortLabel: 'ĐB nghiêm trọng',
+    color: FLOOD_SEVERITY_STYLES.EXTREME.color,
+    fillColor: FLOOD_SEVERITY_STYLES.EXTREME.fillColor,
+  },
+];
 
 const EVENT_TYPE_LABELS: Record<FloodEventType, string> = {
   RAIN: 'Mưa lớn',
@@ -77,12 +122,37 @@ export default function LayerControlPanel({
   error,
   selectedEventId,
   focusedZoneId,
+  searchQuery: controlledSearchQuery,
+  selectedSeverity: controlledSelectedSeverity,
+  onSearchQueryChange,
+  onSelectedSeverityChange,
   onSelectEvent,
   onFocusZone,
   onReload,
 }: LayerControlPanelProps) {
   const [expandedEvents, setExpandedEvents] = useState<Record<number, boolean>>({});
   const [independentExpanded, setIndependentExpanded] = useState(true);
+  const [internalSearchQuery, setInternalSearchQuery] = useState('');
+  const [internalSeverity, setInternalSeverity] = useState<FloodSeverityFilter>('ALL');
+
+  const searchQuery = controlledSearchQuery ?? internalSearchQuery;
+  const selectedSeverity = controlledSelectedSeverity ?? internalSeverity;
+
+  const setSearchQuery = (nextQuery: string) => {
+    if (onSearchQueryChange) {
+      onSearchQueryChange(nextQuery);
+    } else {
+      setInternalSearchQuery(nextQuery);
+    }
+  };
+
+  const setSelectedSeverity = (nextSeverity: FloodSeverityFilter) => {
+    if (onSelectedSeverityChange) {
+      onSelectedSeverityChange(nextSeverity);
+    } else {
+      setInternalSeverity(nextSeverity);
+    }
+  };
 
   const { zonesByEventId, independentZones, totalZones } = useMemo(() => {
     const grouped = new Map<number, FloodZoneFeature[]>();
@@ -106,6 +176,64 @@ export default function LayerControlPanel({
       totalZones: features.length,
     };
   }, [floodZones]);
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const isFiltering = normalizedQuery.length > 0 || selectedSeverity !== 'ALL';
+
+  const { filteredEvents, filteredZonesByEventId, filteredIndependentZones, filteredZoneCount } =
+    useMemo(() => {
+      const matchesZoneQuery = (zone: FloodZoneFeature) => {
+        if (!normalizedQuery) return true;
+        const zoneCode = (zone.properties?.code || `#${zone.id}`).toLowerCase();
+        return zoneCode.includes(normalizedQuery);
+      };
+
+      const matchesZoneSeverity = (zone: FloodZoneFeature) => {
+        if (selectedSeverity === 'ALL') return true;
+        return zone.properties?.severity_level === selectedSeverity;
+      };
+
+      const nextZonesByEventId = new Map<number, FloodZoneFeature[]>();
+      const nextEvents: FloodEvent[] = [];
+      let zoneCount = 0;
+
+      for (const event of floodEvents) {
+        const rawZones = zonesByEventId.get(event.id) ?? [];
+        const eventMatchesQuery =
+          !normalizedQuery ||
+          event.name.toLowerCase().includes(normalizedQuery) ||
+          event.code.toLowerCase().includes(normalizedQuery);
+
+        const matchingZones = rawZones.filter((zone) => {
+          if (!matchesZoneSeverity(zone)) return false;
+          if (!normalizedQuery) return true;
+          return eventMatchesQuery || matchesZoneQuery(zone);
+        });
+
+        const shouldIncludeEvent =
+          selectedSeverity !== 'ALL'
+            ? matchingZones.length > 0
+            : eventMatchesQuery || matchingZones.length > 0;
+
+        if (shouldIncludeEvent) {
+          nextEvents.push(event);
+          nextZonesByEventId.set(event.id, matchingZones);
+          zoneCount += matchingZones.length;
+        }
+      }
+
+      const nextIndependent = independentZones.filter(
+        (zone) => matchesZoneSeverity(zone) && matchesZoneQuery(zone)
+      );
+      zoneCount += nextIndependent.length;
+
+      return {
+        filteredEvents: nextEvents,
+        filteredZonesByEventId: nextZonesByEventId,
+        filteredIndependentZones: nextIndependent,
+        filteredZoneCount: zoneCount,
+      };
+    }, [floodEvents, zonesByEventId, independentZones, normalizedQuery, selectedSeverity]);
 
   const handleToggleEvent = (eventId: number) => {
     const isCurrentlySelected = selectedEventId === eventId;
@@ -172,6 +300,8 @@ export default function LayerControlPanel({
   };
 
   const hasAnyContent = floodEvents.length > 0 || independentZones.length > 0;
+  const hasFilteredContent =
+    filteredEvents.length > 0 || filteredIndependentZones.length > 0;
 
   return (
     <aside className="sidebar">
@@ -191,6 +321,76 @@ export default function LayerControlPanel({
           >
             <RefreshCw size={14} className={loading ? 'spin' : undefined} />
           </button>
+        </div>
+
+        <div className="flood-sidebar-filters">
+          <div className="flood-search-box">
+            <Search size={14} className="flood-search-icon" aria-hidden="true" />
+            <input
+              type="text"
+              className="flood-search-input"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm tên/mã đợt lũ, vùng lũ..."
+              aria-label="Tìm kiếm theo tên hoặc mã đợt lũ, vùng lũ"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="flood-search-clear"
+                onClick={() => setSearchQuery('')}
+                title="Xóa từ khóa tìm kiếm"
+                aria-label="Xóa từ khóa tìm kiếm"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          <div
+            className="flood-severity-filter-row"
+            role="group"
+            aria-label="Lọc theo mức độ ngập"
+          >
+            <button
+              type="button"
+              className={`flood-severity-chip ${selectedSeverity === 'ALL' ? 'active' : ''}`}
+              onClick={() => setSelectedSeverity('ALL')}
+            >
+              Tất cả
+            </button>
+            {SEVERITY_FILTER_OPTIONS.map((opt) => {
+              const isActive = selectedSeverity === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`flood-severity-chip ${isActive ? 'active' : ''}`}
+                  style={
+                    isActive
+                      ? {
+                          borderColor: opt.color,
+                          backgroundColor: `${opt.fillColor}28`,
+                          color: opt.color,
+                        }
+                      : undefined
+                  }
+                  onClick={() => setSelectedSeverity(isActive ? 'ALL' : opt.value)}
+                  title={`Lọc mức độ: ${opt.label}`}
+                >
+                  <span
+                    className="flood-severity-dot"
+                    style={{
+                      backgroundColor: opt.fillColor,
+                      borderColor: opt.color,
+                    }}
+                    aria-hidden="true"
+                  />
+                  <span>{opt.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {selectedEventId !== null && (
@@ -233,13 +433,30 @@ export default function LayerControlPanel({
           <div className="flood-sidebar-state">
             <span>Chưa có đợt lũ hoặc vùng lũ nào đang hiển thị.</span>
           </div>
+        ) : !hasFilteredContent ? (
+          <div className="flood-sidebar-state">
+            <span>Không tìm thấy đợt lũ hoặc vùng lũ phù hợp.</span>
+            {isFiltering && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSelectedSeverity('ALL');
+                }}
+              >
+                Xóa bộ lọc
+              </button>
+            )}
+          </div>
         ) : (
           <div className="flood-event-list">
-            {floodEvents.map((event) => {
-              const eventZones = zonesByEventId.get(event.id) ?? [];
-              const displayZoneCount = floodZones ? eventZones.length : event.zone_count;
+            {filteredEvents.map((event) => {
+              const eventZones = filteredZonesByEventId.get(event.id) ?? [];
+              const displayZoneCount = floodZones || isFiltering ? eventZones.length : event.zone_count;
               const isSelected = selectedEventId === event.id;
-              const isExpanded = Boolean(expandedEvents[event.id]);
+              const isExpanded =
+                Boolean(expandedEvents[event.id]) || (isFiltering && eventZones.length > 0);
 
               return (
                 <section
@@ -301,7 +518,7 @@ export default function LayerControlPanel({
               );
             })}
 
-            {independentZones.length > 0 && (
+            {filteredIndependentZones.length > 0 && (
               <section className="flood-event-card flood-independent-group">
                 <button
                   type="button"
@@ -322,9 +539,9 @@ export default function LayerControlPanel({
                       <span className="flood-event-name">Vùng lũ độc lập</span>
                       <span
                         className="feature-badge"
-                        title={`${independentZones.length} vùng lũ độc lập`}
+                        title={`${filteredIndependentZones.length} vùng lũ độc lập`}
                       >
-                        {independentZones.length}
+                        {filteredIndependentZones.length}
                       </span>
                     </div>
                     <div className="flood-event-meta-row">
@@ -336,16 +553,18 @@ export default function LayerControlPanel({
                 {independentExpanded && (
                   <div className="flood-event-zones">
                     <ul className="flood-zone-tree-list">
-                      {independentZones.map(renderZoneItem)}
+                      {filteredIndependentZones.map(renderZoneItem)}
                     </ul>
                   </div>
                 )}
               </section>
             )}
 
-            {totalZones > 0 && (
+            {(totalZones > 0 || isFiltering) && (
               <div className="flood-sidebar-footer">
-                Tổng cộng {floodEvents.length} đợt lũ · {totalZones} vùng lũ
+                {isFiltering
+                  ? `Hiển thị ${filteredEvents.length}/${floodEvents.length} đợt lũ · ${filteredZoneCount}/${totalZones} vùng lũ`
+                  : `Tổng cộng ${floodEvents.length} đợt lũ · ${totalZones} vùng lũ`}
               </div>
             )}
           </div>
