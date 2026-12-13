@@ -8,6 +8,7 @@ from .models import FloodEvent, FloodZone
 from .serializers import (
     FloodEventSerializer,
     FloodZoneDetailSerializer,
+    FloodZoneListGeoSerializer,
     FloodZoneSerializer,
 )
 from .services import get_flood_zone_spatial_impact
@@ -42,7 +43,7 @@ class FloodZoneView(ModelViewSet):
     serializer_class = FloodZoneSerializer
 
     def get_queryset(self):
-        return (
+        queryset = (
             super()
             .get_queryset()
             .select_related("flood_event", "created_by")
@@ -54,14 +55,27 @@ class FloodZoneView(ModelViewSet):
                 )
             )
         )
+        request = getattr(self, "request", None)
+        if request is not None:
+            flood_event_param = request.query_params.get("flood_event")
+            if flood_event_param:
+                try:
+                    flood_event_id = int(flood_event_param)
+                except (TypeError, ValueError):
+                    flood_event_id = None
+                if flood_event_id is not None and flood_event_id > 0:
+                    queryset = queryset.filter(flood_event_id=flood_event_id)
+        return queryset
 
     def get_serializer_class(self):
+        if self.action == "list":
+            return FloodZoneListGeoSerializer
         if self.action == "retrieve":
             return FloodZoneDetailSerializer
         return super().get_serializer_class()
 
     def get_permissions(self):
-        if self.action in ("retrieve", "impact"):
+        if self.action in ("list", "retrieve", "impact"):
             return [AllowAny()]
         return super().get_permissions()
 

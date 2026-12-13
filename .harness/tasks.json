@@ -60,7 +60,8 @@
         "Lệnh `docker compose -f backend/docker-compose.yml exec -T api python manage.py check` thoát với mã 0."
       ],
       "status": "pending",
-      "human_notes": "Giai đoạn Baseline - không thay đổi database schema/migration. Giữ nguyên FloodZoneDetailSerializer cho action retrieve."
+      "human_notes": "Giai đoạn Baseline - không thay đổi database schema/migration. Giữ nguyên FloodZoneDetailSerializer cho action retrieve.",
+      "base_commit": "eb6e80bf5f184a56f4639b425c81f80b56f3450d"
     },
     {
       "id": "T003",

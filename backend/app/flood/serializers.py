@@ -43,6 +43,35 @@ class FloodZoneSerializer(serializers.ModelSerializer):
         fields = "__all__"
 
 
+class FloodZoneListGeoSerializer(GeoFeatureModelSerializer):
+    """Serializer GeoJSON FeatureCollection gọn cho danh sách vùng ngập trên bản đồ."""
+
+    is_active = serializers.SerializerMethodField()
+
+    class Meta:
+        model = FloodZone
+        geo_field = "geom"
+        id_field = "id"
+        fields = (
+            "id",
+            "code",
+            "flood_event",
+            "boundary_type",
+            "severity_level",
+            "max_depth_cm",
+            "avg_depth_cm",
+            "area_ha",
+            "started_at",
+            "ended_at",
+            "is_active",
+            "geom",
+        )
+
+    def get_is_active(self, obj: FloodZone) -> bool:
+        """Vùng ngập đang diễn ra khi chưa có thời điểm kết thúc (BR-01)."""
+        return obj.ended_at is None
+
+
 class FloodZoneDetailSerializer(GeoFeatureModelSerializer):
     """Serializer GeoJSON Feature cho API xem chi tiết 1 vùng ngập."""
 
