@@ -507,7 +507,7 @@
         "Khi FloodZone được cập nhật (updated_at thay đổi), cache key mới được sử dụng và trả dữ liệu mới.",
         "`docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood` pass toàn bộ test cases."
       ],
-      "status": "pending",
+      "status": "done",
       "human_notes": "Dùng django.core.cache mặc định (LocMemCache); không thêm Redis, không sửa docker-compose.yml hay requirements.txt.",
       "context_files": [
         "backend/app/flood/services.py",
@@ -523,7 +523,22 @@
         "backend-test"
       ],
       "effort": "high",
-      "base_commit": "cd1bece6454bbdf859523446aa4e986ccab0c68f"
+      "base_commit": "cd1bece6454bbdf859523446aa4e986ccab0c68f",
+      "attempts": 1,
+      "completed_at": "2026-12-13T16:46:21.231Z",
+      "blocked_reason": null,
+      "result": {
+        "commands_run": [],
+        "files_created": [],
+        "files_modified": [
+          "backend/app/flood/services.py",
+          "backend/app/flood/tests.py"
+        ],
+        "needs_human": false,
+        "status": "done",
+        "summary": "Added Django cache (LocMemCache) support in get_flood_zone_spatial_impact keyed by zone.id, zone.updated_at (normalized to UTC ISO-8601), include_geom, limit, and offset with a 300-second timeout, plus unit and API tests verifying cache hits skip PostGIS queries and zone updates invalidate via updated_at. Note: tests were not executed here because code-only mode prohibits running shell commands."
+      },
+      "commit": "8e437c49478e0baf86b01ac98a212e007f2e15e1"
     },
     {
       "id": "T014",
