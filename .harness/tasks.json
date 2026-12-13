@@ -256,7 +256,8 @@
         "Lệnh `npm --prefix frontend run build` thoát với mã 0."
       ],
       "status": "pending",
-      "human_notes": "Giữ tương thích ngược tạm thời cho props cũ ở MapView.tsx để bước T007 pass tsc; toàn bộ props cũ sẽ được dọn sạch ở T008."
+      "human_notes": "Giữ tương thích ngược tạm thời cho props cũ ở MapView.tsx để bước T007 pass tsc; toàn bộ props cũ sẽ được dọn sạch ở T008.",
+      "base_commit": "50525952d413de54193cdad03096e7b61f3756ba"
     },
     {
       "id": "T008",

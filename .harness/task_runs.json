@@ -271,6 +271,48 @@
       "denials": [],
       "verify": null,
       "prompt": "# Task T006 (6/15): [Frontend Baseline] Tạo FloodZoneDetailModal.tsx hiển thị chi tiết vùng lũ và tác động\n\nTạo mới frontend/src/components/map/FloodZoneDetailModal.tsx nhận zoneId (number | null) và onClose(). Khi zoneId !== null, gọi đồng thời fetchFloodZoneDetail(zoneId, signal) và fetchFloodZoneImpact(zoneId, undefined, signal) với AbortController để hủy request cũ khi đổi vùng hoặc đóng modal. Hiển thị đầy đủ thông tin vùng lũ (mã, đợt lũ, loại ranh giới, tâm/bán kính ước lượng nếu boundary_type='ESTIMATED', độ sâu max/TB, diện tích ha, mức độ ngập, trạng thái Đang ngập/Đã rút, thời gian bắt đầu/kết thúc, nguồn dữ liệu, người tạo, ghi chú, hình ảnh) và phần tác động baseline gồm thẻ tổng quan summary + 3 tab (Đường giao thông, Công trình, Địa điểm POI) có trạng thái loading/lỗi riêng biệt với phần thông tin chi tiết. Hỗ trợ đóng modal bằng nút đóng, click overlay và phím Escape.\n\n## Acceptance criteria\n- Modal tải độc lập chi tiết (/flood/zone/<id>/) và tác động (/flood/zone/<id>/impact/), hiển thị thông tin vùng lũ ngay khi detail xong mà không bị block bởi impact.\n- Hủy các request đang chạy bằng AbortController khi zoneId thay đổi hoặc modal unmount/đóng.\n- Hiển thị summary và danh sách affected_roads, affected_buildings, affected_pois theo từng tab.\n- Đóng được modal bằng nút đóng, click backdrop hoặc phím Escape; `npm --prefix frontend run build` thoát với mã 0.\n\n## Project constraints\n- Read `AGENTS.md` and `docs/architecture.md` first.\n- Backend checks/tests must run via `docker compose -f backend/docker-compose.yml exec -T api ...`; frontend runs locally (`npm --prefix frontend run build`).\n- Off-limits (do not modify): `data/`, `.env`, `backend/.env`, `frontend/.env`, `backend/app/*/migrations/`, `docs/db.sql`.\n\nYou have up to 3 attempts. When done, reply with the result JSON."
+    },
+    {
+      "task_id": "T007",
+      "attempt": 1,
+      "started_at": "2026-12-13T16:18:32.197Z",
+      "duration_s": 114,
+      "session_id": "0ee56b69-32be-4ad9-99a8-e2448602edcc",
+      "cost_usd": 0,
+      "outcome": "done",
+      "agent_output": {
+        "commands_run": [
+          {
+            "command": "npm --prefix frontend run build",
+            "ok": true
+          }
+        ],
+        "error": null,
+        "files_created": [],
+        "files_modified": [
+          "frontend/src/components/map/MapView.tsx"
+        ],
+        "human_reason": null,
+        "needs_human": false,
+        "status": "done",
+        "summary": "Updated frontend/src/components/map/MapView.tsx to use react-leaflet LayersControl and LayersControl.BaseLayer with BASE_TILE_LAYERS (OpenStreetMap checked by default), integrated FloodZonesLayer and BoundsController fitBounds on focusedZone changes, kept legacy basemap props optional for pre-T008 compatibility, and verified `npm --prefix frontend run build` exits with code 0."
+      },
+      "observed_changes": {
+        "created": [
+          ".harness/logs/2026-12-13T16-05-10-291Z/4fe9c72e-85f7-4d62-9d92-4dbd8ce14f1e.jsonl",
+          "frontend/dist/assets/index-DmrIKHij.js"
+        ],
+        "modified": [
+          "frontend/dist/index.html",
+          "frontend/src/components/map/MapView.tsx"
+        ],
+        "deleted": [
+          "frontend/dist/assets/index-DAZPV2Bp.js"
+        ]
+      },
+      "denials": [],
+      "verify": null,
+      "prompt": "# Task T007 (7/15): [Frontend Baseline] Tích hợp LayersControl bản đồ nền và FloodZonesLayer vào MapView.tsx\n\nCập nhật frontend/src/components/map/MapView.tsx: thay TileLayer đơn lẻ bằng LayersControl và LayersControl.BaseLayer của react-leaflet sử dụng danh sách BASE_TILE_LAYERS từ frontend/src/config/layers.ts (OpenStreetMap mặc định checked). Tích hợp FloodZonesLayer và bộ điều khiển fitBounds tự động phóng tới focusedZone khi người dùng chọn vùng lũ trên sidebar. Giữ tạm các props cũ (activeBaseTile, visibleLayers, layerStates, useBboxFilter, onBoundsChange, focusGeoJson) dưới dạng optional trong bước này để MapPage.tsx không lỗi biên dịch trước T008.\n\n## Acceptance criteria\n- MapView.tsx sử dụng LayersControl và LayersControl.BaseLayer render 4 lớp bản đồ nền từ BASE_TILE_LAYERS với lớp đầu tiên checked mặc định.\n- MapView.tsx tích hợp FloodZonesLayer và BoundsController tự động fitBounds khi focusedZone thay đổi.\n- Lệnh `npm --prefix frontend run build` thoát với mã 0.\n\n## Project constraints\n- Read `AGENTS.md` and `docs/architecture.md` first.\n- Backend checks/tests must run via `docker compose -f backend/docker-compose.yml exec -T api ...`; frontend runs locally (`npm --prefix frontend run build`).\n- Off-limits (do not modify): `data/`, `.env`, `backend/.env`, `frontend/.env`, `backend/app/*/migrations/`, `docs/db.sql`.\n\n## Notes from the human\nGiữ tương thích ngược tạm thời cho props cũ ở MapView.tsx để bước T007 pass tsc; toàn bộ props cũ sẽ được dọn sạch ở T008.\n\nYou have up to 3 attempts. When done, reply with the result JSON."
     }
   ]
 }
