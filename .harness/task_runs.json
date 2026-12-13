@@ -371,6 +371,27 @@
       "denials": [],
       "verify": null,
       "prompt": "# Task T008 (8/15): [Frontend Baseline] Thay LayerControlPanel.tsx bằng cây Đợt lũ/Vùng lũ và nối dây MapPage.tsx\n\nThay thế toàn bộ nội dung basemap/tile selector trong frontend/src/components/map/LayerControlPanel.tsx bằng giao diện cây/accordion Đợt lũ (FloodEvent) và Vùng lũ (FloodZone) trực thuộc (kèm nhóm 'Vùng lũ độc lập' nếu có FloodZone với flood_event=null). Hiển thị thông tin đợt lũ (tên, mã, loại sự kiện, thời gian, số vùng lũ), badge mức độ ngập (LIGHT/MODERATE/SEVERE/EXTREME) và trạng thái (Đang ngập/Đã rút) cho từng vùng lũ, nút tải lại và trạng thái loading/lỗi/rỗng. Click vào Đợt lũ chọn/bỏ chọn để highlight toàn đợt trên bản đồ và mở rộng/thu gọn danh sách vùng; click vào Vùng lũ trên sidebar chỉ zoom/focus tới vùng đó (không mở modal). Cập nhật frontend/src/pages/MapPage.tsx bỏ toàn bộ logic BASEMAP_LAYERS cũ, quản lý floodEvents, floodZones, selectedEventId, focusedZone, detailZoneId, gắn FloodZoneDetailModal, và dọn sạch các props cũ tạm thời khỏi MapView.tsx.\n\n## Acceptance criteria\n- LayerControlPanel.tsx không còn tile-grid bản đồ nền, bbox-toggle hay BASEMAP_LAYERS; hiển thị đầy đủ danh sách đợt lũ, nhóm Vùng lũ độc lập (nếu có), nút reload và trạng thái loading/lỗi/rỗng.\n- MapPage.tsx không còn gọi fetchBasemapLayer cho BASEMAP_LAYERS cũ; tải floodEvents và floodZones khi mount bằng AbortController.\n- Click Đợt lũ highlight vùng thuộc đợt đó trên bản đồ; click Vùng lũ ở sidebar zoom tới vùng mà không mở Modal; click 'Xem chi tiết' trong Popup mở FloodZoneDetailModal.\n- MapView.tsx đã xóa sạch các props basemap cũ không còn dùng; `npm --prefix frontend run build` thoát với mã 0.\n\n## Project constraints\n- Read `AGENTS.md` and `docs/architecture.md` first.\n- Backend checks/tests must run via `docker compose -f backend/docker-compose.yml exec -T api ...`; frontend runs locally (`npm --prefix frontend run build`).\n- Off-limits (do not modify): `data/`, `.env`, `backend/.env`, `frontend/.env`, `backend/app/*/migrations/`, `docs/db.sql`.\n\nYou have up to 3 attempts. When done, reply with the result JSON."
+    },
+    {
+      "task_id": "T009",
+      "attempt": 1,
+      "started_at": "2026-12-13T16:22:49.110Z",
+      "duration_s": 12,
+      "session_id": "015f72c3-37c0-479a-aeac-3831774c18cc",
+      "cost_usd": 0,
+      "outcome": "interrupted",
+      "agent_output": null,
+      "raw_text": null,
+      "observed_changes": {
+        "created": [
+          ".harness/logs/2026-12-13T16-05-10-291Z/015f72c3-37c0-479a-aeac-3831774c18cc.jsonl"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "denials": [],
+      "verify": null,
+      "prompt": "# Task T009 (9/15): [Frontend Baseline] Bổ sung CSS cho sidebar Đợt lũ/Vùng lũ, Popup và Modal chi tiết\n\nCập nhật frontend/src/index.css bổ sung định kiểu cho danh sách đợt lũ dạng accordion, danh sách vùng lũ trực thuộc, badge mức độ ngập (LIGHT, MODERATE, SEVERE, EXTREME) và trạng thái Đang ngập/Đã rút, trạng thái selected/focused, nút 'Xem chi tiết' trong Leaflet Popup, và giao diện FloodZoneDetailModal (overlay, khung modal, lưới metadata, hình ảnh, tab tác động, bảng danh sách) đảm bảo responsive trên cả desktop và mobile (<= 768px).\n\n## Acceptance criteria\n- frontend/src/index.css có đầy đủ class cho sidebar đợt lũ/vùng lũ, badge severity_level phân biệt màu rõ ràng, popup action button và FloodZoneDetailModal.\n- Giao diện không vỡ layout hoặc tràn ngang trên màn hình <= 768px.\n- Lệnh `npm --prefix frontend run build` thoát với mã 0.\n\n## Project constraints\n- Read `AGENTS.md` and `docs/architecture.md` first.\n- Backend checks/tests must run via `docker compose -f backend/docker-compose.yml exec -T api ...`; frontend runs locally (`npm --prefix frontend run build`).\n- Off-limits (do not modify): `data/`, `.env`, `backend/.env`, `frontend/.env`, `backend/app/*/migrations/`, `docs/db.sql`.\n\nYou have up to 3 attempts. When done, reply with the result JSON."
     }
   ]
 }

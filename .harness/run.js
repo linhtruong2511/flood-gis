@@ -25,13 +25,13 @@
 const fs = require("fs");
 const path = require("path");
 const readline = require("readline/promises");
-const { spawnSync } = require("child_process");
 const config = require("./config");
 const { TaskStore, RunLog, loadSchema } = require("./store");
 const { snapshot, diffSnapshots } = require("./snapshot");
 const { Checkpoints } = require("./checkpoint");
 const { ClaudeSession } = require("./claude-cli");
 const { AgySession } = require("./agy-cli");
+const { runSensors } = require("./sensors");
 
 // --- args ------------------------------------------------------------------
 function parseArgs(argv) {
@@ -120,6 +120,18 @@ async function main() {
     throw new Error(`unknown agent "${agent}" (expected "claude" or "agy")`);
   }
 
+  const snapshotIgnore = config.snapshot?.ignore ?? [];
+  const codeOnly = Boolean(config.agentPolicy?.codeOnly);
+  const forbiddenTools = config.agentPolicy?.forbiddenTools ?? (codeOnly ? ["run_command", "Bash", "notebook_execution"] : []);
+  const failOnForbiddenTool = Boolean(config.agentPolicy?.failOnForbiddenTool);
+
+  const claudeAllow = codeOnly
+    ? (config.permissions?.allow ?? []).filter((t) => t !== "Bash" && !t.startsWith("Bash("))
+    : config.permissions?.allow;
+  const claudeDeny = codeOnly
+    ? Array.from(new Set([...(config.permissions?.deny ?? []), "Bash"]))
+    : config.permissions?.deny;
+
   const logDir = args.dryRun ? undefined : here(path.join("logs", new Date().toISOString().replace(/[:.]/g, "-")));
   const session = agent === "agy"
     ? new AgySession({
@@ -127,6 +139,7 @@ async function main() {
         mode: config.agy?.mode ?? config.permissions?.mode,
         dangerouslySkipPermissions: config.agy?.dangerouslySkipPermissions,
         sandbox: config.agy?.sandbox,
+        forbiddenTools,
         jsonSchema: outputSchema.schema,
         model: config.model,
         effort: config.effort,
@@ -137,8 +150,8 @@ async function main() {
     : new ClaudeSession({
         cwd: workspace,
         permissionMode: config.permissions?.mode,
-        allowedTools: config.permissions?.allow,
-        disallowedTools: config.permissions?.deny,
+        allowedTools: claudeAllow,
+        disallowedTools: claudeDeny,
         jsonSchema: outputSchema.schema,
         model: config.model,
         effort: config.effort,
@@ -162,18 +175,20 @@ async function main() {
     return tasks.find((t) => t.status !== "done") ?? null;
   }
 
-  console.log(`agent:     ${agent}`);
+  console.log(`agent:     ${agent}${codeOnly ? " (code-only)" : ""}`);
   console.log(`tasks:     ${store.file}  (${doneCount()}/${tasks.length} done)`);
   console.log(`workspace: ${workspace}`);
-  console.log(`prompt:    ${sp.file ?? "(none)"} [${sp.mode ?? "-"}]   attempts: ${args.maxAttempts ?? config.maxAttempts}   verify: ${verify ?? "none"}`);
-  console.log(`allow:     ${(config.permissions?.allow ?? []).join(", ")}`);
-  console.log(`deny:      ${(config.permissions?.deny ?? []).join(", ") || "-"}\n`);
+  console.log(`prompt:    ${sp.file ?? "(none)"} [${sp.mode ?? "-"}]   attempts: ${args.maxAttempts ?? config.maxAttempts}   sensors: ${(config.sensors ?? []).map((s) => s.name).join(", ") || verify || "none"}`);
+  console.log(`allow:     ${(claudeAllow ?? []).join(", ") || "-"}`);
+  console.log(`deny:      ${(claudeDeny ?? []).join(", ") || "-"}\n`);
 
   const attemptsFor = (task) => args.maxAttempts ?? task.max_attempts ?? config.maxAttempts;
   const promptCtx = (task) => ({
     taskNumber: tasks.indexOf(task) + 1,
     taskTotal: tasks.length,
     maxAttempts: attemptsFor(task),
+    codeOnly,
+    doneTasks: tasks.filter((t) => t.status === "done"),
   });
 
   if (args.dryRun) {
@@ -201,11 +216,19 @@ async function main() {
   });
 
   let totalCost = 0;
+  const totalUsage = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, thinking_tokens: 0 };
+
+  function formatUsage(u) {
+    if (!u) return "";
+    const k = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+    return `, in:${k(u.input_tokens ?? 0)} out:${k(u.output_tokens ?? 0)}${u.cache_read_tokens ? ` cache:${k(u.cache_read_tokens)}` : ""}`;
+  }
 
   // Runs one task through up to N attempts. Returns "done" | "blocked" | "interrupted".
   async function runTask(task) {
     const maxAttempts = attemptsFor(task);
     session.reset(); // fresh session per task; retries below continue the SAME session
+    session.setOverrides?.({ model: task.model ?? undefined, effort: task.effort ?? undefined });
     if (!task.base_commit) {
       // checkpoint = what src/ looked like before this task. Edits you made by hand get their own commit.
       if (cp.isDirty()) cp.commitAll(`changes made outside the harness (before ${task.id})`);
@@ -218,7 +241,7 @@ async function main() {
       line(`${green("==>")} ${task.id} ${task.title}  ${dim(`(attempt ${attempt}/${maxAttempts})`)}`);
 
       const startedAt = new Date();
-      const before = snapshot(workspace);
+      const before = snapshot(workspace, { ignorePatterns: snapshotIgnore });
       let result = null;
       let crash = null;
       try {
@@ -226,14 +249,23 @@ async function main() {
       } catch (err) {
         crash = err.message;
       }
-      const observed = diffSnapshots(before, snapshot(workspace));
-      if (result) totalCost += result.costUsd;
+      const observed = diffSnapshots(before, snapshot(workspace, { ignorePatterns: snapshotIgnore }));
+      if (result) {
+        totalCost += result.costUsd;
+        if (result.usage) {
+          totalUsage.input_tokens += result.usage.input_tokens ?? 0;
+          totalUsage.output_tokens += result.usage.output_tokens ?? 0;
+          totalUsage.cache_read_tokens += result.usage.cache_read_tokens ?? 0;
+          totalUsage.thinking_tokens += result.usage.thinking_tokens ?? 0;
+        }
+      }
 
       // ---- classify the attempt ----
       let outcome; // done | error | invalid_output | verify_failed | needs_human | interrupted | crashed
       let feedback = ""; // what we tell the agent if it gets another try
       let out = null;
       let verifyInfo = null;
+      let sensorBlockedReason = null;
 
       if (crash) {
         outcome = "crashed";
@@ -255,18 +287,35 @@ async function main() {
         } else if (out.status === "error") {
           outcome = "error";
           feedback = `You reported status "error": ${out.error ?? "(no details)"}`;
-          if (result.denials.length) feedback += `
-Denied tool calls: ${deniedText(result.denials)}`;
+          if (result.denials.length) feedback += `\nDenied tool calls: ${deniedText(result.denials)}`;
+        } else if (failOnForbiddenTool && result.denials.length > 0) {
+          outcome = "verify_failed";
+          feedback = `Code-only policy violation: you executed forbidden command tool(s): ${deniedText(result.denials)}. Do NOT run commands; only edit/create files and let the harness sensors verify.`;
         } else {
           outcome = "done";
-          if (verify) {
-            line(dim(`  verify: ${verify}`));
-            const v = spawnSync(verify, { cwd: workspace, shell: true, encoding: "utf8", timeout: 300_000 });
-            const tail = `${v.stdout ?? ""}${v.stderr ?? ""}`.trim().slice(-1500);
-            verifyInfo = { command: verify, exit_code: v.status, output_tail: tail };
-            if (v.status !== 0) {
-              outcome = "verify_failed";
-              feedback = `The verification command \`${verify}\` failed (exit ${v.status}). Output (tail):\n${tail}`;
+          const sensorsConfig = config.sensors ?? [];
+          if (sensorsConfig.length > 0 || verify || task.verify) {
+            line(dim("  sensors: running independent verification..."));
+            const report = runSensors({
+              workspace,
+              sensorsConfig,
+              task,
+              observed,
+              cliVerify: verify,
+            });
+            for (const s of report.results) {
+              const badge = s.ok ? green("ok") : red("FAIL");
+              line(dim(`    - ${s.name}: `) + badge + (s.duration_ms ? dim(` (${(s.duration_ms / 1000).toFixed(1)}s)`) : ""));
+            }
+            verifyInfo = { ok: report.ok, action: report.action, sensors: report.results };
+            if (!report.ok) {
+              if (report.action === "block") {
+                outcome = "needs_human";
+                sensorBlockedReason = report.feedback;
+              } else {
+                outcome = "verify_failed";
+                feedback = report.feedback;
+              }
             }
           }
         }
@@ -276,17 +325,18 @@ Denied tool calls: ${deniedText(result.denials)}`;
       if (!atLineStart) write("\n");
       if (out) {
         line(`  ${out.status === "done" ? green("agent: done") : red("agent: error")} - ${oneLine(out.summary, 200)}`);
-        if (out.files_created.length) line(dim(`    created:  ${out.files_created.join(", ")}`));
-        if (out.files_modified.length) line(dim(`    modified: ${out.files_modified.join(", ")}`));
-        if (out.commands_run.length) line(dim(`    commands: ${out.commands_run.map((c) => `${oneLine(c.command, 50)} (${c.ok ? "ok" : "failed"})`).join("; ")}`));
+        if (out.files_created?.length) line(dim(`    created:  ${out.files_created.join(", ")}`));
+        if (out.files_modified?.length) line(dim(`    modified: ${out.files_modified.join(", ")}`));
+        if (out.commands_run?.length) line(dim(`    commands: ${out.commands_run.map((c) => `${oneLine(c.command, 50)} (${c.ok ? "ok" : "failed"})`).join("; ")}`));
         if (out.error) line(red(`    error: ${oneLine(out.error, 200)}`));
         if (out.needs_human) line(yellow(`    needs human: ${oneLine(out.human_reason ?? "", 200)}`));
       }
-      if (result?.denials?.length) line(yellow(`  denied tool calls (recorded): ${oneLine(deniedText(result.denials), 200)}`));
+      if (result?.denials?.length) line(yellow(`  forbidden/denied tool calls (recorded): ${oneLine(deniedText(result.denials), 200)}`));
       line(dim(`  observed: +${observed.created.length} created, ~${observed.modified.length} modified, -${observed.deleted.length} deleted`));
       const color = outcome === "done" ? green : outcome === "interrupted" ? yellow : red;
-      line(color(`  outcome: ${outcome}`) + dim(`  (${((Date.now() - startedAt) / 1000).toFixed(0)}s${result ? `, ~$${result.costUsd.toFixed(4)}` : ""})`));
-      if (feedback && outcome !== "done") line(dim(`  ${oneLine(feedback, 200)}`));
+      const costStr = result ? (result.costUsd > 0 ? `, ~$${result.costUsd.toFixed(4)}` : "") + formatUsage(result.usage) : "";
+      line(color(`  outcome: ${outcome}`) + dim(`  (${((Date.now() - startedAt) / 1000).toFixed(0)}s${costStr})`));
+      if (feedback && outcome !== "done") line(dim(`  ${oneLine(feedback, 240)}`));
 
       // ---- record it ----
       task.attempts = (task.attempts ?? 0) + 1;
@@ -297,6 +347,7 @@ Denied tool calls: ${deniedText(result.denials)}`;
         duration_s: Math.round((Date.now() - startedAt) / 1000),
         session_id: session.sessionId,
         cost_usd: result?.costUsd ?? 0,
+        usage: result?.usage ?? null,
         outcome,
         agent_output: out,
         ...(out ? {} : { raw_text: result?.text || crash || null }),
@@ -320,7 +371,10 @@ Denied tool calls: ${deniedText(result.denials)}`;
         return "interrupted";
       }
       if (outcome === "needs_human") {
-        block(task, `agent needs a human: ${out.human_reason ?? out.error ?? "(no reason given)"}`, out);
+        const reason = sensorBlockedReason
+          ? `sensor blocked: ${sensorBlockedReason}`
+          : `agent needs a human: ${out.human_reason ?? out.error ?? "(no reason given)"}`;
+        block(task, reason, out);
         return "blocked";
       }
 
@@ -428,7 +482,7 @@ Denied tool calls: ${deniedText(result.denials)}`;
   } else {
     process.exitCode = 1;
   }
-  line(dim(`~$${totalCost.toFixed(4)} api-equivalent this run.`));
+  line(dim(`~$${totalCost.toFixed(4)} api-equivalent this run.${formatUsage(totalUsage)}`));
 }
 
 main().catch((err) => {

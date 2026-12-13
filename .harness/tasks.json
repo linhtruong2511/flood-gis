@@ -337,20 +337,38 @@
         "Giao diện không vỡ layout hoặc tràn ngang trên màn hình <= 768px.",
         "Lệnh `npm --prefix frontend run build` thoát với mã 0."
       ],
-      "status": "pending"
+      "status": "pending",
+      "context_files": [
+        "frontend/src/index.css",
+        "frontend/src/components/map/LayerControlPanel.tsx",
+        "frontend/src/components/map/FloodZonesLayer.tsx",
+        "frontend/src/components/map/FloodZoneDetailModal.tsx"
+      ],
+      "sensors": ["off-limits", "diff-sanity", "frontend-build"],
+      "effort": "medium"
     },
     {
       "id": "T010",
       "title": "[Baseline QA] Xác minh Docker backend và build TypeScript/Vite frontend",
-      "description": "Kiểm tra trạng thái container bằng `docker compose -f backend/docker-compose.yml ps`, chạy `docker compose -f backend/docker-compose.yml exec -T api python manage.py check` và `docker compose -f backend/docker-compose.yml exec -T api python manage.py test flood`, đồng thời chạy `npm --prefix frontend run build` (`tsc --noEmit && vite build`) trên máy local theo đúng quy ước AGENTS.md và docs/architecture.md. Nếu phát hiện lỗi hoặc warning nghiêm trọng do các thay đổi baseline, sửa dứt điểm và xác minh lại.",
+      "description": "Rà soát nhanh tích hợp Baseline giữa backend (`backend/app/flood/`) và frontend (`frontend/src/`) xem có lệch contract hoặc lỗi tiềm ẩn nào không. Lưu ý: các lệnh kiểm tra Docker và Vite build sẽ do sensor tự động của harness thực thi ngay sau khi bạn trả kết quả; nếu sensor báo lỗi ở lần kiểm tra, hãy sửa code tương ứng.",
       "acceptance_criteria": [
         "`docker compose -f backend/docker-compose.yml ps` xác nhận các service `db` và `api` đang chạy.",
-        "`docker compose -f backend/docker-compose.yml exec -T api python manage.py check` thoát với mã 0.",
-        "`docker compose -f backend/docker-compose.yml exec -T api python manage.py test flood` pass toàn bộ test cases với mã 0.",
+        "`docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py check` thoát với mã 0.",
+        "`docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood` pass toàn bộ test cases với mã 0.",
         "`npm --prefix frontend run build` thoát với mã 0."
       ],
       "status": "pending",
-      "human_notes": "Backend bắt buộc chạy qua `docker compose -f backend/docker-compose.yml exec -T api ...`; frontend chạy trực tiếp trên máy local (`npm --prefix frontend run build`), không có container frontend."
+      "human_notes": "Chế độ code-only: sensor sẽ tự chạy check/test Docker và frontend build; chỉ sửa code nếu phát hiện lỗi tích hợp hoặc sensor trả về lỗi.",
+      "context_files": [
+        "backend/app/flood/views.py",
+        "backend/app/flood/serializers.py",
+        "backend/app/flood/tests.py",
+        "frontend/src/services/floodService.ts",
+        "frontend/src/pages/MapPage.tsx"
+      ],
+      "sensors": ["off-limits", "docker-api-up", "backend-check", "backend-test", "frontend-build"],
+      "allow_no_changes": true,
+      "effort": "medium"
     },
     {
       "id": "T011",
@@ -360,10 +378,17 @@
         "GET /api/v1/flood/zone/<id>/impact/ (hoặc ?include_geom=false) trả đủ summary, danh sách thuộc tính đường/công trình/POI mà không serialize GeoJSON hình học cắt được.",
         "GET /api/v1/flood/zone/<id>/impact/?include_geom=true trả đầy đủ flooded_segment_geojson và flooded_part_geojson.",
         "Hỗ trợ limit/offset hợp lệ mà không làm sai số tổng hợp trong summary.",
-        "`docker compose -f backend/docker-compose.yml exec -T api python manage.py test flood` pass toàn bộ test cases."
+        "`docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood` pass toàn bộ test cases."
       ],
       "status": "pending",
-      "human_notes": "Giữ tương thích cho FloodZoneImpactTest.test_impact đang gọi trực tiếp get_flood_zone_spatial_impact(self.zone)."
+      "human_notes": "Giữ tương thích cho FloodZoneImpactTest.test_impact đang gọi trực tiếp get_flood_zone_spatial_impact(self.zone).",
+      "context_files": [
+        "backend/app/flood/services.py",
+        "backend/app/flood/views.py",
+        "backend/app/flood/tests.py"
+      ],
+      "sensors": ["off-limits", "diff-sanity", "docker-api-up", "backend-check", "backend-test"],
+      "effort": "high"
     },
     {
       "id": "T012",
@@ -372,9 +397,15 @@
       "acceptance_criteria": [
         "Payload /api/v1/flood/zone/<id>/impact/ bổ sung thống kê nhóm theo fclass trong summary.",
         "Danh sách affected_roads, affected_buildings, affected_pois ưu tiên các đối tượng trọng yếu và có tên lên trước.",
-        "`docker compose -f backend/docker-compose.yml exec -T api python manage.py test flood` pass toàn bộ test cases."
+        "`docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood` pass toàn bộ test cases."
       ],
-      "status": "pending"
+      "status": "pending",
+      "context_files": [
+        "backend/app/flood/services.py",
+        "backend/app/flood/tests.py"
+      ],
+      "sensors": ["off-limits", "diff-sanity", "docker-api-up", "backend-check", "backend-test"],
+      "effort": "high"
     },
     {
       "id": "T013",
@@ -383,10 +414,18 @@
       "acceptance_criteria": [
         "Lần gọi thứ hai với cùng zone.id, updated_at và tham số truy vấn trả kết quả từ Django cache mà không lặp lại truy vấn PostGIS.",
         "Khi FloodZone được cập nhật (updated_at thay đổi), cache key mới được sử dụng và trả dữ liệu mới.",
-        "`docker compose -f backend/docker-compose.yml exec -T api python manage.py test flood` pass toàn bộ test cases."
+        "`docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood` pass toàn bộ test cases."
       ],
       "status": "pending",
-      "human_notes": "Dùng django.core.cache mặc định (LocMemCache); không thêm Redis, không sửa docker-compose.yml hay requirements.txt."
+      "human_notes": "Dùng django.core.cache mặc định (LocMemCache); không thêm Redis, không sửa docker-compose.yml hay requirements.txt.",
+      "context_files": [
+        "backend/app/flood/services.py",
+        "backend/app/flood/views.py",
+        "backend/app/flood/tests.py",
+        "backend/app/config/settings.py"
+      ],
+      "sensors": ["off-limits", "diff-sanity", "docker-api-up", "backend-check", "backend-test"],
+      "effort": "high"
     },
     {
       "id": "T014",
@@ -398,7 +437,17 @@
         "Đóng modal hoặc chuyển sang vùng lũ khác tự động dọn sạch layer overlay tác động trên bản đồ.",
         "`npm --prefix frontend run build` thoát với mã 0."
       ],
-      "status": "pending"
+      "status": "pending",
+      "context_files": [
+        "frontend/src/types/gis.ts",
+        "frontend/src/services/floodService.ts",
+        "frontend/src/components/map/FloodZoneDetailModal.tsx",
+        "frontend/src/components/map/MapView.tsx",
+        "frontend/src/pages/MapPage.tsx",
+        "frontend/src/index.css"
+      ],
+      "sensors": ["off-limits", "diff-sanity", "frontend-build"],
+      "effort": "high"
     },
     {
       "id": "T015",
@@ -409,7 +458,15 @@
         "Click chọn một Đợt lũ vừa highlight vừa fitBounds bao trọn các vùng lũ trực thuộc trên bản đồ.",
         "MapView hiển thị Legend rõ ràng cho 4 mức độ ngập và `npm --prefix frontend run build` thoát với mã 0."
       ],
-      "status": "pending"
+      "status": "pending",
+      "context_files": [
+        "frontend/src/components/map/LayerControlPanel.tsx",
+        "frontend/src/components/map/MapView.tsx",
+        "frontend/src/pages/MapPage.tsx",
+        "frontend/src/index.css"
+      ],
+      "sensors": ["off-limits", "diff-sanity", "frontend-build"],
+      "effort": "medium"
     }
   ]
 }

@@ -33,10 +33,10 @@
   - Basemap nền dùng `LayersControl` tích hợp của Leaflet/`react-leaflet` với `BASE_TILE_LAYERS` trong `frontend/src/config/layers.ts`.
 
 ## 4. Lệnh kiểm tra, test & build
-- **Backend (bắt buộc chạy trong Docker từ thư mục gốc repo)**:
+- **Backend (bắt buộc chạy trong Docker từ thư mục gốc repo; `WORKDIR` container là `/app`, `manage.py` nằm ở `/app/app/manage.py`)**:
   - Kiểm tra container: `docker compose -f backend/docker-compose.yml ps`
-  - Django check: `docker compose -f backend/docker-compose.yml exec -T api python manage.py check`
-  - Chạy test: `docker compose -f backend/docker-compose.yml exec -T api python manage.py test flood`
+  - Django check: `docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py check`
+  - Chạy test: `docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood`
 - **Frontend (chạy local trong `frontend/`)**:
   - Kiểm tra TypeScript & build: `npm --prefix frontend run build` (chạy `tsc --noEmit && vite build`).
   - Dev server: `npm --prefix frontend run dev`.

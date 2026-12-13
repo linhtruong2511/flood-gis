@@ -54,6 +54,11 @@ class ClaudeSession {
   reset() {
     this.sessionId = crypto.randomUUID();
     this.started = false; // true once Claude Code has persisted the session (so --resume works)
+    this.overrides = {};
+  }
+
+  setOverrides(overrides = {}) {
+    this.overrides = overrides ?? {};
   }
 
   interrupt() {
@@ -68,8 +73,10 @@ class ClaudeSession {
     if (o.allowedTools?.length) args.push("--allowedTools", ...o.allowedTools);
     if (o.disallowedTools?.length) args.push("--disallowedTools", ...o.disallowedTools);
     if (o.jsonSchema) args.push("--json-schema", JSON.stringify(o.jsonSchema));
-    if (o.model) args.push("--model", o.model);
-    if (o.effort) args.push("--effort", o.effort);
+    const model = this.overrides.model ?? o.model;
+    const effort = this.overrides.effort ?? o.effort;
+    if (model) args.push("--model", model);
+    if (effort) args.push("--effort", effort);
     if (o.maxBudgetUsd) args.push("--max-budget-usd", String(o.maxBudgetUsd));
     if (o.systemPrompt) args.push("--system-prompt", o.systemPrompt); // replaces Claude Code's default prompt
     if (o.appendSystemPrompt) args.push("--append-system-prompt", o.appendSystemPrompt);
@@ -149,6 +156,7 @@ class ClaudeSession {
               turns: e.num_turns ?? 0,
               denials: e.permission_denials ?? [],
               streamedText,
+              usage: e.usage ?? null,
             };
             break;
           }

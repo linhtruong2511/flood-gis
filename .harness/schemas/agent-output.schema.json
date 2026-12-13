@@ -3,7 +3,7 @@
   "title": "Agent output (final reply of every attempt)",
   "type": "object",
   "additionalProperties": false,
-  "required": ["status", "summary", "files_created", "files_modified", "commands_run", "error", "needs_human", "human_reason"],
+  "required": ["status", "summary", "files_created", "files_modified", "needs_human"],
   "properties": {
     "status": { "enum": ["done", "error"], "description": "done = task finished; error = could not finish" },
     "summary": { "type": "string", "description": "1-2 sentences: what was done" },

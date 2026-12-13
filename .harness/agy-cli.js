@@ -61,6 +61,11 @@ class AgySession {
     this.sessionId = crypto.randomUUID();
     this.conversationId = null;
     this.started = false;
+    this.overrides = {};
+  }
+
+  setOverrides(overrides = {}) {
+    this.overrides = overrides ?? {};
   }
 
   interrupt() {
@@ -78,8 +83,10 @@ class AgySession {
     if (o.dangerouslySkipPermissions) args.push("--dangerously-skip-permissions");
     if (o.sandbox) args.push("--sandbox");
     if (o.jsonSchema) args.push("--json-schema", JSON.stringify(o.jsonSchema));
-    if (o.model) args.push("--model", o.model);
-    if (o.effort) args.push("--effort", o.effort);
+    const model = this.overrides.model ?? o.model;
+    const effort = this.overrides.effort ?? o.effort;
+    if (model) args.push("--model", model);
+    if (effort) args.push("--effort", effort);
     args.push("--print", prompt);
     return args;
   }
@@ -115,6 +122,8 @@ class AgySession {
       let result = null;
       let streamedText = false;
       const seenTools = new Set();
+      const forbiddenTools = new Set(this.opts.forbiddenTools ?? []);
+      const forbiddenCalls = [];
 
       const captureConversationId = (id) => {
         if (!id) return;
@@ -138,11 +147,15 @@ class AgySession {
               const key = `${su.step_index ?? ""}:${toolName}`;
               if (!seenTools.has(key)) {
                 seenTools.add(key);
+                const toolInput = su.tool_input ?? su.tool_call?.input ?? su.tool_info?.parameters ?? su.input ?? {};
                 ui.onToolUse?.({
                   id: String(su.step_index ?? seenTools.size),
                   name: toolName,
-                  input: su.tool_input ?? su.tool_call?.input ?? su.input ?? {},
+                  input: toolInput,
                 });
+                if (forbiddenTools.has(toolName)) {
+                  forbiddenCalls.push({ tool_name: toolName, tool_input: toolInput });
+                }
               }
             }
             if (su.error) {
@@ -162,7 +175,7 @@ class AgySession {
               subtype: r.status ?? (isError ? "error" : "success"),
               costUsd: 0,
               turns: r.num_turns ?? 0,
-              denials: [],
+              denials: forbiddenCalls,
               streamedText,
               usage: r.usage ?? null,
             };

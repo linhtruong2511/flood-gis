@@ -33,6 +33,20 @@
         },
         "max_attempts": { "type": "integer", "minimum": 1, "description": "Overrides config.maxAttempts for this task" },
         "human_notes": { "type": "string", "description": "Your guidance for the agent (use it after unblocking a task)" },
+        "context_files": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Suggested workspace-relative files to inspect first (reduces unnecessary exploration)"
+        },
+        "sensors": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Explicit sensor names from config.sensors to run for this task (overrides automatic path matching)"
+        },
+        "verify": { "type": ["string", "null"], "description": "Optional ad-hoc verification command for this task" },
+        "allow_no_changes": { "type": "boolean", "description": "Allow diff_sanity sensor to pass even if no code files changed" },
+        "model": { "type": ["string", "null"], "description": "Optional model override for this task" },
+        "effort": { "type": ["string", "null"], "description": "Optional reasoning effort override for this task" },
 
         "attempts": { "type": "integer", "minimum": 0, "description": "Written by the runner: total attempts so far" },
         "completed_at": { "type": ["string", "null"], "description": "Written by the runner" },

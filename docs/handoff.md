@@ -3,13 +3,15 @@
 ## Thời gian: 2026-12-13 (cập nhật)
 
 ## Những gì đã thực hiện
-- Phân rã lại toàn bộ kế hoạch từ [docs/tasks.md](docs/tasks.md) vào [.harness/tasks.json](.harness/tasks.json) theo Phương án 1 gồm **15 task nguyên tử (`T001`–`T015`)**, sắp xếp từ **Baseline (`T001`–`T010`)** đến **Cải tiến (`T011`–`T015`)**:
-  - **Baseline Backend (`T001`–`T003`)**: tách riêng `FloodEventView`, `FloodZoneView` (`FloodZoneListGeoSerializer`, `?flood_event=<id>`, `AllowAny` nhất quán cho `list`/`retrieve`/`impact`), và unit tests trong `backend/app/flood/tests.py`.
-  - **Baseline Frontend (`T004`–`T009`)**: sắp xếp thứ tự để `npm --prefix frontend run build` (`tsc --noEmit && vite build`) pass độc lập sau mỗi task (`types/gis.ts` + `floodService.ts` → `FloodZonesLayer.tsx` → `FloodZoneDetailModal.tsx` → `MapView.tsx` với `LayersControl` → `LayerControlPanel.tsx` + `MapPage.tsx` → `index.css`).
-  - **Baseline QA (`T010`)**: cập nhật đúng quy ước chạy Docker cho backend (`docker compose -f backend/docker-compose.yml exec -T api ...`) và chạy local cho frontend (`npm --prefix frontend run build`).
-  - **Cải tiến (`T011`–`T015`)**: `?include_geom` + `limit/offset` (`T011`), nhóm/ưu tiên `fclass` (`T012`), cache Django `LocMemCache` theo `(zone.id, updated_at, ...)` (`T013`), modal nhẹ + lazy overlay bản đồ (`T014`), tìm kiếm/lọc + `fitBounds` đợt lũ + Legend (`T015`).
-- Xác nhận schema [.harness/tasks.json](.harness/tasks.json) bằng `node .harness/run.js --dry-run` (chưa thực thi runner theo yêu cầu người dùng).
+- Chạy xong **Baseline `T001`–`T008`** qua `.harness` trên nhánh `harness-run` (toàn bộ `T001`–`T008` đã `done` ở attempt 1; `T009` đã bị ngắt ở giây thứ 12 trước khi chỉnh sửa file để nâng cấp harness).
+- Nâng cấp `.harness/` theo kiến trúc **Portable + Code-Only + Automated Sensors**:
+  - Tạo [`.harness/sensors.js`](.harness/sensors.js) (độc lập dự án) hỗ trợ `off_limits`, `diff_sanity`, và `command` sensors kích hoạt theo thay đổi file (`when.paths`), `task.sensors`, hoặc `always`, phân biệt `onFail: "retry"` (đẩy lỗi về `buildRetryPrompt` cho agent sửa lại) và `onFail: "block"` (dừng báo người dùng khi thiếu hạ tầng như Docker).
+  - Cập nhật [`.harness/snapshot.js`](.harness/snapshot.js) nhận `ignorePatterns` từ `config.snapshot.ignore` (`node_modules`, `.git`, `__pycache__`, `dist`, `.harness/logs/`).
+  - Cập nhật [`.harness/agy-cli.js`](.harness/agy-cli.js) và [`.harness/claude-cli.js`](.harness/claude-cli.js) hỗ trợ `setOverrides({ model, effort })` theo từng task, kiểm tra `forbiddenTools`, và ghi `usage`.
+  - Cập nhật [`.harness/run.js`](.harness/run.js), [`.harness/system.md`](.harness/system.md), [`.harness/schemas/tasks.schema.json`](.harness/schemas/tasks.schema.json), [`.harness/schemas/agent-output.schema.json`](.harness/schemas/agent-output.schema.json) theo cơ chế code-only + lưu `usage` và `verify.sensors` vào `.harness/task_runs.json`.
+  - Cấu hình rule/sensor riêng cho dự án này trong [`.harness/config.js`](.harness/config.js) và bổ sung `context_files`, `sensors`, `effort` cho `T009`–`T015` trong [`.harness/tasks.json`](.harness/tasks.json).
+  - Ghi chú `-w /app/app` cho container `api` trong [`docs/architecture.md`](docs/architecture.md).
 
 ## Lưu ý cho phiên tiếp theo
-- Chạy harness khi sẵn sàng từ root repo: `node .harness/run.js --dry-run` hoặc `node .harness/run.js --only T001` (hoặc chạy toàn bộ theo thứ tự).
-- Mọi lệnh backend (`python`, `manage.py`) phải chạy qua `docker compose -f backend/docker-compose.yml exec -T api ...`; frontend (`node`, `npm`, `npx`) chạy trực tiếp trên máy local theo `AGENTS.md`.
+- Kiểm tra kết quả chạy thử `T009` với cấu hình harness mới (`node .harness/run.js --only T009`), sau đó có thể chạy tiếp `T010`–`T015` bằng `node .harness/run.js`.
+- Đảm bảo Docker services (`db`, `api`) đang chạy trước các task backend `T010`–`T013`.

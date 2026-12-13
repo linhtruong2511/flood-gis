@@ -22,3 +22,6 @@
   - Sử dụng `agent: "agy"` (`mode: "accept-edits"`), `workspace: ".."`, `verify: null`.
   - Cô lập git checkpoint trên nhánh `harness-run` (không chạy checkpoint trực tiếp lên `main`).
   - Các đường dẫn off-limits không tự ý chỉnh sửa: `data/`, `.env`, `backend/.env`, `frontend/.env`, `backend/app/*/migrations/`, `docs/db.sql`.
+  - **Kiến trúc Portable + Code-Only + Sensors (2026-12-13)**:
+    - Core runner (`.harness/run.js`, `sensors.js`, `snapshot.js`, `agy-cli.js`, `claude-cli.js`, `system.md`) hoàn toàn độc lập với dự án; toàn bộ luật dự án (`offLimits`, `snapshot.ignore`, `sensors`, `buildPrompt`) nằm trong `.harness/config.js` và `.harness/tasks.json`.
+    - Agent chạy ở chế độ `codeOnly: true` (chỉ đọc/tạo/sửa mã nguồn, không chạy lệnh terminal); sau khi agent trả JSON `done`, `.harness/sensors.js` tự động chạy các sensor độc lập (`off-limits`, `diff-sanity`, `docker-api-up`, `backend-check`, `backend-test`, `frontend-build`). Nếu sensor lỗi, harness tự đẩy `feedback` qua `buildRetryPrompt` cho agent sửa lại (`--resume`) cho đến khi pass mới commit `done`.

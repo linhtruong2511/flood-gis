@@ -4,19 +4,23 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { matchesAny } = require("./sensors");
 
 const SKIP_DIRS = new Set(["node_modules", ".git"]);
 const MAX_HASH_BYTES = 2 * 1024 * 1024;
 
-function snapshot(root) {
+function snapshot(root, { ignorePatterns = [] } = {}) {
   const files = new Map(); // relative path (forward slashes) -> fingerprint
   (function walk(dir) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
+      const rel = path.relative(root, full).split(path.sep).join("/");
       if (entry.isDirectory()) {
-        if (!SKIP_DIRS.has(entry.name)) walk(full);
+        if (SKIP_DIRS.has(entry.name)) continue;
+        if (ignorePatterns.length && matchesAny(`${rel}/`, ignorePatterns)) continue;
+        walk(full);
       } else if (entry.isFile()) {
-        const rel = path.relative(root, full).split(path.sep).join("/");
+        if (ignorePatterns.length && matchesAny(rel, ignorePatterns)) continue;
         const stat = fs.statSync(full);
         files.set(
           rel,
