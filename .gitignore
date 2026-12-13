@@ -46,3 +46,6 @@ coverage/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Data
+data/
