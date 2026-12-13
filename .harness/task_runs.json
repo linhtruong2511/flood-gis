@@ -459,6 +459,92 @@
         ]
       },
       "prompt": "# Task T009 (9/15): [Frontend Baseline] Bổ sung CSS cho sidebar Đợt lũ/Vùng lũ, Popup và Modal chi tiết\n\nCập nhật frontend/src/index.css bổ sung định kiểu cho danh sách đợt lũ dạng accordion, danh sách vùng lũ trực thuộc, badge mức độ ngập (LIGHT, MODERATE, SEVERE, EXTREME) và trạng thái Đang ngập/Đã rút, trạng thái selected/focused, nút 'Xem chi tiết' trong Leaflet Popup, và giao diện FloodZoneDetailModal (overlay, khung modal, lưới metadata, hình ảnh, tab tác động, bảng danh sách) đảm bảo responsive trên cả desktop và mobile (<= 768px).\n\n## Acceptance criteria\n- frontend/src/index.css có đầy đủ class cho sidebar đợt lũ/vùng lũ, badge severity_level phân biệt màu rõ ràng, popup action button và FloodZoneDetailModal.\n- Giao diện không vỡ layout hoặc tràn ngang trên màn hình <= 768px.\n- Lệnh `npm --prefix frontend run build` thoát với mã 0.\n\n## Context files (inspect these first)\n- frontend/src/index.css\n- frontend/src/components/map/LayerControlPanel.tsx\n- frontend/src/components/map/FloodZonesLayer.tsx\n- frontend/src/components/map/FloodZoneDetailModal.tsx\n\n## Recent completed tasks (already in workspace)\n- T006: Created frontend/src/components/map/FloodZoneDetailModal.tsx to fetch flood zone details and spatial impact concurrently with independent loading/error states and AbortController cleanup, render full flood zone metadata, display impact summary cards and 3 tabs (roads, buildings, POIs), and support closing via close button, overlay click, or Escape key; verified `npm --prefix frontend run build` exits with code 0.\n- T007: Updated frontend/src/components/map/MapView.tsx to use react-leaflet LayersControl and LayersControl.BaseLayer with BASE_TILE_LAYERS (OpenStreetMap checked by default), integrated FloodZonesLayer and BoundsController fitBounds on focusedZone changes, kept legacy basemap props optional for pre-T008 compatibility, and verified `npm --prefix frontend run build` exits with code 0.\n- T008: Replaced the basemap selector in LayerControlPanel.tsx with an accordion tree of FloodEvents and FloodZones (including an independent zones group, severity/status badges, reload button, and loading/error/empty states), rewired MapPage.tsx to fetch floodEvents and floodZones with AbortController and manage event selection, zone focus, and FloodZoneDetailModal, and removed unused legacy basemap props from MapView.tsx. Verified with npm --prefix frontend run build exiting 0.\n\n## Project constraints\n- Read `AGENTS.md` and `docs/architecture.md` only if you need repo conventions; do NOT re-read `.harness/tasks.json` or `docs/tasks.md`.\n- Off-limits (do not modify): `data/**`, `.env`, `backend/.env`, `frontend/.env`, `backend/app/*/migrations/**`, `docs/db.sql`.\n- CODE-ONLY MODE: Do NOT run any shell/terminal commands, builds, tests, or checks (`run_command`, `Bash`, etc.). Only read, create, and edit source files. External harness sensors will run verification automatically after you finish.\n\nYou have up to 3 attempts. When done, reply with the result JSON."
+    },
+    {
+      "task_id": "T010",
+      "attempt": 1,
+      "started_at": "2026-12-13T16:37:20.777Z",
+      "duration_s": 47,
+      "session_id": "26cf2d09-d0f6-497c-96eb-4c04e41aa4ee",
+      "cost_usd": 0,
+      "usage": {
+        "input_tokens": 33061,
+        "output_tokens": 1280,
+        "thinking_tokens": 758,
+        "cache_read_tokens": 40351,
+        "total_tokens": 34341
+      },
+      "outcome": "done",
+      "agent_output": {
+        "commands_run": [],
+        "error": null,
+        "files_created": [],
+        "files_modified": [],
+        "human_reason": null,
+        "needs_human": false,
+        "status": "done",
+        "summary": "Reviewed backend/app/flood (views.py, serializers.py, services.py, urls.py, tests.py) and frontend/src (services/floodService.ts, pages/MapPage.tsx, types/gis.ts, components/map/FloodZoneDetailModal.tsx) in code-only mode; API endpoints, GeoJSON Feature/FeatureCollection schemas, and impact response contracts match with no integration discrepancies found."
+      },
+      "observed_changes": {
+        "created": [],
+        "modified": [],
+        "deleted": []
+      },
+      "denials": [],
+      "verify": {
+        "ok": true,
+        "action": "done",
+        "sensors": [
+          {
+            "name": "off-limits",
+            "type": "off_limits",
+            "ok": true,
+            "action": "done",
+            "output_tail": "No off-limits files modified."
+          },
+          {
+            "name": "docker-api-up",
+            "type": "command",
+            "command": "docker compose -f backend/docker-compose.yml exec -T api true",
+            "exit_code": 0,
+            "duration_ms": 424,
+            "ok": true,
+            "action": "done",
+            "output_tail": "ok"
+          },
+          {
+            "name": "backend-check",
+            "type": "command",
+            "command": "docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py check",
+            "exit_code": 0,
+            "duration_ms": 2540,
+            "ok": true,
+            "action": "done",
+            "output_tail": "System check identified no issues (0 silenced)."
+          },
+          {
+            "name": "backend-test",
+            "type": "command",
+            "command": "docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood",
+            "exit_code": 0,
+            "duration_ms": 5332,
+            "ok": true,
+            "action": "done",
+            "output_tail": "Found 10 test(s).\nSystem check identified no issues (0 silenced).\nCreating test database for alias 'default'...\n...Số tuyến đường giao cắt với vùng ngập: 1\nSố công trình giao cắt với vùng ngập: 0\nSố địa điểm nằm trong vùng ngập: 0\n....Số tuyến đường giao cắt với vùng ngập: 1\nSố công trình giao cắt với vùng ngập: 1\nSố địa điểm nằm trong vùng ngập: 2\n...\n----------------------------------------------------------------------\nRan 10 tests in 0.613s\n\nOK\nDestroying test database for alias 'default'..."
+          },
+          {
+            "name": "frontend-build",
+            "type": "command",
+            "command": "npm --prefix frontend run build",
+            "exit_code": 0,
+            "duration_ms": 9170,
+            "ok": true,
+            "action": "done",
+            "output_tail": "> flood-map-frontend@0.1.0 build\n> tsc --noEmit && vite build\n\n\u001b[36mvite v5.4.21 \u001b[32mbuilding for production...\u001b[36m\u001b[39m\ntransforming...\n\u001b[32m✓\u001b[39m 1690 modules transformed.\nrendering chunks...\ncomputing gzip size...\n\u001b[2mdist/\u001b[22m\u001b[32mindex.html                 \u001b[39m\u001b[1m\u001b[2m  0.40 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip:   0.27 kB\u001b[22m\n\u001b[2mdist/\u001b[22m\u001b[35massets/index-BvEqW6i0.css  \u001b[39m\u001b[1m\u001b[2m 32.88 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip:   9.93 kB\u001b[22m\n\u001b[2mdist/\u001b[22m\u001b[36massets/index-BNXAEoR1.js   \u001b[39m\u001b[1m\u001b[2m426.92 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip: 133.67 kB\u001b[22m\n\u001b[32m✓ built in 4.49s\u001b[39m"
+          }
+        ]
+      },
+      "prompt": "# Task T010 (10/15): [Baseline QA] Xác minh Docker backend và build TypeScript/Vite frontend\n\nRà soát nhanh tích hợp Baseline giữa backend (`backend/app/flood/`) và frontend (`frontend/src/`) xem có lệch contract hoặc lỗi tiềm ẩn nào không. Lưu ý: các lệnh kiểm tra Docker và Vite build sẽ do sensor tự động của harness thực thi ngay sau khi bạn trả kết quả; nếu sensor báo lỗi ở lần kiểm tra, hãy sửa code tương ứng.\n\n## Acceptance criteria\n- `docker compose -f backend/docker-compose.yml ps` xác nhận các service `db` và `api` đang chạy.\n- `docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py check` thoát với mã 0.\n- `docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood` pass toàn bộ test cases với mã 0.\n- `npm --prefix frontend run build` thoát với mã 0.\n\n## Context files (inspect these first)\n- backend/app/flood/views.py\n- backend/app/flood/serializers.py\n- backend/app/flood/tests.py\n- frontend/src/services/floodService.ts\n- frontend/src/pages/MapPage.tsx\n\n## Recent completed tasks (already in workspace)\n- T007: Updated frontend/src/components/map/MapView.tsx to use react-leaflet LayersControl and LayersControl.BaseLayer with BASE_TILE_LAYERS (OpenStreetMap checked by default), integrated FloodZonesLayer and BoundsController fitBounds on focusedZone changes, kept legacy basemap props optional for pre-T008 compatibility, and verified `npm --prefix frontend run build` exits with code 0.\n- T008: Replaced the basemap selector in LayerControlPanel.tsx with an accordion tree of FloodEvents and FloodZones (including an independent zones group, severity/status badges, reload button, and loading/error/empty states), rewired MapPage.tsx to fetch floodEvents and floodZones with AbortController and manage event selection, zone focus, and FloodZoneDetailModal, and removed unused legacy basemap props from MapView.tsx. Verified with npm --prefix frontend run build exiting 0.\n- T009: Added CSS styles in frontend/src/index.css for the flood event/zone accordion sidebar, severity and active/receded status badges, Leaflet popup detail button, and FloodZoneDetailModal (overlay, modal layout, metadata grid, photo gallery, impact summary cards, tabs, and scrollable tables) with responsive rules for viewports <= 768px.\n\n## Project constraints\n- Read `AGENTS.md` and `docs/architecture.md` only if you need repo conventions; do NOT re-read `.harness/tasks.json` or `docs/tasks.md`.\n- Off-limits (do not modify): `data/**`, `.env`, `backend/.env`, `frontend/.env`, `backend/app/*/migrations/**`, `docs/db.sql`.\n- CODE-ONLY MODE: Do NOT run any shell/terminal commands, builds, tests, or checks (`run_command`, `Bash`, etc.). Only read, create, and edit source files. External harness sensors will run verification automatically after you finish.\n\n## Notes from the human\nChế độ code-only: sensor sẽ tự chạy check/test Docker và frontend build; chỉ sửa code nếu phát hiện lỗi tích hợp hoặc sensor trả về lỗi.\n\nYou have up to 3 attempts. When done, reply with the result JSON."
     }
   ]
 }
