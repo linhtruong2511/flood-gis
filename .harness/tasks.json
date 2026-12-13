@@ -290,7 +290,8 @@
         "Click Đợt lũ highlight vùng thuộc đợt đó trên bản đồ; click Vùng lũ ở sidebar zoom tới vùng mà không mở Modal; click 'Xem chi tiết' trong Popup mở FloodZoneDetailModal.",
         "MapView.tsx đã xóa sạch các props basemap cũ không còn dùng; `npm --prefix frontend run build` thoát với mã 0."
       ],
-      "status": "pending"
+      "status": "pending",
+      "base_commit": "2414d3f00686d18da7bad4c64e6e749f9b9f4805"
     },
     {
       "id": "T009",

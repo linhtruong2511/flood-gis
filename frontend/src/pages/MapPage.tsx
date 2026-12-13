@@ -1,155 +1,122 @@
 import axios from 'axios';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Navbar from '../components/Navbar';
+import FloodZoneDetailModal from '../components/map/FloodZoneDetailModal';
+import type { FloodEventLookup } from '../components/map/FloodZonesLayer';
 import LayerControlPanel from '../components/map/LayerControlPanel';
 import MapView from '../components/map/MapView';
-import { BASEMAP_LAYERS } from '../config/layers';
-import { fetchBasemapLayer } from '../services/basemapService';
-import type { BasemapLayerConfig, FocusGeoJsonTarget, LayerState } from '../types/gis';
+import { fetchFloodEvents, fetchFloodZones } from '../services/floodService';
+import type {
+  FloodEvent,
+  FloodZoneCollection,
+  FloodZoneFeature,
+} from '../types/gis';
 
-const INITIAL_VISIBLE: Record<string, boolean> = BASEMAP_LAYERS.reduce<Record<string, boolean>>(
-  (acc, layer) => {
-    acc[layer.key] = layer.defaultVisible;
-    return acc;
-  },
-  {}
-);
+function extractErrorMessage(err: unknown, fallback: string): string {
+  if (axios.isAxiosError<{ detail?: string }>(err)) {
+    return err.response?.data?.detail || err.message || fallback;
+  }
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  return fallback;
+}
 
 export default function MapPage() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [activeBaseTile, setActiveBaseTile] = useState('osm');
-  const [visibleLayers, setVisibleLayers] = useState<Record<string, boolean>>(INITIAL_VISIBLE);
-  const [layerStates, setLayerStates] = useState<Record<string, LayerState>>({});
-  const [useBboxFilter, setUseBboxFilter] = useState(false);
-  const [bbox, setBbox] = useState<string | null>(null);
-  const [focusGeoJson, setFocusGeoJson] = useState<FocusGeoJsonTarget | null>(null);
+  const [floodEvents, setFloodEvents] = useState<FloodEvent[]>([]);
+  const [floodZones, setFloodZones] = useState<FloodZoneCollection | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
+  const [focusedZone, setFocusedZone] = useState<FloodZoneFeature | null>(null);
+  const [detailZoneId, setDetailZoneId] = useState<number | null>(null);
 
-  const hasAutoFittedRef = useRef(false);
-  const controllersRef = useRef<Record<string, AbortController>>({});
+  const controllerRef = useRef<AbortController | null>(null);
 
-  const loadLayer = useCallback(
-    async (layerConfig: BasemapLayerConfig, bboxParam: string | null = null) => {
-      if (controllersRef.current[layerConfig.key]) {
-        controllersRef.current[layerConfig.key].abort();
+  const loadFloodData = useCallback(async () => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const [eventsResult, zonesResult] = await Promise.allSettled([
+        fetchFloodEvents(controller.signal),
+        fetchFloodZones(undefined, controller.signal),
+      ]);
+
+      if (controller.signal.aborted) return;
+
+      const errorMessages: string[] = [];
+
+      if (eventsResult.status === 'fulfilled') {
+        setFloodEvents(eventsResult.value);
+      } else if (!axios.isCancel(eventsResult.reason)) {
+        errorMessages.push(
+          extractErrorMessage(eventsResult.reason, 'Không thể tải danh sách đợt lũ')
+        );
       }
-      const controller = new AbortController();
-      controllersRef.current[layerConfig.key] = controller;
 
-      setLayerStates((prev) => ({
-        ...prev,
-        [layerConfig.key]: {
-          ...(prev[layerConfig.key] ?? {}),
-          loading: true,
-          error: null,
-        },
-      }));
-
-      try {
-        const geojson = await fetchBasemapLayer(layerConfig.endpoint, bboxParam, controller.signal);
-        setLayerStates((prev) => ({
-          ...prev,
-          [layerConfig.key]: {
-            loading: false,
-            error: null,
-            data: geojson,
-            version: (prev[layerConfig.key]?.version ?? 0) + 1,
-          },
-        }));
-
-        // Tự động zoom tới lớp đầu tiên có dữ liệu khi mới mở bản đồ
-        if (!hasAutoFittedRef.current && geojson?.features?.length > 0) {
-          hasAutoFittedRef.current = true;
-          setFocusGeoJson({ key: layerConfig.key, data: geojson, ts: Date.now() });
-        }
-      } catch (err) {
-        if (axios.isCancel(err)) return;
-        const detail = axios.isAxiosError<{ detail?: string }>(err)
-          ? err.response?.data?.detail
-          : undefined;
-
-        setLayerStates((prev) => ({
-          ...prev,
-          [layerConfig.key]: {
-            ...(prev[layerConfig.key] ?? {}),
-            loading: false,
-            error: detail || 'Không thể tải lớp dữ liệu',
-          },
-        }));
+      if (zonesResult.status === 'fulfilled') {
+        setFloodZones(zonesResult.value);
+      } else if (!axios.isCancel(zonesResult.reason)) {
+        errorMessages.push(
+          extractErrorMessage(zonesResult.reason, 'Không thể tải dữ liệu vùng lũ')
+        );
       }
-    },
-    []
-  );
 
-  // Tải các lớp mặc định khi vào trang
+      if (errorMessages.length > 0) {
+        setError(errorMessages.join(' · '));
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
   useEffect(() => {
-    BASEMAP_LAYERS.forEach((layer) => {
-      if (INITIAL_VISIBLE[layer.key]) {
-        void loadLayer(layer, null);
-      }
-    });
+    void loadFloodData();
 
     return () => {
-      Object.values(controllersRef.current).forEach((c) => c.abort());
+      controllerRef.current?.abort();
     };
-  }, [loadLayer]);
+  }, [loadFloodData]);
 
-  // Tải lại các lớp đang bật khi thay đổi khung nhìn (nếu bật lọc in_bbox)
-  useEffect(() => {
-    if (!useBboxFilter || !bbox) return;
-    BASEMAP_LAYERS.forEach((layer) => {
-      if (visibleLayers[layer.key]) {
-        void loadLayer(layer, bbox);
-      }
-    });
-  }, [useBboxFilter, bbox, visibleLayers, loadLayer]);
+  const eventsById = useMemo<FloodEventLookup>(() => {
+    const map: Record<number, FloodEvent> = {};
+    for (const event of floodEvents) {
+      map[event.id] = event;
+    }
+    return map;
+  }, [floodEvents]);
 
-  const handleToggleLayer = useCallback(
-    (layerKey: string) => {
-      const nextVisible = !visibleLayers[layerKey];
-      setVisibleLayers((prev) => ({ ...prev, [layerKey]: nextVisible }));
+  const handleSelectEvent = useCallback((eventId: number | null) => {
+    setSelectedEventId(eventId);
+    setFocusedZone(null);
+  }, []);
 
-      if (nextVisible) {
-        const layerConfig = BASEMAP_LAYERS.find((l) => l.key === layerKey);
-        const existing = layerStates[layerKey];
-        if (layerConfig && (!existing?.data || useBboxFilter)) {
-          void loadLayer(layerConfig, useBboxFilter ? bbox : null);
-        }
+  const handleFocusZone = useCallback(
+    (zone: FloodZoneFeature) => {
+      // Tạo tham chiếu mới để click lại cùng một vùng vẫn kích hoạt fitBounds trên bản đồ
+      setFocusedZone({ ...zone });
+      if (selectedEventId !== null && zone.properties?.flood_event !== selectedEventId) {
+        setSelectedEventId(null);
       }
     },
-    [visibleLayers, layerStates, useBboxFilter, bbox, loadLayer]
+    [selectedEventId]
   );
 
-  const handleToggleBboxFilter = useCallback(
-    (checked: boolean) => {
-      setUseBboxFilter(checked);
-      if (!checked) {
-        BASEMAP_LAYERS.forEach((layer) => {
-          if (visibleLayers[layer.key]) {
-            void loadLayer(layer, null);
-          }
-        });
-      }
-    },
-    [visibleLayers, loadLayer]
-  );
+  const handleOpenZoneDetail = useCallback((zoneId: number) => {
+    setDetailZoneId(zoneId);
+  }, []);
 
-  const handleReloadVisible = useCallback(() => {
-    BASEMAP_LAYERS.forEach((layer) => {
-      if (visibleLayers[layer.key]) {
-        void loadLayer(layer, useBboxFilter ? bbox : null);
-      }
-    });
-  }, [visibleLayers, useBboxFilter, bbox, loadLayer]);
-
-  const handleFocusLayer = useCallback(
-    (layerKey: string) => {
-      const data = layerStates[layerKey]?.data;
-      if (data?.features?.length) {
-        setFocusGeoJson({ key: layerKey, data, ts: Date.now() });
-      }
-    },
-    [layerStates]
-  );
+  const handleCloseZoneDetail = useCallback(() => {
+    setDetailZoneId(null);
+  }, []);
 
   return (
     <div className="app-shell">
@@ -161,27 +128,31 @@ export default function MapPage() {
       <main className="map-layout">
         {sidebarOpen && (
           <LayerControlPanel
-            activeBaseTile={activeBaseTile}
-            onSelectBaseTile={setActiveBaseTile}
-            visibleLayers={visibleLayers}
-            layerStates={layerStates}
-            onToggleLayer={handleToggleLayer}
-            onFocusLayer={handleFocusLayer}
-            useBboxFilter={useBboxFilter}
-            onToggleBboxFilter={handleToggleBboxFilter}
-            onReloadVisible={handleReloadVisible}
+            floodEvents={floodEvents}
+            floodZones={floodZones}
+            loading={loading}
+            error={error}
+            selectedEventId={selectedEventId}
+            focusedZoneId={focusedZone?.id ?? null}
+            onSelectEvent={handleSelectEvent}
+            onFocusZone={handleFocusZone}
+            onReload={loadFloodData}
           />
         )}
 
         <MapView
-          activeBaseTile={activeBaseTile}
-          visibleLayers={visibleLayers}
-          layerStates={layerStates}
-          useBboxFilter={useBboxFilter}
-          onBoundsChange={setBbox}
-          focusGeoJson={focusGeoJson}
+          floodZones={floodZones}
+          selectedEventId={selectedEventId}
+          focusedZone={focusedZone}
+          eventsById={eventsById}
+          onOpenZoneDetail={handleOpenZoneDetail}
         />
       </main>
+
+      <FloodZoneDetailModal
+        zoneId={detailZoneId}
+        onClose={handleCloseZoneDetail}
+      />
     </div>
   );
 }
