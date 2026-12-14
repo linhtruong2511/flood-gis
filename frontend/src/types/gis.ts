@@ -245,6 +245,7 @@ export interface FloodZoneDetailProperties {
   note: string | null;
   photos: string[];
   created_by: FloodZoneCreator;
+  can_edit?: boolean;
   is_cancelled: boolean;
   created_at: string;
   updated_at: string;
@@ -713,6 +714,7 @@ export interface FloodZoneManageItem {
   ended_at: string | null;
   is_active: boolean;
   is_cancelled: boolean;
+  can_edit?: boolean;
   data_source: FloodZoneDataSource | null;
   photos_count: number;
   created_by: FloodZoneCreator;

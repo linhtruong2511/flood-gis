@@ -250,6 +250,9 @@ export default function FloodZonesManagePage() {
                 {items.map((zone) => {
                   const severity = FLOOD_SEVERITY_STYLES[zone.severity_level];
                   const isBusy = actionBusyId === zone.id;
+                  const canEditZone =
+                    !zone.is_cancelled &&
+                    (zone.can_edit ?? (user?.id !== undefined && zone.created_by.id === user.id));
                   return (
                     <tr key={zone.id} className={zone.is_cancelled ? 'row-hidden' : ''}>
                       <td>
@@ -257,7 +260,8 @@ export default function FloodZonesManagePage() {
                           <strong>{zone.code}</strong>
                           <span className="event-code-sub">
                             {zone.flood_event ? zone.flood_event.name : 'Vùng độc lập'} •{' '}
-                            {BOUNDARY_TYPE_LABELS[zone.boundary_type]}
+                            {BOUNDARY_TYPE_LABELS[zone.boundary_type]} • Tạo bởi{' '}
+                            {zone.created_by.username}
                           </span>
                         </div>
                       </td>
@@ -314,24 +318,28 @@ export default function FloodZonesManagePage() {
                                 <MapPin size={13} />
                                 <span>Xem</span>
                               </button>
-                              <button
-                                type="button"
-                                className="btn btn-outline btn-sm"
-                                onClick={() => navigate(`/?editZone=${zone.id}`)}
-                                disabled={isBusy}
-                              >
-                                <Pencil size={13} />
-                                <span>Sửa</span>
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-outline btn-sm btn-danger-outline"
-                                onClick={() => setConfirmDialog({ mode: 'cancel', zone })}
-                                disabled={isBusy}
-                              >
-                                <Trash2 size={13} />
-                                <span>Hủy</span>
-                              </button>
+                              {canEditZone && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm"
+                                    onClick={() => navigate(`/?editZone=${zone.id}`)}
+                                    disabled={isBusy}
+                                  >
+                                    <Pencil size={13} />
+                                    <span>Sửa</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm btn-danger-outline"
+                                    onClick={() => setConfirmDialog({ mode: 'cancel', zone })}
+                                    disabled={isBusy}
+                                  >
+                                    <Trash2 size={13} />
+                                    <span>Hủy</span>
+                                  </button>
+                                </>
+                              )}
                             </>
                           )}
                           {zone.is_cancelled && isAdmin && (

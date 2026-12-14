@@ -2770,3 +2770,114 @@ class FloodZoneManagementAPITests(APITestCase):
         )
         self.assertEqual(assign_resp.status_code, status.HTTP_200_OK)
         self.assertEqual(len(assign_resp.json()["assigned_admin_units"]), 2)
+
+    def test_only_creator_can_edit_or_cancel_zone_including_admin(self):
+        """Chỉ người tạo vùng ngập mới được sửa/hủy vùng ngập (kể cả Admin cũng không sửa vùng của người khác)."""
+        list_url = reverse("floodzone-list")
+        now = timezone.now()
+
+        # TH1: Admin tạo vùng trong Phường A -> officer_a không được sửa/hủy
+        self.client.force_authenticate(user=self.admin)
+        admin_zone_resp = self.client.post(
+            list_url,
+            {
+                "boundary_type": "SURVEYED",
+                "geom": self._polygon_json(105.802, 21.002, 105.808, 21.008),
+                "started_at": (now - timedelta(hours=3)).isoformat(),
+                "max_depth_cm": 25,
+            },
+            format="json",
+        )
+        self.assertEqual(admin_zone_resp.status_code, status.HTTP_201_CREATED)
+        admin_zone_id = admin_zone_resp.json()["zone"]["id"]
+        self.assertTrue(admin_zone_resp.json()["zone"]["properties"]["can_edit"])
+
+        self.client.force_authenticate(user=self.officer_a)
+        detail_url_admin = reverse("floodzone-detail", kwargs={"pk": admin_zone_id})
+        self.assertFalse(self.client.get(detail_url_admin).json()["properties"]["can_edit"])
+        self.assertEqual(
+            self.client.patch(detail_url_admin, {"max_depth_cm": 30}, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.post(reverse("floodzone-cancel", kwargs={"pk": admin_zone_id})).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # TH2: Officer A tạo vùng lấn sang Phường B -> Officer B và Admin đều không được sửa/hủy
+        officer_zone_resp = self.client.post(
+            list_url,
+            {
+                "boundary_type": "SURVEYED",
+                "geom": self._polygon_json(105.804, 21.002, 105.816, 21.008),
+                "started_at": (now - timedelta(hours=2)).isoformat(),
+                "max_depth_cm": 32,
+                "confirm_duplicate_new": True,
+            },
+            format="json",
+        )
+        self.assertEqual(officer_zone_resp.status_code, status.HTTP_201_CREATED)
+        officer_zone_id = officer_zone_resp.json()["zone"]["id"]
+        detail_url_officer = reverse("floodzone-detail", kwargs={"pk": officer_zone_id})
+
+        for other_user in (self.officer_b, self.admin):
+            self.client.force_authenticate(user=other_user)
+            self.assertFalse(
+                self.client.get(detail_url_officer).json()["properties"]["can_edit"]
+            )
+            self.assertEqual(
+                self.client.patch(
+                    detail_url_officer, {"max_depth_cm": 36}, format="json"
+                ).status_code,
+                status.HTTP_403_FORBIDDEN,
+            )
+            self.assertEqual(
+                self.client.post(
+                    reverse("floodzone-cancel", kwargs={"pk": officer_zone_id})
+                ).status_code,
+                status.HTTP_403_FORBIDDEN,
+            )
+
+        # Kiểm tra can_edit trong manage-list đối với Admin (chỉ True cho vùng của Admin)
+        self.client.force_authenticate(user=self.admin)
+        manage_items = {
+            item["id"]: item
+            for item in self.client.get(reverse("floodzone-manage-list")).json()["results"]
+        }
+        self.assertTrue(manage_items[admin_zone_id]["can_edit"])
+        self.assertFalse(manage_items[officer_zone_id]["can_edit"])
+
+        # Kiểm tra cảnh báo trùng vùng BR-07: người khác không thấy can_update=True cho vùng của Officer A
+        dup_resp = self.client.post(
+            list_url,
+            {
+                "boundary_type": "SURVEYED",
+                "geom": self._polygon_json(105.8045, 21.0025, 105.816, 21.008),
+                "started_at": (now - timedelta(hours=2)).isoformat(),
+                "max_depth_cm": 38,
+            },
+            format="json",
+        )
+        self.assertEqual(dup_resp.status_code, status.HTTP_409_CONFLICT)
+        overlap_by_id = {
+            item["id"]: item for item in dup_resp.json()["overlapping_zones"]
+        }
+        self.assertFalse(overlap_by_id[officer_zone_id]["can_update"])
+
+        # Chính Officer A vẫn sửa và hủy được vùng của mình
+        self.client.force_authenticate(user=self.officer_a)
+        self.assertTrue(self.client.get(detail_url_officer).json()["properties"]["can_edit"])
+        self.assertEqual(
+            self.client.patch(
+                detail_url_officer,
+                {"max_depth_cm": 40, "confirm_duplicate_new": True},
+                format="json",
+            ).status_code,
+            status.HTTP_200_OK,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("floodzone-cancel", kwargs={"pk": officer_zone_id})
+            ).status_code,
+            status.HTTP_200_OK,
+        )

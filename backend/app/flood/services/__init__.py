@@ -23,6 +23,7 @@ from .zone_impact_service import (
 )
 from .zone_service import (
     ZoneWorkflowConflict,
+    can_user_edit_zone,
     cancel_flood_zone,
     compute_affected_communes_for_geom,
     generate_unique_flood_zone_code,
@@ -41,6 +42,7 @@ __all__ = [
     "MAX_BUFFER_M",
     "ZoneWorkflowConflict",
     "_build_impact_cache_key",
+    "can_user_edit_zone",
     "cancel_flood_zone",
     "compute_affected_communes_for_geom",
     "create_flood_event",

@@ -474,6 +474,17 @@ def list_managed_flood_zones(user: User, params) -> dict[str, Any]:
 
     results = []
     for zone, communes in paged["items"]:
+        commune_ids = {c["id"] for c in communes}
+        can_edit = (
+            not zone.is_cancelled
+            and can_user_edit_zone(
+                user,
+                zone,
+                allowed_gids=allowed_gids,
+                allowed_gids_loaded=True,
+                affected_commune_ids=commune_ids,
+            )
+        )
         results.append(
             {
                 "id": zone.id,
@@ -497,6 +508,7 @@ def list_managed_flood_zones(user: User, params) -> dict[str, Any]:
                 "ended_at": zone.ended_at.isoformat() if zone.ended_at else None,
                 "is_active": zone.ended_at is None,
                 "is_cancelled": zone.is_cancelled,
+                "can_edit": can_edit,
                 "data_source": zone.data_source,
                 "photos_count": len(zone.photos) if isinstance(zone.photos, list) else 0,
                 "created_by": {
@@ -598,12 +610,12 @@ def _find_duplicate_zones(
         if ratio < DUPLICATE_OVERLAP_THRESHOLD:
             continue
 
-        can_update = allowed_gids is None
-        if not can_update and allowed_gids:
-            can_update = AdministrativeBoundary.objects.filter(
-                gid__in=allowed_gids,
-                geom__intersects=candidate.geom,
-            ).exists()
+        can_update = can_user_edit_zone(
+            user,
+            candidate,
+            allowed_gids=allowed_gids,
+            allowed_gids_loaded=True,
+        )
 
         duplicates.append(
             {
@@ -630,24 +642,78 @@ def _find_duplicate_zones(
     return duplicates
 
 
-def _ensure_user_can_manage_zone(user: User, zone: FloodZone) -> set[int] | None:
-    """Kiểm tra quyền OFFICER/ADMIN đối với một vùng ngập hiện có (BR-09)."""
+def _get_zone_manage_denial_reason(
+    user: User | None,
+    zone: FloodZone,
+    *,
+    allowed_gids: set[int] | None = None,
+    allowed_gids_loaded: bool = False,
+    affected_commune_ids: set[int] | None = None,
+) -> tuple[str | None, set[int] | None]:
+    """
+    Kiểm tra quyền sửa/hủy vùng ngập hiện có:
+    - Bắt buộc là người tạo vùng ngập (`zone.created_by_id == user.id`), áp dụng cho cả ADMIN và OFFICER.
+    - Nếu là OFFICER, vùng ngập vẫn phải có phần giao với đơn vị hành chính được giao (BR-09).
+    """
     if not is_officer_or_admin_user(user):
-        raise PermissionDenied("Chỉ cán bộ hoặc quản trị viên mới có quyền thực hiện thao tác này.")
-    allowed_gids = get_user_allowed_commune_gids(user)
-    if allowed_gids is None:
-        return None
-    if not allowed_gids:
-        raise PermissionDenied(
-            "Tài khoản cán bộ chưa được giao đơn vị hành chính nào để quản lý vùng ngập (BR-09)."
+        return (
+            "Chỉ cán bộ hoặc quản trị viên mới có quyền thực hiện thao tác này.",
+            set(),
         )
-    has_overlap = any(
-        item["id"] in allowed_gids for item in compute_affected_communes_for_geom(zone.geom)
+    if zone.created_by_id != user.id:
+        return (
+            "Chỉ người tạo vùng ngập mới có quyền chỉnh sửa hoặc hủy vùng ngập này.",
+            set(),
+        )
+
+    effective_allowed = (
+        allowed_gids if allowed_gids_loaded else get_user_allowed_commune_gids(user)
     )
-    if not has_overlap:
-        raise PermissionDenied(
-            "Vùng ngập này không có phần nào nằm trong các đơn vị hành chính bạn được giao (BR-09)."
+    if effective_allowed is None:
+        return None, None
+    if not effective_allowed:
+        return (
+            "Tài khoản cán bộ chưa được giao đơn vị hành chính nào để quản lý vùng ngập (BR-09).",
+            effective_allowed,
         )
+
+    commune_ids = (
+        affected_commune_ids
+        if affected_commune_ids is not None
+        else {item["id"] for item in compute_affected_communes_for_geom(zone.geom)}
+    )
+    if not any(gid in effective_allowed for gid in commune_ids):
+        return (
+            "Vùng ngập này không có phần nào nằm trong các đơn vị hành chính bạn được giao (BR-09).",
+            effective_allowed,
+        )
+    return None, effective_allowed
+
+
+def can_user_edit_zone(
+    user: User | None,
+    zone: FloodZone,
+    *,
+    allowed_gids: set[int] | None = None,
+    allowed_gids_loaded: bool = False,
+    affected_commune_ids: set[int] | None = None,
+) -> bool:
+    """Trả về True nếu user hiện tại được phép chỉnh sửa/hủy vùng ngập."""
+    denial_reason, _ = _get_zone_manage_denial_reason(
+        user,
+        zone,
+        allowed_gids=allowed_gids,
+        allowed_gids_loaded=allowed_gids_loaded,
+        affected_commune_ids=affected_commune_ids,
+    )
+    return denial_reason is None
+
+
+def _ensure_user_can_manage_zone(user: User, zone: FloodZone) -> set[int] | None:
+    """Kiểm tra quyền OFFICER/ADMIN đối với một vùng ngập hiện có (người tạo + BR-09)."""
+    denial_reason, allowed_gids = _get_zone_manage_denial_reason(user, zone)
+    if denial_reason is not None:
+        raise PermissionDenied(denial_reason)
     return allowed_gids
 
 
@@ -666,11 +732,11 @@ def save_or_update_flood_zone(
     allowed_gids = get_user_allowed_commune_gids(user)
     old_affected_gids: set[int] = set()
     if instance is not None:
+        allowed_gids = _ensure_user_can_manage_zone(user, instance)
         if instance.is_cancelled:
             raise ValidationError(
                 {"detail": "Vùng ngập đã bị hủy. Quản trị viên cần khôi phục trước khi chỉnh sửa."}
             )
-        allowed_gids = _ensure_user_can_manage_zone(user, instance)
         old_affected_gids = {
             item["id"] for item in compute_affected_communes_for_geom(instance.geom)
         }

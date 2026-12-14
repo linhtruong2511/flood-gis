@@ -10,6 +10,7 @@ from core.utils import generate_unique_dated_code
 from users.models import User
 from .audit import compute_changed_fields, extract_audit_entity_label
 from .models import AuditLog, FloodEvent, FloodNotification, FloodZone
+from .services import can_user_edit_zone
 
 EVENT_CODE_PREFIXES = {
     FloodEvent.EventType.RAIN: "RAIN",
@@ -270,6 +271,7 @@ class FloodZoneDetailSerializer(GeoFeatureModelSerializer):
     flood_event = FloodEventSummarySerializer(read_only=True)
     created_by = FloodZoneCreatorSerializer(read_only=True)
     is_active = serializers.SerializerMethodField()
+    can_edit = serializers.SerializerMethodField()
 
     class Meta:
         model = FloodZone
@@ -294,6 +296,7 @@ class FloodZoneDetailSerializer(GeoFeatureModelSerializer):
             "note",
             "photos",
             "created_by",
+            "can_edit",
             "is_cancelled",
             "created_at",
             "updated_at",
@@ -302,6 +305,14 @@ class FloodZoneDetailSerializer(GeoFeatureModelSerializer):
     def get_is_active(self, obj: FloodZone) -> bool:
         """Vùng ngập đang diễn ra khi chưa có thời điểm kết thúc (BR-01)."""
         return obj.ended_at is None
+
+    def get_can_edit(self, obj: FloodZone) -> bool:
+        """Chỉ người tạo vùng ngập (kèm phạm vi đơn vị nếu là OFFICER) mới được sửa/hủy."""
+        if obj.is_cancelled:
+            return False
+        request = self.context.get("request")
+        user = getattr(request, "user", None) if request is not None else None
+        return can_user_edit_zone(user, obj)
 
 
 class FloodNotificationSerializer(serializers.ModelSerializer):

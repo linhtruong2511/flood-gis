@@ -121,3 +121,11 @@
   - `flood/views.py` chỉ xử lý HTTP request/response, phân quyền, serializer và ánh xạ ngoại lệ nghiệp vụ (`ZoneWorkflowConflict`, `EventWorkflowConflict`) sang HTTP `409`; phần `audit` tiếp tục dùng `flood/audit.py` (`list_audit_logs`, `filter_audit_logs_queryset`, `export_audit_logs_csv`).
 - **Tiện ích dùng chung (`backend/app/core/utils.py`)**:
   - Tập trung `parse_bool_flag`, `parse_optional_int` (hỗ trợ `required`, `max_value`, `allow_integer_float`), `parse_optional_float`, `parse_iso_datetime`, `parse_pagination_params`, `paginate_items` (dùng `Paginator.count`) và `generate_unique_dated_code` để tránh viết trùng lặp giữa các app/service.
+
+## 2026-12-15: Siết quyền sửa/hủy vùng ngập theo người tạo (`created_by`)
+- **Quy tắc phân quyền sửa/hủy (`backend/app/flood/services/zone_service.py`)**:
+  - Áp dụng kiểm tra tập trung trong `_get_zone_manage_denial_reason` / `can_user_edit_zone` / `_ensure_user_can_manage_zone`: chỉ người tạo vùng ngập (`zone.created_by_id == user.id`) mới được phép **chỉnh sửa (`PUT`/`PATCH`)** hoặc **hủy mềm (`POST /cancel/`)** vùng ngập đó, áp dụng cho **cả `ADMIN` và `OFFICER`**.
+  - `OFFICER` đồng thời vẫn phải có ít nhất một phần vùng ngập giao với `allowed_gids` theo BR-09 khi tạo, sửa và hủy; thao tác khôi phục vùng đã hủy (`restore_flood_zone`) giữ nguyên quyền `ADMIN` theo BR-08.
+- **Đồng bộ API & UI**:
+  - `_find_duplicate_zones` dùng `can_user_edit_zone` để gán `can_update`; `FloodZoneDetailSerializer` và `list_managed_flood_zones` trả thêm cờ `can_edit` (với `context={"request": request}` được truyền đầy đủ từ `FloodZoneView`).
+  - Frontend (`FloodZonesManagePage.tsx`, `FloodZoneDetailModal.tsx`, `MapPage.tsx`, `FloodZoneEditorDrawer.tsx`) dựa vào `can_edit` / `created_by` để ẩn hoặc chặn nút Sửa/Hủy đối với vùng không do người dùng hiện tại tạo.

@@ -59,10 +59,18 @@ from .services import (
 )
 
 
-def _build_zone_save_response(outcome: dict, *, http_status: int) -> Response:
+def _build_zone_save_response(
+    outcome: dict,
+    *,
+    http_status: int,
+    request=None,
+) -> Response:
+    serializer_context = {"request": request} if request is not None else {}
     return Response(
         {
-            "zone": FloodZoneDetailSerializer(outcome["zone"]).data,
+            "zone": FloodZoneDetailSerializer(
+                outcome["zone"], context=serializer_context
+            ).data,
             "affected_admin_units": outcome["affected_admin_units"],
             "was_clipped": outcome["was_clipped"],
             "clipping_notice": outcome["clipping_notice"],
@@ -235,7 +243,9 @@ class FloodZoneView(ModelViewSet):
             outcome = save_or_update_flood_zone(user=request.user, data=request.data)
         except ZoneWorkflowConflict as conflict:
             return Response(conflict.payload, status=conflict.http_status)
-        return _build_zone_save_response(outcome, http_status=status.HTTP_201_CREATED)
+        return _build_zone_save_response(
+            outcome, http_status=status.HTTP_201_CREATED, request=request
+        )
 
     def update(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -247,7 +257,9 @@ class FloodZoneView(ModelViewSet):
             )
         except ZoneWorkflowConflict as conflict:
             return Response(conflict.payload, status=conflict.http_status)
-        return _build_zone_save_response(outcome, http_status=status.HTTP_200_OK)
+        return _build_zone_save_response(
+            outcome, http_status=status.HTTP_200_OK, request=request
+        )
 
     def destroy(self, request, *args, **kwargs):
         return Response(
@@ -266,7 +278,9 @@ class FloodZoneView(ModelViewSet):
         return Response(
             {
                 "detail": f"Đã hủy vùng ngập {cancelled.code}.",
-                "zone": FloodZoneDetailSerializer(cancelled).data,
+                "zone": FloodZoneDetailSerializer(
+                    cancelled, context={"request": request}
+                ).data,
             },
             status=status.HTTP_200_OK,
         )
@@ -279,7 +293,9 @@ class FloodZoneView(ModelViewSet):
         return Response(
             {
                 "detail": f"Đã khôi phục vùng ngập {restored.code}.",
-                "zone": FloodZoneDetailSerializer(restored).data,
+                "zone": FloodZoneDetailSerializer(
+                    restored, context={"request": request}
+                ).data,
             },
             status=status.HTTP_200_OK,
         )

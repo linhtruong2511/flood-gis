@@ -864,7 +864,7 @@ export default function FloodZoneEditorDrawer({
                         Cập nhật vùng này
                       </button>
                     ) : (
-                      <span className="text-muted">Ngoài phạm vi sửa</span>
+                      <span className="text-muted">Không có quyền sửa</span>
                     )}
                   </li>
                 ))}

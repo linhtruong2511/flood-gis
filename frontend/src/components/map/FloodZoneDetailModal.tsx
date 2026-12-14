@@ -319,7 +319,10 @@ export default function FloodZoneDetailModal({
           </div>
 
           <div className="flood-modal-header-actions">
-            {onEditZone && detail && !detail.properties.is_cancelled && (
+            {onEditZone &&
+              detail &&
+              !detail.properties.is_cancelled &&
+              Boolean(detail.properties.can_edit) && (
               <button
                 type="button"
                 className="btn btn-outline btn-sm"

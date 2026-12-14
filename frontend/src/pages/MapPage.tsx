@@ -768,7 +768,14 @@ export default function MapPage() {
         });
         setFocusedZone(feature);
         if (mode === 'edit' && canManageZones) {
-          handleOpenEditZone(detail);
+          if (detail.properties.can_edit) {
+            handleOpenEditZone(detail);
+          } else {
+            setError('Chỉ người tạo vùng ngập mới có quyền chỉnh sửa vùng ngập này.');
+            setDetailZoneCode(detail.properties.code);
+            setDetailZoneId(detail.id);
+            setZoneWorkflowMode('detail');
+          }
         } else {
           setDetailZoneCode(detail.properties.code);
           setDetailZoneId(detail.id);

@@ -60,7 +60,8 @@ Mức ngập xét theo độ sâu lớn nhất của vùng.
 - Chỉ quản trị viên mới có quyền tạo mới đợt ngập mới
 - Cán bộ chỉ được phép xem và lựa chọn vùng ngập từ danh sách các đợt ngập sẵn có
 - Cán bộ được giao một hoặc nhiều đơn vị hành chính, ở cấp tỉnh hoặc xã. Đơn vị cấp tỉnh bao gồm các xã trực thuộc.
-- Cán bộ chỉ thêm, sửa, hủy vùng ngập và nhập vùng từ file khi vùng có ít nhất một phần nằm trong các đơn vị được giao. Vùng không có phần nào nằm trong các đơn vị được giao thì bị từ chối.
+- Cán bộ chỉ thêm vùng ngập và nhập vùng từ file khi vùng có ít nhất một phần nằm trong các đơn vị được giao; khi sửa hoặc hủy mềm vùng ngập, chỉ người tạo vùng ngập (`created_by`) mới có quyền thực hiện (áp dụng cho cả Quản trị viên và Cán bộ; Cán bộ đồng thời vẫn phải thuộc phạm vi đơn vị được giao). Vùng không có phần nào nằm trong các đơn vị được giao thì bị từ chối.
+- Quản trị viên vẫn có quyền khôi phục vùng ngập đã hủy theo BR-08.
 - Người dân xem bản đồ, tra cứu, xem chi tiết và khu vực bị ảnh hưởng không cần đăng nhập. Xuất dữ liệu thì phải đăng nhập tài khoản.
 
 ## BR-10. Thông báo giữa các đơn vị
