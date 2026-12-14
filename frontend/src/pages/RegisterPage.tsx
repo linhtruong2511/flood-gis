@@ -2,10 +2,9 @@ import axios from 'axios';
 import { Map as MapIcon, UserPlus } from 'lucide-react';
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { USERNAME_REGEX } from '../config/validation';
 import { useAuth } from '../context/AuthContext';
 import type { RegisterPayload } from '../types/gis';
-
-const USERNAME_REGEX = /^[A-Za-z0-9._-]+$/;
 
 function parseRegisterErrors(err: unknown): string[] {
   if (!axios.isAxiosError(err) || !err.response?.data) {

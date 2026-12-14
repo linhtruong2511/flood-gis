@@ -11,14 +11,15 @@ import {
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { EVENT_TYPE_LABELS, SEVERITY_FILTER_OPTIONS } from '../../config/flood';
 import type {
   FloodEvent,
-  FloodEventType,
   FloodZoneCollection,
   FloodZoneFeature,
   FloodZoneSeverity,
 } from '../../types/gis';
-import { FLOOD_SEVERITY_STYLES } from './FloodZonesLayer';
+import { getSeverityConfig, isFloodZoneActive } from '../../utils/flood';
+import { formatAreaHa, formatDateTime } from '../../utils/format';
 
 export type FloodSeverityFilter = FloodZoneSeverity | 'ALL';
 
@@ -36,83 +37,6 @@ export interface LayerControlPanelProps {
   onSelectEvent: (eventId: number | null) => void;
   onFocusZone: (zone: FloodZoneFeature) => void;
   onReload: () => void;
-}
-
-const SEVERITY_FILTER_OPTIONS: Array<{
-  value: FloodZoneSeverity;
-  label: string;
-  shortLabel: string;
-  color: string;
-  fillColor: string;
-}> = [
-  {
-    value: 'LIGHT',
-    label: 'Nhẹ',
-    shortLabel: 'Nhẹ',
-    color: FLOOD_SEVERITY_STYLES.LIGHT.color,
-    fillColor: FLOOD_SEVERITY_STYLES.LIGHT.fillColor,
-  },
-  {
-    value: 'MODERATE',
-    label: 'Trung bình',
-    shortLabel: 'Trung bình',
-    color: FLOOD_SEVERITY_STYLES.MODERATE.color,
-    fillColor: FLOOD_SEVERITY_STYLES.MODERATE.fillColor,
-  },
-  {
-    value: 'SEVERE',
-    label: 'Nặng',
-    shortLabel: 'Nặng',
-    color: FLOOD_SEVERITY_STYLES.SEVERE.color,
-    fillColor: FLOOD_SEVERITY_STYLES.SEVERE.fillColor,
-  },
-  {
-    value: 'EXTREME',
-    label: 'Đặc biệt nghiêm trọng',
-    shortLabel: 'ĐB nghiêm trọng',
-    color: FLOOD_SEVERITY_STYLES.EXTREME.color,
-    fillColor: FLOOD_SEVERITY_STYLES.EXTREME.fillColor,
-  },
-];
-
-const EVENT_TYPE_LABELS: Record<FloodEventType, string> = {
-  RAIN: 'Mưa lớn',
-  STORM: 'Bão',
-  HIGH_TIDE: 'Triều cường',
-  FLOOD: 'Lũ lụt',
-};
-
-function formatDateCompact(value: string | null | undefined): string {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function formatAreaHa(areaHa: string | number | null | undefined): string {
-  if (areaHa === null || areaHa === undefined || areaHa === '') return '—';
-  const numeric = typeof areaHa === 'number' ? areaHa : Number(areaHa);
-  if (Number.isFinite(numeric)) {
-    return `${numeric.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} ha`;
-  }
-  return `${String(areaHa)} ha`;
-}
-
-function getSeverityMeta(severityLevel: FloodZoneSeverity | string | undefined) {
-  if (severityLevel && severityLevel in FLOOD_SEVERITY_STYLES) {
-    return FLOOD_SEVERITY_STYLES[severityLevel as FloodZoneSeverity];
-  }
-  return {
-    label: severityLevel || 'Không rõ',
-    color: '#0369a1',
-    fillColor: '#0ea5e9',
-  };
 }
 
 export default function LayerControlPanel({
@@ -249,10 +173,9 @@ export default function LayerControlPanel({
   const renderZoneItem = (zone: FloodZoneFeature) => {
     const props = zone.properties;
     const isFocused = focusedZoneId === zone.id;
-    const severity = getSeverityMeta(props?.severity_level);
+    const severity = getSeverityConfig(props?.severity_level, props?.severity_level || 'Không rõ');
     const severityKey = (props?.severity_level || 'light').toLowerCase();
-    const isActive =
-      typeof props?.is_active === 'boolean' ? props.is_active : props?.ended_at === null;
+    const isActive = isFloodZoneActive(props);
     const codeText = props?.code || `#${zone.id}`;
 
     return (
@@ -494,8 +417,8 @@ export default function LayerControlPanel({
                       <div className="flood-event-time">
                         <Calendar size={12} />
                         <span>
-                          {formatDateCompact(event.started_at)} –{' '}
-                          {event.ended_at ? formatDateCompact(event.ended_at) : 'Đang diễn ra'}
+                          {formatDateTime(event.started_at)} –{' '}
+                          {event.ended_at ? formatDateTime(event.ended_at) : 'Đang diễn ra'}
                         </span>
                       </div>
                     </div>

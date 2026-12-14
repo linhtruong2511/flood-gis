@@ -51,3 +51,9 @@
 - **Chiến lược truy vấn & hiển thị hình học (`include_geom=true`)**:
   - Tính toán được gom vào `get_flood_zone_spatial_impact` (`backend/app/flood/services.py`) thay vì `FloodZoneDetailSerializer` để giữ tốc độ phản hồi nhanh cho `GET /api/v1/flood/zone/<id>/`; prefix cache key nâng lên `flood_zone_impact:v4:`.
   - Khi `include_geom=true`, backend trả cả `flooded_part_geojson` (`ST_Intersection`) và `unflooded_part_geojson` (`ST_Difference`) để Leaflet (`MapView.tsx`) vẽ tách biệt: phần diện tích bị ngập tô nổi bật kèm nhãn diện tích/tỷ lệ cố định (`admin-flooded-label`), còn phần ranh giới không ngập tô mờ hơn bên dưới.
+
+## 2026-12-14: Quy ước tổ chức `frontend/src/config/` và `frontend/src/utils/`
+- **Ranh giới trách nhiệm**:
+  - `frontend/src/config/`: chứa các hằng số tĩnh, cấu hình bản đồ, bảng nhãn/màu domain (`layers.ts`, `flood.ts`, `mapStyles.ts`, `validation.ts`). Không dùng thư mục `frontend/src/core/`.
+  - `frontend/src/utils/`: chứa các hàm tiện ích dùng chung (`format.ts`, `flood.ts`, `error.ts`, `leaflet.ts`); `utils` có thể import constants từ `config/` theo chiều phụ thuộc một chiều (`pages/components -> utils -> config`).
+  - Các component không còn export chéo hằng số/style domain (đã tách `FLOOD_SEVERITY_STYLES`, `getFloodZoneStyle`, `FloodEventLookup` khỏi `FloodZonesLayer.tsx`).

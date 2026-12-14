@@ -8,21 +8,21 @@ import L, {
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { GeoJSON } from 'react-leaflet';
 import type {
-  FloodEvent,
-  FloodEventSummary,
+  FloodEventLookup,
   FloodZoneCollection,
   FloodZoneFeature,
   FloodZoneProperties,
-  FloodZoneSeverity,
 } from '../../types/gis';
-
-export type FloodEventLookupValue =
-  | string
-  | Pick<FloodEvent | FloodEventSummary, 'name'>;
-
-export type FloodEventLookup =
-  | Record<number, FloodEventLookupValue>
-  | Map<number, FloodEventLookupValue>;
+import {
+  getFloodZoneStyle,
+  getSeverityConfig,
+  isFloodZoneActive,
+  normalizeFloodZoneCollection,
+  resolveEventName,
+  resolveZoneId,
+} from '../../utils/flood';
+import { formatAreaHa } from '../../utils/format';
+import { appendPopupRow } from '../../utils/leaflet';
 
 export interface FloodZonesLayerProps {
   data: FloodZoneCollection | FloodZoneFeature[] | null | undefined;
@@ -32,41 +32,6 @@ export interface FloodZonesLayerProps {
   eventsById?: FloodEventLookup;
   onOpenZoneDetail: (zoneId: number) => void;
 }
-
-export interface FloodSeverityStyleConfig {
-  label: string;
-  color: string;
-  fillColor: string;
-}
-
-export const FLOOD_SEVERITY_STYLES: Record<FloodZoneSeverity, FloodSeverityStyleConfig> = {
-  LIGHT: {
-    label: 'Nhẹ',
-    color: '#0284c7',
-    fillColor: '#38bdf8',
-  },
-  MODERATE: {
-    label: 'Trung bình',
-    color: '#ca8a04',
-    fillColor: '#facc15',
-  },
-  SEVERE: {
-    label: 'Nặng',
-    color: '#ea580c',
-    fillColor: '#f97316',
-  },
-  EXTREME: {
-    label: 'Rất nặng',
-    color: '#b91c1c',
-    fillColor: '#ef4444',
-  },
-};
-
-const DEFAULT_SEVERITY_STYLE: FloodSeverityStyleConfig = {
-  label: 'Không xác định',
-  color: '#0369a1',
-  fillColor: '#0ea5e9',
-};
 
 let nextDataKey = 0;
 const dataObjectKeys = new WeakMap<object, number>();
@@ -81,116 +46,6 @@ function getDataObjectKey(dataObj: object): number {
   return key;
 }
 
-function getSeverityConfig(severity: FloodZoneSeverity | string | undefined): FloodSeverityStyleConfig {
-  if (severity && severity in FLOOD_SEVERITY_STYLES) {
-    return FLOOD_SEVERITY_STYLES[severity as FloodZoneSeverity];
-  }
-  return DEFAULT_SEVERITY_STYLE;
-}
-
-function resolveEventName(
-  floodEventId: number | null | undefined,
-  eventsById?: FloodEventLookup
-): string {
-  if (floodEventId === null || floodEventId === undefined) {
-    return 'Độc lập';
-  }
-  const matched =
-    eventsById instanceof Map ? eventsById.get(floodEventId) : eventsById?.[floodEventId];
-  if (typeof matched === 'string' && matched.trim()) return matched;
-  if (matched && typeof matched === 'object' && matched.name) return matched.name;
-  return `Đợt lũ #${floodEventId}`;
-}
-
-function formatAreaHa(areaHa: string | number | null | undefined): string {
-  if (areaHa === null || areaHa === undefined || areaHa === '') {
-    return '—';
-  }
-  const numeric = typeof areaHa === 'number' ? areaHa : Number(areaHa);
-  if (Number.isFinite(numeric)) {
-    return `${numeric.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} ha`;
-  }
-  return `${String(areaHa)} ha`;
-}
-
-function resolveZoneId(feature?: Feature<Geometry, GeoJsonProperties> | null): number | null {
-  if (!feature || feature.id === undefined || feature.id === null) return null;
-  const numericId = typeof feature.id === 'number' ? feature.id : Number(feature.id);
-  return Number.isFinite(numericId) ? numericId : null;
-}
-
-export function getFloodZoneStyle(
-  feature: Feature<Geometry, GeoJsonProperties> | undefined,
-  selectedEventId: number | null,
-  focusedZoneId: number | null
-): PathOptions {
-  const props = (feature?.properties ?? {}) as Partial<FloodZoneProperties>;
-  const severity = getSeverityConfig(props.severity_level);
-  const zoneId = resolveZoneId(feature);
-  const isFocused = focusedZoneId !== null && zoneId === focusedZoneId;
-  const hasSelectedEvent = selectedEventId !== null;
-  const belongsToSelectedEvent = hasSelectedEvent && props.flood_event === selectedEventId;
-
-  if (isFocused) {
-    return {
-      color: '#0f172a',
-      weight: 4,
-      opacity: 1,
-      fillColor: severity.fillColor,
-      fillOpacity: 0.72,
-    };
-  }
-
-  if (hasSelectedEvent) {
-    if (belongsToSelectedEvent) {
-      return {
-        color: severity.color,
-        weight: 3.2,
-        opacity: 1,
-        fillColor: severity.fillColor,
-        fillOpacity: 0.65,
-      };
-    }
-
-    return {
-      color: severity.color,
-      weight: 1,
-      opacity: 0.3,
-      fillColor: severity.fillColor,
-      fillOpacity: 0.12,
-    };
-  }
-
-  return {
-    color: severity.color,
-    weight: 2,
-    opacity: 0.9,
-    fillColor: severity.fillColor,
-    fillOpacity: 0.45,
-  };
-}
-
-function appendPopupRow(
-  tbody: HTMLTableSectionElement,
-  label: string,
-  valueNode: string | HTMLElement
-): void {
-  const row = document.createElement('tr');
-  const th = document.createElement('th');
-  th.textContent = label;
-  const td = document.createElement('td');
-
-  if (typeof valueNode === 'string') {
-    td.textContent = valueNode;
-  } else {
-    td.appendChild(valueNode);
-  }
-
-  row.appendChild(th);
-  row.appendChild(td);
-  tbody.appendChild(row);
-}
-
 function buildFloodZonePopupElement(
   feature: Feature<Geometry, GeoJsonProperties>,
   eventsById: FloodEventLookup | undefined,
@@ -200,8 +55,7 @@ function buildFloodZonePopupElement(
   const props = (feature.properties ?? {}) as Partial<FloodZoneProperties>;
   const zoneId = resolveZoneId(feature);
   const severity = getSeverityConfig(props.severity_level);
-  const isActive =
-    typeof props.is_active === 'boolean' ? props.is_active : props.ended_at === null;
+  const isActive = isFloodZoneActive(props);
   const codeText = props.code || (zoneId !== null ? `#${zoneId}` : 'Vùng lũ');
 
   const container = document.createElement('div');
@@ -301,16 +155,10 @@ export default function FloodZonesLayer({
   eventsByIdRef.current = eventsById;
   onOpenZoneDetailRef.current = onOpenZoneDetail;
 
-  const collection = useMemo<FloodZoneCollection | null>(() => {
-    if (!data) return null;
-    if (Array.isArray(data)) {
-      return {
-        type: 'FeatureCollection',
-        features: data,
-      };
-    }
-    return data;
-  }, [data]);
+  const collection = useMemo<FloodZoneCollection | null>(
+    () => normalizeFloodZoneCollection(data),
+    [data]
+  );
 
   const geoJsonKey = useMemo(() => {
     if (!data || !collection) return 'flood-zones-empty';

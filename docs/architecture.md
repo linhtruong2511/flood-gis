@@ -16,9 +16,11 @@
   - `flood/`: domain cốt lõi — `FloodEvent`, `FloodZone` (PostGIS `MultiPolygonField` SRID 4326, `severity_level` generated column), `services.py` (tính toán tác động không gian PostGIS `Intersection`), `views.py`, `serializers.py`, `tests.py`, management command `import_floods_shp`.
 - `frontend/src/`:
   - `pages/`: `LoginPage.tsx`, `RegisterPage.tsx`, `MapPage.tsx`.
-  - `components/map/`: `MapView.tsx`, `LayerControlPanel.tsx`, `GeoJsonLayer.tsx`.
-  - `services/`: `api.ts` (Axios + header `Token <key>`), `authService.ts`, `basemapService.ts`.
-  - `config/layers.ts`, `types/gis.ts`, `context/AuthContext.tsx`, `index.css`.
+  - `components/`: `Navbar.tsx`, `ProtectedRoute.tsx`, `map/` (`MapView.tsx`, `LayerControlPanel.tsx`, `FloodZonesLayer.tsx`, `FloodZoneDetailModal.tsx`, `AffectedAreaPanel.tsx`, `GeoJsonLayer.tsx`).
+  - `services/`: `api.ts` (Axios + header `Token <key>`), `authService.ts`, `basemapService.ts`, `floodService.ts`.
+  - `config/`: `layers.ts`, `flood.ts`, `mapStyles.ts`, `validation.ts` (hằng số cấu hình bản đồ, domain flood, style Leaflet, regex validation).
+  - `utils/`: `format.ts`, `flood.ts`, `error.ts`, `leaflet.ts` (các hàm tiện ích dùng chung).
+  - `types/gis.ts`, `context/AuthContext.tsx`, `index.css`.
 - `docs/`: `architecture.md`, `handoff.md`, `memory.md`, `tasks.md`, `db.sql`, `models.txt`.
 - `.harness/`: task runner tự động (`run.js`, `config.js`, `tasks.json`, `schemas/`, `skills/`).
 

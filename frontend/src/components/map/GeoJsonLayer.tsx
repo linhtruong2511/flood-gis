@@ -3,20 +3,12 @@ import L, { type LatLng, type Layer } from 'leaflet';
 import { useMemo } from 'react';
 import { GeoJSON } from 'react-leaflet';
 import type { BasemapLayerConfig, GeoJsonData } from '../../types/gis';
+import { escapeHtml } from '../../utils/format';
 
 interface GeoJsonLayerProps {
   layerConfig: BasemapLayerConfig;
   data: GeoJsonData;
   version: number;
-}
-
-function escapeHtml(value: unknown): string {
-  return String(value)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
 }
 
 function buildPopupHtml(

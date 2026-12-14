@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { MAX_BUFFER_METERS } from '../../config/flood';
 import { fetchFloodZoneImpact } from '../../services/floodService';
 import type {
   FloodImpactOverlayData,
@@ -22,6 +23,8 @@ import type {
   FloodZoneImpact,
   FocusedImpactFeature,
 } from '../../types/gis';
+import { extractErrorMessage } from '../../utils/error';
+import { formatNumber, formatPoiSource } from '../../utils/format';
 
 export interface AffectedAreaPanelProps {
   zoneId: number | null;
@@ -33,36 +36,6 @@ export interface AffectedAreaPanelProps {
 }
 
 type PanelTabKey = 'admin_units' | 'roads' | 'buildings' | 'pois' | 'nearby';
-
-const MAX_BUFFER_METERS = 5000;
-
-function formatNumber(value: number | null | undefined, maxFractionDigits = 2): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
-  return value.toLocaleString('vi-VN', { maximumFractionDigits: maxFractionDigits });
-}
-
-function formatPoiSource(source: string): string {
-  if (source === 'poins') return 'Điểm (POI)';
-  if (source === 'poins_a') return 'Vùng (POI)';
-  return source || '—';
-}
-
-function extractErrorMessage(err: unknown, fallback: string): string {
-  if (axios.isAxiosError<{ detail?: string; buffer_m?: string | string[] }>(err)) {
-    const bufferErr = err.response?.data?.buffer_m;
-    if (Array.isArray(bufferErr) && bufferErr.length > 0) {
-      return bufferErr[0];
-    }
-    if (typeof bufferErr === 'string' && bufferErr) {
-      return bufferErr;
-    }
-    return err.response?.data?.detail || err.message || fallback;
-  }
-  if (err instanceof Error && err.message) {
-    return err.message;
-  }
-  return fallback;
-}
 
 export default function AffectedAreaPanel({
   zoneId,
@@ -115,7 +88,7 @@ export default function AffectedAreaPanel({
       setAppliedBufferM(bufferM);
     } catch (err) {
       if (controller.signal.aborted || axios.isCancel(err)) return;
-      setError(extractErrorMessage(err, 'Không thể xác định khu vực bị ảnh hưởng'));
+      setError(extractErrorMessage(err, 'Không thể xác định khu vực bị ảnh hưởng', 'buffer_m'));
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);

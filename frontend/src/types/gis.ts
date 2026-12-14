@@ -99,6 +99,14 @@ export interface FloodEvent extends FloodEventSummary {
   zone_count: number;
 }
 
+export type FloodEventLookupValue =
+  | string
+  | Pick<FloodEvent | FloodEventSummary, 'name'>;
+
+export type FloodEventLookup =
+  | Record<number, FloodEventLookupValue>
+  | Map<number, FloodEventLookupValue>;
+
 export type FloodZoneSeverity = 'LIGHT' | 'MODERATE' | 'SEVERE' | 'EXTREME';
 export type FloodZoneBoundaryType = 'SURVEYED' | 'ESTIMATED';
 export type FloodZoneDataSource = 'SURVEY' | 'CITIZEN_REPORT' | 'PHOTO' | 'SENSOR';

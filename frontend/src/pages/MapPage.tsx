@@ -3,27 +3,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Navbar from '../components/Navbar';
 import AffectedAreaPanel from '../components/map/AffectedAreaPanel';
 import FloodZoneDetailModal from '../components/map/FloodZoneDetailModal';
-import type { FloodEventLookup } from '../components/map/FloodZonesLayer';
 import LayerControlPanel, { type FloodSeverityFilter } from '../components/map/LayerControlPanel';
 import MapView from '../components/map/MapView';
 import { fetchFloodEvents, fetchFloodZones } from '../services/floodService';
 import type {
   FloodEvent,
+  FloodEventLookup,
   FloodImpactOverlayData,
   FloodZoneCollection,
   FloodZoneFeature,
   FocusedImpactFeature,
 } from '../types/gis';
-
-function extractErrorMessage(err: unknown, fallback: string): string {
-  if (axios.isAxiosError<{ detail?: string }>(err)) {
-    return err.response?.data?.detail || err.message || fallback;
-  }
-  if (err instanceof Error && err.message) {
-    return err.message;
-  }
-  return fallback;
-}
+import { extractErrorMessage } from '../utils/error';
 
 export default function MapPage() {
   const [sidebarOpen, setSidebarOpen] = useState(true);

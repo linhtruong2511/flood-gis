@@ -18,19 +18,32 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  BOUNDARY_TYPE_LABELS,
+  DATA_SOURCE_LABELS,
+  EVENT_TYPE_LABELS,
+  FLOOD_SEVERITY_STYLES,
+} from '../../config/flood';
 import { fetchFloodZoneDetail, fetchFloodZoneImpact } from '../../services/floodService';
 import type {
   AffectedAdminUnit,
   AffectedBuilding,
   AffectedPoi,
   AffectedRoad,
-  FloodEventType,
-  FloodZoneBoundaryType,
-  FloodZoneDataSource,
   FloodZoneDetail,
   FloodZoneImpact,
 } from '../../types/gis';
-import { FLOOD_SEVERITY_STYLES } from './FloodZonesLayer';
+import { extractErrorMessage } from '../../utils/error';
+import { isElevatedRoadWarning, isFloodZoneActive } from '../../utils/flood';
+import {
+  formatCenterPoint,
+  formatDateTime,
+  formatFclassLabel,
+  formatNumber,
+  formatPoiSource,
+  formatPopulation,
+  formatRoadMeta,
+} from '../../utils/format';
 
 export interface FloodZoneDetailModalProps {
   zoneId: number | null;
@@ -40,95 +53,6 @@ export interface FloodZoneDetailModalProps {
 }
 
 type ImpactTabKey = 'admin_units' | 'roads' | 'buildings' | 'pois';
-
-const EVENT_TYPE_LABELS: Record<FloodEventType, string> = {
-  RAIN: 'Mưa lớn',
-  STORM: 'Bão',
-  HIGH_TIDE: 'Triều cường',
-  FLOOD: 'Lũ lụt',
-};
-
-const BOUNDARY_TYPE_LABELS: Record<FloodZoneBoundaryType, string> = {
-  SURVEYED: 'Khảo sát thực địa',
-  ESTIMATED: 'Ước lượng bán kính',
-};
-
-const DATA_SOURCE_LABELS: Record<FloodZoneDataSource, string> = {
-  SURVEY: 'Khảo sát thực địa',
-  CITIZEN_REPORT: 'Người dân phản ánh',
-  PHOTO: 'Hình ảnh hiện trường',
-  SENSOR: 'Cảm biến',
-};
-
-function formatDateTime(value: string | null | undefined): string {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function formatNumber(
-  value: string | number | null | undefined,
-  maxFractionDigits = 2
-): string {
-  if (value === null || value === undefined || value === '') return '—';
-  const num = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(num)) return String(value);
-  return num.toLocaleString('vi-VN', { maximumFractionDigits: maxFractionDigits });
-}
-
-function formatCenterPoint(coordinates: number[] | undefined): string {
-  if (!coordinates || coordinates.length < 2) return '—';
-  const [lng, lat] = coordinates;
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return '—';
-  return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
-}
-
-function extractErrorMessage(err: unknown, fallback: string): string {
-  if (axios.isAxiosError<{ detail?: string }>(err)) {
-    return err.response?.data?.detail || err.message || fallback;
-  }
-  if (err instanceof Error && err.message) {
-    return err.message;
-  }
-  return fallback;
-}
-
-function formatPoiSource(source: string): string {
-  if (source === 'poins') return 'Điểm (POI)';
-  if (source === 'poins_a') return 'Vùng (POI)';
-  return source || '—';
-}
-
-function formatFclassLabel(fclassKey: string): string {
-  if (!fclassKey || fclassKey === 'unknown') {
-    return 'Không rõ (unknown)';
-  }
-  return fclassKey;
-}
-
-function formatPopulation(value: string | null | undefined): string {
-  if (!value || !value.trim()) return '—';
-  const trimmed = value.trim();
-  const parsed = Number(trimmed.replace(/,/g, ''));
-  if (Number.isFinite(parsed) && /^\d+([.,]\d+)?$/.test(trimmed)) {
-    return parsed.toLocaleString('vi-VN', { maximumFractionDigits: 0 });
-  }
-  return trimmed;
-}
-
-function isElevatedRoadWarning(road: AffectedRoad): boolean {
-  if (typeof road.is_elevated_warning === 'boolean') {
-    return road.is_elevated_warning;
-  }
-  return typeof road.layer === 'number' && road.layer > 0;
-}
 
 export default function FloodZoneDetailModal({
   zoneId,
@@ -255,11 +179,7 @@ export default function FloodZoneDetailModal({
   const severityStyle = props?.severity_level
     ? FLOOD_SEVERITY_STYLES[props.severity_level]
     : null;
-  const isActive = props
-    ? typeof props.is_active === 'boolean'
-      ? props.is_active
-      : props.ended_at === null
-    : false;
+  const isActive = isFloodZoneActive(props);
   const photos = Array.isArray(props?.photos) ? props.photos : [];
 
   const adminUnits: AffectedAdminUnit[] = impact?.affected_admin_units ?? [];
@@ -887,18 +807,7 @@ export default function FloodZoneDetailModal({
                                       </td>
                                       <td>{road.fclass || '—'}</td>
                                       <td>{formatNumber(road.flooded_length_m)} m</td>
-                                      <td>
-                                        {[
-                                          road.maxspeed ? `${road.maxspeed} km/h` : null,
-                                          road.oneway === 'F' || road.oneway === 'T'
-                                            ? 'Một chiều'
-                                            : null,
-                                          road.bridge === 'T' ? 'Cầu' : null,
-                                          road.tunnel === 'T' ? 'Hầm' : null,
-                                        ]
-                                          .filter(Boolean)
-                                          .join(' · ') || '—'}
-                                      </td>
+                                      <td>{formatRoadMeta(road)}</td>
                                     </tr>
                                   );
                                 })}

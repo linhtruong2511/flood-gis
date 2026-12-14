@@ -1,5 +1,5 @@
 import type { Feature, FeatureCollection, GeoJsonProperties, Geometry } from 'geojson';
-import L, { type GeoJSON as LeafletGeoJSON, type LatLng, type Layer, type Path, type PathOptions } from 'leaflet';
+import L, { type GeoJSON as LeafletGeoJSON, type LatLng, type Layer, type Path } from 'leaflet';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   GeoJSON,
@@ -10,16 +10,33 @@ import {
   TileLayer,
   useMap,
 } from 'react-leaflet';
+import { LEGEND_SEVERITY_ITEMS } from '../../config/flood';
 import {
   BASE_TILE_LAYERS,
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,
 } from '../../config/layers';
+import {
+  ADMIN_FLOODED_STYLE,
+  ADMIN_UNFLOODED_STYLE,
+  FLASH_DIM_STYLE,
+  FLASH_PEAK_STYLE,
+  FLOODED_BUILDING_POINT_STYLE,
+  FLOODED_BUILDING_STYLE,
+  FLOODED_POI_POINT_STYLE,
+  FLOODED_POI_STYLE,
+  FLOODED_ROAD_POINT_STYLE,
+  FLOODED_ROAD_STYLE,
+  NEARBY_BUFFER_STYLE,
+  NEARBY_OBJECT_POINT_STYLE,
+  NEARBY_OBJECT_STYLE,
+} from '../../config/mapStyles';
 import type {
   AffectedAdminUnit,
   AffectedBuilding,
   AffectedPoi,
   AffectedRoad,
+  FloodEventLookup,
   FloodImpactOverlayData,
   FloodZoneCollection,
   FloodZoneFeature,
@@ -27,105 +44,16 @@ import type {
   NearbyBuilding,
   NearbyPoi,
 } from '../../types/gis';
-import FloodZonesLayer, {
-  FLOOD_SEVERITY_STYLES,
-  type FloodEventLookup,
-} from './FloodZonesLayer';
+import { normalizeFloodZoneCollection } from '../../utils/flood';
+import { formatMetric, formatPoiSource, formatRoadMeta } from '../../utils/format';
+import {
+  buildImpactPopupElement,
+  fitMapToGeoJson,
+  fitMapToImpactGeometry,
+} from '../../utils/leaflet';
+import FloodZonesLayer from './FloodZonesLayer';
 
 const noopOpenZoneDetail = () => {};
-
-const ADMIN_UNFLOODED_STYLE: PathOptions = {
-  color: '#334155',
-  weight: 2.2,
-  dashArray: '6 4',
-  opacity: 0.7,
-  fillColor: '#475569',
-  fillOpacity: 0.08,
-};
-
-const ADMIN_FLOODED_STYLE: PathOptions = {
-  color: '#e11d48',
-  weight: 2,
-  opacity: 0.9,
-  fillColor: '#fb7185',
-  fillOpacity: 0.34,
-};
-
-const FLOODED_ROAD_STYLE: PathOptions = {
-  color: '#9333ea',
-  weight: 4.5,
-  opacity: 0.95,
-};
-
-const FLOODED_BUILDING_STYLE: PathOptions = {
-  color: '#0f766e',
-  weight: 2,
-  opacity: 0.95,
-  fillColor: '#14b8a6',
-  fillOpacity: 0.6,
-};
-
-const FLOODED_POI_STYLE: PathOptions = {
-  color: '#1d4ed8',
-  weight: 2,
-  opacity: 0.95,
-  fillColor: '#3b82f6',
-  fillOpacity: 0.45,
-};
-
-const NEARBY_BUFFER_STYLE: PathOptions = {
-  color: '#d97706',
-  weight: 2,
-  dashArray: '6 5',
-  opacity: 0.9,
-  fillColor: '#fef3c7',
-  fillOpacity: 0.16,
-};
-
-const NEARBY_OBJECT_STYLE: PathOptions = {
-  color: '#b45309',
-  weight: 2,
-  opacity: 0.95,
-  fillColor: '#f59e0b',
-  fillOpacity: 0.55,
-};
-
-function formatImpactMetric(value: number | null | undefined, unit: string): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
-  return `${value.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} ${unit}`;
-}
-
-function buildImpactPopupElement(
-  titleText: string,
-  rows: Array<[string, string]>
-): HTMLElement {
-  const container = document.createElement('div');
-  container.className = 'gis-popup flood-impact-popup';
-
-  const title = document.createElement('div');
-  title.className = 'gis-popup-title';
-  title.textContent = titleText;
-  container.appendChild(title);
-
-  const table = document.createElement('table');
-  table.className = 'gis-popup-table';
-  const tbody = document.createElement('tbody');
-
-  for (const [label, value] of rows) {
-    const row = document.createElement('tr');
-    const th = document.createElement('th');
-    th.textContent = label;
-    const td = document.createElement('td');
-    td.textContent = value;
-    row.appendChild(th);
-    row.appendChild(td);
-    tbody.appendChild(row);
-  }
-
-  table.appendChild(tbody);
-  container.appendChild(table);
-  return container;
-}
 
 function buildAdminFloodedTooltipElement(
   communeName: string,
@@ -153,25 +81,6 @@ function buildAdminFloodedTooltipElement(
   wrap.appendChild(metricEl);
 
   return wrap;
-}
-
-function formatRoadMeta(road: AffectedRoad): string {
-  return (
-    [
-      road.maxspeed ? `${road.maxspeed} km/h` : null,
-      road.oneway === 'F' || road.oneway === 'T' ? 'Một chiều' : null,
-      road.bridge === 'T' ? 'Cầu' : null,
-      road.tunnel === 'T' ? 'Hầm' : null,
-    ]
-      .filter(Boolean)
-      .join(' · ') || '—'
-  );
-}
-
-function formatPoiSourceLabel(source: unknown): string {
-  if (source === 'poins') return 'Điểm (POI)';
-  if (source === 'poins_a') return 'Vùng (POI)';
-  return typeof source === 'string' && source ? source : '—';
 }
 
 interface FloodImpactOverlayLayerProps {
@@ -381,15 +290,15 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
               typeof p.province_name === 'string' && p.province_name.trim()
                 ? p.province_name.trim()
                 : '—';
-            const totalHa = formatImpactMetric(
+            const totalHa = formatMetric(
               typeof p.commune_area_ha === 'number' ? p.commune_area_ha : null,
               'ha'
             );
-            const floodedHa = formatImpactMetric(
+            const floodedHa = formatMetric(
               typeof p.flooded_area_ha === 'number' ? p.flooded_area_ha : null,
               'ha'
             );
-            const ratioPct = formatImpactMetric(
+            const ratioPct = formatMetric(
               typeof p.flooded_ratio_pct === 'number' ? p.flooded_ratio_pct : null,
               '%'
             );
@@ -428,16 +337,16 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
               typeof p.flooded_area_ha === 'number' ? p.flooded_area_ha : null;
             const ratioPctNum =
               typeof p.flooded_ratio_pct === 'number' ? p.flooded_ratio_pct : null;
-            const floodedHa = formatImpactMetric(floodedAreaHaNum, 'ha');
-            const floodedM2 = formatImpactMetric(
+            const floodedHa = formatMetric(floodedAreaHaNum, 'ha');
+            const floodedM2 = formatMetric(
               typeof p.flooded_area_m2 === 'number' ? p.flooded_area_m2 : null,
               'm²'
             );
-            const totalHa = formatImpactMetric(
+            const totalHa = formatMetric(
               typeof p.commune_area_ha === 'number' ? p.commune_area_ha : null,
               'ha'
             );
-            const ratioPct = formatImpactMetric(ratioPctNum, '%');
+            const ratioPct = formatMetric(ratioPctNum, '%');
             const population =
               typeof p.population === 'string' && p.population.trim()
                 ? p.population.trim()
@@ -488,20 +397,14 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
           data={buildingsCollection}
           style={() => FLOODED_BUILDING_STYLE}
           pointToLayer={(_feature: Feature<Geometry, GeoJsonProperties>, latlng: LatLng) =>
-            L.circleMarker(latlng, {
-              radius: 5,
-              color: '#0f766e',
-              weight: 1.5,
-              fillColor: '#14b8a6',
-              fillOpacity: 0.75,
-            })
+            L.circleMarker(latlng, FLOODED_BUILDING_POINT_STYLE)
           }
           onEachFeature={(feature: Feature<Geometry, GeoJsonProperties>, layer: Layer) => {
             const p = (feature.properties ?? {}) as Record<string, unknown>;
             const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'Không rõ tên';
             const fclass = typeof p.fclass === 'string' && p.fclass ? p.fclass : '—';
             const bType = typeof p.type === 'string' && p.type ? p.type : '—';
-            const area = formatImpactMetric(
+            const area = formatMetric(
               typeof p.flooded_area_m2 === 'number' ? p.flooded_area_m2 : null,
               'm²'
             );
@@ -527,19 +430,13 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
           data={roadsCollection}
           style={() => FLOODED_ROAD_STYLE}
           pointToLayer={(_feature: Feature<Geometry, GeoJsonProperties>, latlng: LatLng) =>
-            L.circleMarker(latlng, {
-              radius: 4,
-              color: '#9333ea',
-              weight: 1.5,
-              fillColor: '#c084fc',
-              fillOpacity: 0.85,
-            })
+            L.circleMarker(latlng, FLOODED_ROAD_POINT_STYLE)
           }
           onEachFeature={(feature: Feature<Geometry, GeoJsonProperties>, layer: Layer) => {
             const p = (feature.properties ?? {}) as Record<string, unknown>;
             const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'Không rõ tên';
             const fclass = typeof p.fclass === 'string' && p.fclass ? p.fclass : '—';
-            const length = formatImpactMetric(
+            const length = formatMetric(
               typeof p.flooded_length_m === 'number' ? p.flooded_length_m : null,
               'm'
             );
@@ -566,13 +463,7 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
           data={poisCollection}
           style={() => FLOODED_POI_STYLE}
           pointToLayer={(_feature: Feature<Geometry, GeoJsonProperties>, latlng: LatLng) =>
-            L.circleMarker(latlng, {
-              radius: 6,
-              color: '#1d4ed8',
-              weight: 2,
-              fillColor: '#60a5fa',
-              fillOpacity: 0.9,
-            })
+            L.circleMarker(latlng, FLOODED_POI_POINT_STYLE)
           }
           onEachFeature={(feature: Feature<Geometry, GeoJsonProperties>, layer: Layer) => {
             const p = (feature.properties ?? {}) as Record<string, unknown>;
@@ -585,7 +476,7 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
                 buildImpactPopupElement(`Địa điểm ngập: ${name}`, [
                   ['Vùng lũ', zoneCode],
                   ['Phân loại (fclass)', fclass],
-                  ['Nguồn', formatPoiSourceLabel(p.source)],
+                  ['Nguồn', formatPoiSource(p.source)],
                 ]),
               { minWidth: 210, maxWidth: 300 }
             );
@@ -599,19 +490,13 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
           data={nearbyCollection}
           style={() => NEARBY_OBJECT_STYLE}
           pointToLayer={(_feature: Feature<Geometry, GeoJsonProperties>, latlng: LatLng) =>
-            L.circleMarker(latlng, {
-              radius: 6,
-              color: '#b45309',
-              weight: 2,
-              fillColor: '#fbbf24',
-              fillOpacity: 0.9,
-            })
+            L.circleMarker(latlng, NEARBY_OBJECT_POINT_STYLE)
           }
           onEachFeature={(feature: Feature<Geometry, GeoJsonProperties>, layer: Layer) => {
             const p = (feature.properties ?? {}) as Record<string, unknown>;
             const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'Không rõ tên';
             const fclass = typeof p.fclass === 'string' && p.fclass ? p.fclass : '—';
-            const dist = formatImpactMetric(
+            const dist = formatMetric(
               typeof p.distance_m === 'number' ? p.distance_m : null,
               'm'
             );
@@ -644,22 +529,6 @@ function MapResizeObserver({ layoutSignal }: { layoutSignal: unknown }) {
   }, [map, layoutSignal]);
   return null;
 }
-
-const FLASH_PEAK_STYLE: PathOptions = {
-  color: '#ef4444',
-  weight: 7,
-  opacity: 1,
-  fillColor: '#fde047',
-  fillOpacity: 0.78,
-};
-
-const FLASH_DIM_STYLE: PathOptions = {
-  color: '#facc15',
-  weight: 4,
-  opacity: 0.45,
-  fillColor: '#fef08a',
-  fillOpacity: 0.25,
-};
 
 function FocusedFeatureFlashLayer({
   focusedImpactFeature,
@@ -749,33 +618,6 @@ interface BoundsControllerProps {
   focusedImpactFeature?: FocusedImpactFeature | null;
 }
 
-const LEGEND_SEVERITY_ITEMS = [
-  {
-    key: 'LIGHT',
-    label: 'Nhẹ',
-    color: FLOOD_SEVERITY_STYLES.LIGHT.color,
-    fillColor: FLOOD_SEVERITY_STYLES.LIGHT.fillColor,
-  },
-  {
-    key: 'MODERATE',
-    label: 'Trung bình',
-    color: FLOOD_SEVERITY_STYLES.MODERATE.color,
-    fillColor: FLOOD_SEVERITY_STYLES.MODERATE.fillColor,
-  },
-  {
-    key: 'SEVERE',
-    label: 'Nặng',
-    color: FLOOD_SEVERITY_STYLES.SEVERE.color,
-    fillColor: FLOOD_SEVERITY_STYLES.SEVERE.fillColor,
-  },
-  {
-    key: 'EXTREME',
-    label: 'Đặc biệt nghiêm trọng',
-    color: FLOOD_SEVERITY_STYLES.EXTREME.color,
-    fillColor: FLOOD_SEVERITY_STYLES.EXTREME.fillColor,
-  },
-] as const;
-
 function FloodSeverityLegend() {
   return (
     <div className="map-legend" role="region" aria-label="Chú giải mức độ ngập">
@@ -797,35 +639,6 @@ function FloodSeverityLegend() {
       </ul>
     </div>
   );
-}
-
-function fitMapToGeoJson(map: L.Map, geoJson: GeoJSON.GeoJsonObject): void {
-  try {
-    const bounds = L.geoJSON(geoJson).getBounds();
-    if (bounds.isValid()) {
-      map.fitBounds(bounds, { padding: [32, 32], maxZoom: 16 });
-    }
-  } catch {
-    // Bỏ qua nếu geometry không hợp lệ
-  }
-}
-
-function fitMapToImpactGeometry(map: L.Map, geometry: Geometry): void {
-  try {
-    if (geometry.type === 'Point') {
-      const [lng, lat] = geometry.coordinates;
-      if (Number.isFinite(lat) && Number.isFinite(lng)) {
-        map.setView([lat, lng], Math.max(map.getZoom(), 17), { animate: true });
-      }
-      return;
-    }
-    const bounds = L.geoJSON(geometry).getBounds();
-    if (bounds.isValid()) {
-      map.fitBounds(bounds, { padding: [48, 48], maxZoom: 18 });
-    }
-  } catch {
-    // Bỏ qua nếu geometry không hợp lệ
-  }
 }
 
 function BoundsController({
@@ -899,16 +712,10 @@ export default function MapView({
   layoutSignal,
   onOpenZoneDetail,
 }: MapViewProps) {
-  const floodZoneCollection = useMemo<FloodZoneCollection | null>(() => {
-    if (!floodZones) return null;
-    if (Array.isArray(floodZones)) {
-      return {
-        type: 'FeatureCollection',
-        features: floodZones,
-      };
-    }
-    return floodZones;
-  }, [floodZones]);
+  const floodZoneCollection = useMemo<FloodZoneCollection | null>(
+    () => normalizeFloodZoneCollection(floodZones),
+    [floodZones]
+  );
 
   const visibleFloodZoneCollection = useMemo<FloodZoneCollection | null>(() => {
     if (!floodZoneCollection) return null;
