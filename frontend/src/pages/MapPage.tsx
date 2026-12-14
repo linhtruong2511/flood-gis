@@ -8,8 +8,8 @@ import LayerControlPanel from '../components/map/LayerControlPanel';
 import MapView from '../components/map/MapView';
 import SearchResultsBottomPanel from '../components/map/SearchResultsBottomPanel';
 import { SEARCH_DEFAULT_PAGE_SIZE } from '../config/flood';
+import { fetchAdminUnits } from '../services/basemapService';
 import {
-  fetchAdminUnits,
   fetchFloodEvents,
   fetchFloodZones,
   searchFloodZones,

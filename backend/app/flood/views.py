@@ -1,15 +1,12 @@
 from decimal import Decimal
-import json
 
 from django.db.models import Count, DecimalField, Q, Sum
 from django.db.models.functions import Coalesce
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 
-from basemap.models import AdministrativeBoundary
 from core.utils import (
     parse_bool_query_param,
     parse_non_negative_float_param,
@@ -79,7 +76,9 @@ class FloodZoneView(ModelViewSet):
         if request is not None:
             standalone_param = request.query_params.get("standalone")
             if standalone_param is not None and standalone_param != "":
-                if parse_bool_query_param(standalone_param, field_name="standalone", default=False):
+                if parse_bool_query_param(
+                    standalone_param, field_name="standalone", default=False
+                ):
                     queryset = queryset.filter(flood_event__isnull=True)
             flood_event_param = request.query_params.get("flood_event")
             if flood_event_param:
@@ -138,37 +137,3 @@ class FloodZoneView(ModelViewSet):
             buffer_m=buffer_m,
         )
         return Response(impact_data)
-
-
-class AdminUnitListView(APIView):
-    """Danh mục đơn vị hành chính phục vụ bộ lọc tra cứu vùng ngập (UC006)."""
-
-    permission_classes = [AllowAny]
-
-    def get(self, request):
-        include_geom = parse_bool_query_param(
-            request.query_params.get("include_geom"),
-            field_name="include_geom",
-            default=False,
-        )
-        qs = AdministrativeBoundary.objects.all().order_by("province_name", "commune_name", "gid")
-        if not include_geom:
-            qs = qs.defer("geom")
-
-        items = [
-            {
-                "id": unit.gid,
-                "province_code": unit.province_code,
-                "province_name": unit.province_name,
-                "commune_code": unit.commune_code,
-                "commune_name": unit.commune_name,
-                "population": unit.population,
-                "geom_geojson": (
-                    json.loads(unit.geom.geojson)
-                    if include_geom and unit.geom
-                    else None
-                ),
-            }
-            for unit in qs
-        ]
-        return Response(items)

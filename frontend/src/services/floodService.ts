@@ -1,6 +1,5 @@
 import api from './api';
 import type {
-  AdminUnitOption,
   FloodEvent,
   FloodZoneCollection,
   FloodZoneDetail,
@@ -37,20 +36,6 @@ export async function fetchFloodZones(
   }
   const { data } = await api.get<FloodZoneCollection>('/flood/zone/', {
     params,
-    signal,
-  });
-  return data;
-}
-
-/**
- * Tải danh mục đơn vị hành chính (xã/phường) phục vụ bộ lọc UC006.
- */
-export async function fetchAdminUnits(
-  includeGeom = false,
-  signal?: AbortSignal
-): Promise<AdminUnitOption[]> {
-  const { data } = await api.get<AdminUnitOption[]>('/flood/admin-units/', {
-    params: includeGeom ? { include_geom: true } : undefined,
     signal,
   });
   return data;

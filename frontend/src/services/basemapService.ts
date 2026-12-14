@@ -1,5 +1,5 @@
 import api from './api';
-import type { GeoJsonData } from '../types/gis';
+import type { AdminUnitOption, GeoJsonData } from '../types/gis';
 
 /**
  * Tải GeoJSON FeatureCollection cho 1 lớp basemap.
@@ -17,5 +17,19 @@ export async function fetchBasemapLayer(
     params.in_bbox = bbox;
   }
   const { data } = await api.get<GeoJsonData>(endpoint, { params, signal });
+  return data;
+}
+
+/**
+ * Tải danh mục đơn vị hành chính (xã/phường) từ lớp nền basemap.
+ */
+export async function fetchAdminUnits(
+  includeGeom = false,
+  signal?: AbortSignal
+): Promise<AdminUnitOption[]> {
+  const { data } = await api.get<AdminUnitOption[]>('/basemap/admin-units/', {
+    params: includeGeom ? { include_geom: true } : undefined,
+    signal,
+  });
   return data;
 }

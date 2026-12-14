@@ -1,6 +1,7 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views import (
+    AdminUnitListView,
     BuildingViewSet,
     PoisAViewSet,
     PoisViewSet,
@@ -19,5 +20,6 @@ router.register(r"roads", RoadsViewSet, basename="road")
 router.register(r"water", WaterViewSet, basename="water")
 
 urlpatterns = [
+    path("admin-units/", AdminUnitListView.as_view(), name="basemap-admin-units"),
     path("", include(router.urls)),
 ]

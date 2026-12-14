@@ -2,10 +2,14 @@ import json
 
 from rest_framework import viewsets
 from rest_framework.decorators import action
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.views import APIView
 from rest_framework_gis.filters import InBBoxFilter
 from django.contrib.gis.db.models import Union
+from core.utils import parse_bool_query_param
 from .models import (
+    AdministrativeBoundary,
     Buildings,
     Pois,
     PoisA,
@@ -30,62 +34,9 @@ class BaseGeoViewSet(viewsets.ReadOnlyModelViewSet):
     pagination_class = None
 
 
-# class AdministrativeBoundaryViewSet(BaseGeoViewSet):
-#     queryset = AdministrativeBoundary.objects.all()
-#     serializer_class = AdministrativeBoundarySerializer
-
-#     @action(detail=False, methods=['get'], url_path='provinces')
-#     def provinces(self, request):
-#         """
-#         Gộp tất cả các phường/xã theo từng tỉnh thành 1 polygon duy nhất.
-#         """
-#         # 1. Lấy queryset gốc (kế thừa luôn các filter như in_bbox nếu BaseGeoViewSet có hỗ trợ,
-#         # hoặc dùng self.get_queryset() nếu muốn lấy toàn bộ tỉnh không bị cắt theo khung nhìn)
-#         qs = self.get_queryset()
-
-#         # 2. Nhóm theo tỉnh và gộp hình học trực tiếp trên PostGIS bằng Union
-#         # Dùng SimplifyPreserveTopology(0.0005) giúp làm nhẹ geometry khi zoom xa (tùy chọn)
-#         merged_qs = (
-#             qs.values('province_code', 'province_name')
-#             .annotate(
-#                 merged_geom=Union('geom')
-#             )
-#         )
-
-#         # 3. Đóng gói kết quả thành chuẩn GeoJSON FeatureCollection
-#         features = []
-#         for item in merged_qs:
-#             geom = item['merged_geom']
-#             if not geom:
-#                 continue
-
-#             features.append({
-#                 "type": "Feature",
-#                 "properties": {
-#                     "province_code": item['province_code'],
-#                     "province_name": item['province_name'],
-#                 },
-#                 "geometry": json.loads(geom.geojson)
-#             })
-
-#         return Response({
-#             "type": "FeatureCollection",
-#             "features": features
-#         })
-
-# class AreaOfInterestViewSet(BaseGeoViewSet):
-#     queryset = AreaOfInterest.objects.all()
-#     serializer_class = AreaOfInterestSerializer
-
-
 class BuildingViewSet(BaseGeoViewSet):
     queryset = Buildings.objects.all()
     serializer_class = BuildingsSerializer
-
-
-# class FloodsViewSet(BaseGeoViewSet):
-#     queryset = Floods.objects.all()
-#     serializer_class = FloodsSerializer
 
 
 class PoisAViewSet(BaseGeoViewSet):
@@ -106,3 +57,39 @@ class RoadsViewSet(BaseGeoViewSet):
 class WaterViewSet(BaseGeoViewSet):
     queryset = Water.objects.all()
     serializer_class = WaterSerializer
+
+
+class AdminUnitListView(APIView):
+    """Danh mục đơn vị hành chính phục vụ tra cứu và bộ lọc vùng ngập."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        include_geom = parse_bool_query_param(
+            request.query_params.get("include_geom"),
+            field_name="include_geom",
+            default=False,
+        )
+        qs = AdministrativeBoundary.objects.all().order_by(
+            "province_name", "commune_name", "gid"
+        )
+        if not include_geom:
+            qs = qs.defer("geom")
+
+        items = [
+            {
+                "id": unit.gid,
+                "province_code": unit.province_code,
+                "province_name": unit.province_name,
+                "commune_code": unit.commune_code,
+                "commune_name": unit.commune_name,
+                "population": unit.population,
+                "geom_geojson": (
+                    json.loads(unit.geom.geojson)
+                    if include_geom and unit.geom
+                    else None
+                ),
+            }
+            for unit in qs
+        ]
+        return Response(items)

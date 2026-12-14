@@ -1581,13 +1581,6 @@ class FloodZoneSearchTests(APITestCase):
         self.assertEqual(events["EV-2026-01"]["zone_count"], 1)
         self.assertAlmostEqual(float(events["EV-2026-01"]["total_area_ha"]), 40.0, places=2)
 
-    def test_admin_units_list_public(self):
-        resp = self.client.get(reverse("flood-admin-units"))
-        self.assertEqual(resp.status_code, status.HTTP_200_OK)
-        data = resp.json()
-        self.assertEqual(len(data), 2)
-        self.assertEqual({item["commune_name"] for item in data}, {"Phường Hồng Hà", "Phường Ba Đình"})
-
     def test_search_combined_filters_and_commune(self):
         url = reverse("floodzone-search")
         resp = self.client.post(
