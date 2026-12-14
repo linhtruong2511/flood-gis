@@ -173,6 +173,7 @@ export interface FloodZoneImpactByFclass {
 export interface FloodZoneImpactSummary {
   total_affected_roads: number;
   total_flooded_roads_length_m: number;
+  elevated_warning_roads?: number;
   total_affected_buildings: number;
   total_flooded_buildings_area_m2: number;
   total_affected_pois: number;
@@ -184,6 +185,8 @@ export interface AffectedRoad {
   code: number | null;
   bridge: string | null;
   tunnel: string | null;
+  layer?: number | null;
+  is_elevated_warning?: boolean;
   fclass: string | null;
   name: string | null;
   oneway: string | null;

@@ -271,6 +271,72 @@ class FloodZoneImpactTest(TestCase):
             )
         self.assertEqual(cached_updated, updated)
 
+    def test_impact_excludes_bridges_and_flags_elevated_layer_roads(self):
+        # Cầu (bridge="T") phải bị loại hoàn toàn khỏi kết quả thống kê
+        Roads.objects.create(
+            osm_id="30",
+            name="Cau Nhat Tan",
+            code=5112,
+            bridge="T",
+            tunnel="F",
+            layer=2.0,
+            fclass="trunk",
+            oneway="F",
+            maxspeed=80,
+            geom=MultiLineString(
+                LineString((105.801, 21.006), (105.809, 21.006)), srid=4326
+            ),
+        )
+        # Đường trên cao không gắn cờ cầu (bridge="F", layer > 0) vẫn giữ lại kèm cảnh báo
+        Roads.objects.create(
+            osm_id="31",
+            name="Vanh dai 3 tren cao",
+            code=5131,
+            bridge="F",
+            tunnel="F",
+            layer=2.0,
+            fclass="motorway_link",
+            oneway="F",
+            maxspeed=60,
+            geom=MultiLineString(
+                LineString((105.802, 21.007), (105.805, 21.007)), srid=4326
+            ),
+        )
+        # Hầm (layer < 0) không bị đánh dấu cảnh báo trên cao
+        Roads.objects.create(
+            osm_id="32",
+            name="Ham chui",
+            code=5113,
+            bridge="F",
+            tunnel="T",
+            layer=-1.0,
+            fclass="primary",
+            oneway="F",
+            maxspeed=50,
+            geom=MultiLineString(
+                LineString((105.802, 21.008), (105.804, 21.008)), srid=4326
+            ),
+        )
+
+        full = get_flood_zone_spatial_impact(self.zone, include_geom=False)
+        paged = get_flood_zone_spatial_impact(
+            self.zone, include_geom=False, limit=1, offset=0
+        )
+
+        road_ids = [r["id"] for r in full["affected_roads"]]
+        self.assertNotIn("30", road_ids)
+        self.assertNotIn("trunk", full["summary"]["by_fclass"]["roads"])
+        self.assertEqual(full["summary"]["total_affected_roads"], 3)
+        self.assertEqual(full["summary"]["elevated_warning_roads"], 1)
+        self.assertEqual(paged["summary"]["elevated_warning_roads"], 1)
+
+        roads_by_id = {r["id"]: r for r in full["affected_roads"]}
+        self.assertTrue(roads_by_id["31"]["is_elevated_warning"])
+        self.assertEqual(roads_by_id["31"]["layer"], 2.0)
+        self.assertFalse(roads_by_id["32"]["is_elevated_warning"])
+        self.assertEqual(roads_by_id["32"]["layer"], -1.0)
+        self.assertFalse(roads_by_id["1"]["is_elevated_warning"])
+
 
 class FloodZoneImpactPriorityAndFclassTest(TestCase):
     @classmethod

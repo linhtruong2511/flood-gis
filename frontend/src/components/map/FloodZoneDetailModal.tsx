@@ -1,6 +1,7 @@
 import axios from 'axios';
 import {
   AlertCircle,
+  AlertTriangle,
   Building2,
   Calendar,
   Camera,
@@ -111,6 +112,13 @@ function formatFclassLabel(fclassKey: string): string {
     return 'Không rõ (unknown)';
   }
   return fclassKey;
+}
+
+function isElevatedRoadWarning(road: AffectedRoad): boolean {
+  if (typeof road.is_elevated_warning === 'boolean') {
+    return road.is_elevated_warning;
+  }
+  return typeof road.layer === 'number' && road.layer > 0;
 }
 
 export default function FloodZoneDetailModal({
@@ -344,6 +352,8 @@ export default function FloodZoneDetailModal({
   const roads: AffectedRoad[] = impact?.affected_roads ?? [];
   const buildings: AffectedBuilding[] = impact?.affected_buildings ?? [];
   const pois: AffectedPoi[] = impact?.affected_pois ?? [];
+  const elevatedWarningRoadsCount =
+    impact?.summary.elevated_warning_roads ?? roads.filter(isElevatedRoadWarning).length;
 
   const byFclass = impact?.summary.by_fclass;
   const fclassGroups = byFclass
@@ -929,37 +939,75 @@ export default function FloodZoneDetailModal({
                           Không có tuyến đường nào bị ảnh hưởng.
                         </p>
                       ) : (
-                        <div className="flood-impact-table-wrap">
-                          <table className="flood-impact-table">
-                            <thead>
-                              <tr>
-                                <th>Tên đường</th>
-                                <th>Loại (fclass)</th>
-                                <th>Chiều dài ngập</th>
-                                <th>Thông tin khác</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {roads.map((road, idx) => (
-                                <tr key={`${road.id ?? 'road'}-${idx}`}>
-                                  <td>{road.name?.trim() || 'Không rõ tên'}</td>
-                                  <td>{road.fclass || '—'}</td>
-                                  <td>{formatNumber(road.flooded_length_m)} m</td>
-                                  <td>
-                                    {[
-                                      road.maxspeed ? `${road.maxspeed} km/h` : null,
-                                      road.oneway === 'F' ? 'Một chiều' : null,
-                                      road.bridge === 'T' ? 'Cầu' : null,
-                                      road.tunnel === 'T' ? 'Hầm' : null,
-                                    ]
-                                      .filter(Boolean)
-                                      .join(' · ') || '—'}
-                                  </td>
+                        <>
+                          {elevatedWarningRoadsCount > 0 && (
+                            <div className="flood-impact-warning-banner" role="status">
+                              <AlertTriangle size={16} />
+                              <span>
+                                Cảnh báo: Có{' '}
+                                <strong>{formatNumber(elevatedWarningRoadsCount, 0)}</strong> đoạn
+                                đường có <code>layer &gt; 0</code> (trên cao / đường dẫn), chưa
+                                chắc bị ngập thực tế — cần kiểm tra lại. (Các tuyến cầu đã được
+                                tự động loại trừ.)
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="flood-impact-table-wrap">
+                            <table className="flood-impact-table">
+                              <thead>
+                                <tr>
+                                  <th>Tên đường</th>
+                                  <th>Loại (fclass)</th>
+                                  <th>Chiều dài ngập</th>
+                                  <th>Thông tin khác</th>
                                 </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
+                              </thead>
+                              <tbody>
+                                {roads.map((road, idx) => {
+                                  const elevatedWarning = isElevatedRoadWarning(road);
+                                  return (
+                                    <tr
+                                      key={`${road.id ?? 'road'}-${idx}`}
+                                      className={
+                                        elevatedWarning ? 'flood-impact-row-warning' : undefined
+                                      }
+                                    >
+                                      <td>
+                                        <div className="flood-road-name-cell">
+                                          <span>{road.name?.trim() || 'Không rõ tên'}</span>
+                                          {elevatedWarning && (
+                                            <span className="flood-road-warning-badge">
+                                              <AlertTriangle size={12} />
+                                              <span>
+                                                Trên cao (layer {road.layer ?? '> 0'}) · Chưa chắc
+                                                ngập
+                                              </span>
+                                            </span>
+                                          )}
+                                        </div>
+                                      </td>
+                                      <td>{road.fclass || '—'}</td>
+                                      <td>{formatNumber(road.flooded_length_m)} m</td>
+                                      <td>
+                                        {[
+                                          road.maxspeed ? `${road.maxspeed} km/h` : null,
+                                          road.oneway === 'F' || road.oneway === 'T'
+                                            ? 'Một chiều'
+                                            : null,
+                                          road.bridge === 'T' ? 'Cầu' : null,
+                                          road.tunnel === 'T' ? 'Hầm' : null,
+                                        ]
+                                          .filter(Boolean)
+                                          .join(' · ') || '—'}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </>
                       )}
                     </>
                   )}

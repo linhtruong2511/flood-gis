@@ -1,8 +1,14 @@
 # Handoff - Phiên làm việc gần nhất
 
-## Thời gian: 2026-12-13 (cập nhật)
+## Thời gian: 2026-12-14 (cập nhật)
 
 ## Những gì đã thực hiện
+- Xử lý bài toán giao cắt 2D nhầm đối tượng cầu/đường trên cao trong API `/api/v1/flood/zone/<id>/impact/` (theo Phương án A):
+  - Cập nhật [`backend/app/flood/services.py`](backend/app/flood/services.py): loại trừ cầu (`exclude(bridge="T")`) trong `_get_affected_roads`, thêm cờ cảnh báo `is_elevated_warning` (`layer > 0`), trường `layer` trên từng item đường, trường `summary.elevated_warning_roads`, và nâng prefix cache key lên `flood_zone_impact:v2:`.
+  - Bổ sung unit test `test_impact_excludes_bridges_and_flags_elevated_layer_roads` trong [`backend/app/flood/tests.py`](backend/app/flood/tests.py).
+  - Cập nhật [`frontend/src/types/gis.ts`](frontend/src/types/gis.ts), [`frontend/src/components/map/FloodZoneDetailModal.tsx`](frontend/src/components/map/FloodZoneDetailModal.tsx), và [`frontend/src/index.css`](frontend/src/index.css) để hiển thị banner cảnh báo khi `elevated_warning_roads > 0` và badge `Trên cao (layer X) · Chưa chắc ngập` cho từng tuyến đường có `layer > 0` (cũng hỗ trợ hiển thị `Một chiều` cho cả `oneway === 'F'` và `'T'`).
+- Kiểm tra lại vùng lũ `FZ-AOI03-0457`: đã loại bỏ `Cầu Nhật Tân` và `Cầu Nhật Tân (Làn xe máy)` (`total_affected_roads` còn 6 tuyến `track`, `806.75 m`).
+- Đã chạy kiểm tra backend (`manage.py check`, `manage.py test flood` — 23 tests pass) trong Docker và `npm --prefix frontend run build` (`tsc --noEmit && vite build`) thành công.
 - Chạy xong **Baseline `T001`–`T008`** qua `.harness` trên nhánh `harness-run` (toàn bộ `T001`–`T008` đã `done` ở attempt 1; `T009` đã bị ngắt ở giây thứ 12 trước khi chỉnh sửa file để nâng cấp harness).
 - Nâng cấp `.harness/` theo kiến trúc **Portable + Code-Only + Automated Sensors**:
   - Tạo [`.harness/sensors.js`](.harness/sensors.js) (độc lập dự án) hỗ trợ `off_limits`, `diff_sanity`, và `command` sensors kích hoạt theo thay đổi file (`when.paths`), `task.sensors`, hoặc `always`, phân biệt `onFail: "retry"` (đẩy lỗi về `buildRetryPrompt` cho agent sửa lại) và `onFail: "block"` (dừng báo người dùng khi thiếu hạ tầng như Docker).

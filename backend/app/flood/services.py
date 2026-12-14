@@ -69,6 +69,11 @@ def _has_name(name: str | None) -> bool:
     return bool(name and name.strip())
 
 
+def _is_elevated_layer(layer: float | None) -> bool:
+    """Kiểm tra đoạn đường có nằm ở tầng trên cao (layer > 0) cần cảnh báo hay không."""
+    return layer is not None and layer > 0
+
+
 def _get_fclass_rank(fclass: str | None, critical_ranks: dict[str, int]) -> int | None:
     """Trả về thứ hạng ưu tiên nếu fclass thuộc nhóm đối tượng trọng yếu."""
     if not fclass:
@@ -172,9 +177,13 @@ def _get_affected_roads(
     include_geom: bool,
     limit: int | None,
     offset: int,
-) -> tuple[int, float, dict[str, dict[str, int | float]], list[dict]]:
-    """Tính toán danh sách đường giao cắt, thống kê theo fclass và tổng chiều dài bị ngập."""
-    qs = Roads.objects.filter(geom__intersects=zone.geom).defer("geom")
+) -> tuple[int, float, int, dict[str, dict[str, int | float]], list[dict]]:
+    """Tính toán danh sách đường giao cắt (loại bỏ cầu), thống kê theo fclass và tổng chiều dài bị ngập."""
+    qs = (
+        Roads.objects.filter(geom__intersects=zone.geom)
+        .exclude(bridge="T")
+        .defer("geom")
+    )
     if include_geom:
         qs = qs.annotate(
             intersected_3405=Intersection(Transform("geom", 3405), zone_geo_3405),
@@ -190,11 +199,15 @@ def _get_affected_roads(
 
     valid_roads: list[tuple[Roads, float]] = []
     total_length_m = 0.0
+    elevated_warning_count = 0
     for road in qs:
-        length_m = round(road.flooded_length.m, 2) if road.flooded_length else 0.0
+        flooded_length = getattr(road, 'flooded_length', 0.0)
+        length_m = round(getattr(flooded_length, 'm'), 2)
         if length_m <= 0:
             continue
         total_length_m += length_m
+        if _is_elevated_layer(road.layer):
+            elevated_warning_count += 1
         valid_roads.append((road, length_m))
 
     valid_roads.sort(key=_road_sort_key)
@@ -213,6 +226,8 @@ def _get_affected_roads(
             "code": road.code,
             "bridge": road.bridge,
             "tunnel": road.tunnel,
+            "layer": road.layer,
+            "is_elevated_warning": _is_elevated_layer(road.layer),
             "fclass": road.fclass,
             "name": road.name,
             "oneway": road.oneway,
@@ -226,7 +241,13 @@ def _get_affected_roads(
         }
         for road, length_m in paged_roads
     ]
-    return len(valid_roads), round(total_length_m, 2), by_fclass, items
+    return (
+        len(valid_roads),
+        round(total_length_m, 2),
+        elevated_warning_count,
+        by_fclass,
+        items,
+    )
 
 
 def _get_affected_buildings(
@@ -257,9 +278,8 @@ def _get_affected_buildings(
     valid_buildings: list[tuple[Buildings, float]] = []
     total_area_m2 = 0.0
     for building in qs:
-        area_m2 = (
-            round(building.flooded_area.sq_m, 2) if building.flooded_area else 0.0
-        )
+        flooded_area = getattr(building, "flooded_area", None)
+        area_m2 = round(flooded_area.sq_m, 2) if flooded_area else 0.0
         if area_m2 <= 0:
             continue
         total_area_m2 += area_m2
@@ -343,7 +363,7 @@ def _build_impact_cache_key(
     )
     limit_part = "all" if limit is None else str(limit)
     return (
-        f"flood_zone_impact:zone={zone_id}"
+        f"flood_zone_impact:v2:zone={zone_id}"
         f":updated={updated_part}"
         f":geom={int(bool(include_geom))}"
         f":limit={limit_part}"
@@ -384,10 +404,14 @@ def get_flood_zone_spatial_impact(
 
     zone_geo_3405 = zone.geom.transform(3405, clone=True)
 
-    total_roads, total_road_length_m, roads_by_fclass, affected_roads = (
-        _get_affected_roads(
-            zone, zone_geo_3405, include_geom=include_geom, limit=limit, offset=offset
-        )
+    (
+        total_roads,
+        total_road_length_m,
+        elevated_warning_roads,
+        roads_by_fclass,
+        affected_roads,
+    ) = _get_affected_roads(
+        zone, zone_geo_3405, include_geom=include_geom, limit=limit, offset=offset
     )
     (
         total_buildings,
@@ -405,6 +429,7 @@ def get_flood_zone_spatial_impact(
         "summary": {
             "total_affected_roads": total_roads,
             "total_flooded_roads_length_m": total_road_length_m,
+            "elevated_warning_roads": elevated_warning_roads,
             "total_affected_buildings": total_buildings,
             "total_flooded_buildings_area_m2": total_building_area_m2,
             "total_affected_pois": total_pois,
