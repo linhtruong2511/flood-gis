@@ -1,22 +1,16 @@
-import { CalendarCog, LogOut, Map as MapIcon, PanelLeft, User } from 'lucide-react';
+import { LogOut, Map as MapIcon, PanelLeft, ShieldCheck, User } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 interface NavbarProps {
-  onToggleSidebar?: () => void;
-  sidebarOpen?: boolean;
-  showSidebarToggle?: boolean;
+  onToggleSidebar: () => void;
+  sidebarOpen: boolean;
 }
 
-export default function Navbar({
-  onToggleSidebar,
-  sidebarOpen = false,
-  showSidebarToggle = true,
-}: NavbarProps) {
+export default function Navbar({ onToggleSidebar, sidebarOpen }: NavbarProps) {
   const { user, isAdmin, logout } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
   const [loggingOut, setLoggingOut] = useState(false);
 
   const handleLogout = async () => {
@@ -26,22 +20,18 @@ export default function Navbar({
     navigate('/login', { replace: true });
   };
 
-  const onFloodEventsPage = location.pathname.startsWith('/flood-events');
-
   return (
     <header className="navbar">
       <div className="navbar-left">
-        {showSidebarToggle && onToggleSidebar && (
-          <button
-            type="button"
-            className={`icon-btn ${sidebarOpen ? 'active' : ''}`}
-            onClick={onToggleSidebar}
-            title="Ẩn/hiện bảng lớp bản đồ"
-            aria-label="Ẩn/hiện bảng lớp bản đồ"
-          >
-            <PanelLeft size={18} />
-          </button>
-        )}
+        <button
+          type="button"
+          className={`icon-btn ${sidebarOpen ? 'active' : ''}`}
+          onClick={onToggleSidebar}
+          title="Ẩn/hiện bảng lớp bản đồ"
+          aria-label="Ẩn/hiện bảng lớp bản đồ"
+        >
+          <PanelLeft size={18} />
+        </button>
         <Link to="/" className="navbar-brand navbar-brand-link">
           <MapIcon size={20} className="brand-icon" />
           <span>Flood Map GIS</span>
@@ -50,12 +40,9 @@ export default function Navbar({
 
       <div className="navbar-right">
         {isAdmin && (
-          <Link
-            to={onFloodEventsPage ? '/' : '/flood-events'}
-            className={`btn btn-sm ${onFloodEventsPage ? 'btn-primary' : 'btn-outline'}`}
-          >
-            {onFloodEventsPage ? <MapIcon size={15} /> : <CalendarCog size={15} />}
-            <span>{onFloodEventsPage ? 'Bản đồ ngập' : 'Quản lý đợt ngập'}</span>
+          <Link to="/flood-events" className="btn btn-outline btn-sm">
+            <ShieldCheck size={15} />
+            <span>Trang quản trị</span>
           </Link>
         )}
         <div className="user-pill">

@@ -1,5 +1,7 @@
 import api from './api';
 import type {
+  AuditLogListParams,
+  AuditLogListResponse,
   FloodEvent,
   FloodEventWritePayload,
   FloodZoneCollection,
@@ -75,6 +77,55 @@ export async function hideFloodEvent(eventId: number): Promise<FloodEvent> {
 export async function unhideFloodEvent(eventId: number): Promise<FloodEvent> {
   const { data } = await api.post<FloodEvent>(`/flood/event/${eventId}/unhide/`);
   return data;
+}
+
+/**
+ * Tải danh sách nhật ký thao tác hệ thống (chỉ Admin).
+ */
+export async function fetchAuditLogs(
+  params: AuditLogListParams,
+  signal?: AbortSignal
+): Promise<AuditLogListResponse> {
+  const cleanParams: Record<string, string | number> = {};
+  if (params.entity_type) cleanParams.entity_type = params.entity_type;
+  if (params.action) cleanParams.action = params.action;
+  if (params.q?.trim()) cleanParams.q = params.q.trim();
+  if (params.date_from) cleanParams.date_from = params.date_from;
+  if (params.date_to) cleanParams.date_to = params.date_to;
+  if (params.page) cleanParams.page = params.page;
+  if (params.page_size) cleanParams.page_size = params.page_size;
+
+  const { data } = await api.get<AuditLogListResponse>('/flood/audit-logs/', {
+    params: cleanParams,
+    signal,
+  });
+  return data;
+}
+
+/**
+ * Xuất file CSV nhật ký thao tác theo bộ lọc hiện tại (chỉ Admin).
+ */
+export async function exportAuditLogsCsv(
+  params: Omit<AuditLogListParams, 'page' | 'page_size'>,
+  signal?: AbortSignal
+): Promise<ExportFileResult> {
+  const cleanParams: Record<string, string> = {};
+  if (params.entity_type) cleanParams.entity_type = params.entity_type;
+  if (params.action) cleanParams.action = params.action;
+  if (params.q?.trim()) cleanParams.q = params.q.trim();
+  if (params.date_from) cleanParams.date_from = params.date_from;
+  if (params.date_to) cleanParams.date_to = params.date_to;
+
+  const response = await api.get<Blob>('/flood/audit-logs/export/', {
+    params: cleanParams,
+    responseType: 'blob',
+    signal,
+  });
+  const contentDisposition = response.headers['content-disposition'] as string | undefined;
+  return {
+    blob: response.data,
+    filename: parseContentDispositionFilename(contentDisposition, 'audit_logs.csv'),
+  };
 }
 
 /**

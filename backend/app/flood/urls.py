@@ -5,6 +5,7 @@ from rest_framework.routers import DefaultRouter
 router = DefaultRouter()
 router.register(r"event", views.FloodEventView)
 router.register(r"zone", views.FloodZoneView)
+router.register(r"audit-logs", views.AuditLogViewSet, basename="auditlog")
 urlpatterns = [
     path("", include(router.urls)),
 ]

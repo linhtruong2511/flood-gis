@@ -1,7 +1,6 @@
 import axios from 'axios';
 import {
   AlertTriangle,
-  ArrowLeft,
   Calendar,
   CheckCircle2,
   Eye,
@@ -14,8 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import Navbar from '../components/Navbar';
+import AdminLayout from '../components/admin/AdminLayout';
 import FloodEventFormModal from '../components/flood/FloodEventFormModal';
 import { EVENT_TYPE_LABELS } from '../config/flood';
 import { useAuth } from '../context/AuthContext';
@@ -41,7 +39,7 @@ interface ConfirmDialogState {
 }
 
 export default function FloodEventsPage() {
-  const { isAdmin, user } = useAuth();
+  const { isAdmin } = useAuth();
 
   const [events, setEvents] = useState<FloodEvent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -185,40 +183,16 @@ export default function FloodEventsPage() {
   };
 
   return (
-    <div className="app-shell">
-      <Navbar showSidebarToggle={false} />
-
-      <main className="admin-page-main">
-        {!isAdmin ? (
-          <div className="admin-access-denied">
-            <AlertTriangle size={28} />
-            <h2>Không có quyền truy cập</h2>
-            <p>
-              Chức năng Quản lý đợt ngập chỉ dành cho Quản trị viên. Tài khoản hiện tại (
-              <strong>{user?.username || 'Chưa xác định'}</strong>) không có quyền thực hiện thao
-              tác này.
+    <AdminLayout>
+      <div className="admin-container">
+        <div className="admin-page-header">
+          <div>
+            <h1>Quản lý đợt ngập</h1>
+            <p className="admin-page-subtitle">
+              Thêm, sửa, ẩn hoặc xóa đợt ngập để gom nhóm và thống kê các vùng ngập theo nguyên
+              nhân.
             </p>
-            <Link to="/" className="btn btn-primary">
-              <ArrowLeft size={16} />
-              <span>Quay lại bản đồ</span>
-            </Link>
           </div>
-        ) : (
-          <div className="admin-container">
-            <div className="admin-page-header">
-              <div>
-                <div className="admin-breadcrumb">
-                  <Link to="/" className="admin-back-link">
-                    <ArrowLeft size={15} />
-                    <span>Quay lại bản đồ</span>
-                  </Link>
-                </div>
-                <h1>Quản lý đợt ngập</h1>
-                <p className="admin-page-subtitle">
-                  Thêm, sửa, ẩn hoặc xóa đợt ngập để gom nhóm và thống kê các vùng ngập theo nguyên
-                  nhân (UC009 – UC012).
-                </p>
-              </div>
               <div className="admin-header-actions">
                 <button
                   type="button"
@@ -376,7 +350,7 @@ export default function FloodEventsPage() {
                                     disabled={isBusy}
                                   >
                                     <Eye size={13} />
-                                    <span>Hiện lại</span>
+                                    <span>Hiện</span>
                                   </button>
                                 ) : (
                                   <button
@@ -399,9 +373,7 @@ export default function FloodEventsPage() {
                 </div>
               )}
             </div>
-          </div>
-        )}
-      </main>
+      </div>
 
       <FloodEventFormModal
         open={formModalOpen}
@@ -463,6 +435,6 @@ export default function FloodEventsPage() {
           </div>
         </div>
       )}
-    </div>
+    </AdminLayout>
   );
 }

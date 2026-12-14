@@ -152,7 +152,7 @@ def _sanitize_csv_cell(value: Any) -> Any:
     return text
 
 
-def _write_csv_bytes(headers: list[str], rows: list[list[Any]]) -> bytes:
+def write_csv_bytes(headers: list[str], rows: list[list[Any]]) -> bytes:
     """Tạo nội dung CSV mã hóa UTF-8 with BOM để Excel mở chuẩn tiếng Việt."""
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\r\n")
@@ -160,6 +160,9 @@ def _write_csv_bytes(headers: list[str], rows: list[list[Any]]) -> bytes:
     for row in rows:
         writer.writerow([_sanitize_csv_cell(cell) for cell in row])
     return buf.getvalue().encode("utf-8-sig")
+
+
+_write_csv_bytes = write_csv_bytes
 
 
 def _extract_geometry_for_family(

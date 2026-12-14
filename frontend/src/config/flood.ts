@@ -1,4 +1,6 @@
 import type {
+  AuditAction,
+  AuditEntityType,
   FloodEventType,
   FloodZoneBoundaryType,
   FloodZoneDataSource,
@@ -105,6 +107,41 @@ export const EVENT_TYPE_OPTIONS: ReadonlyArray<{
   { value: 'HIGH_TIDE', label: 'Triều cường' },
   { value: 'FLOOD', label: 'Lũ' },
 ];
+
+export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
+  FLOOD_EVENT: 'Đợt ngập',
+  FLOOD_ZONE: 'Vùng ngập',
+  USER: 'Tài khoản',
+  BASE_LAYER: 'Dữ liệu nền',
+  FINALIZED_REPORT: 'Báo cáo chốt',
+};
+
+export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
+  CREATE: 'Thêm mới',
+  UPDATE: 'Cập nhật',
+  CANCEL: 'Hủy',
+  RESTORE: 'Khôi phục',
+  HIDE: 'Ẩn',
+  UNHIDE: 'Hiện lại',
+  DELETE: 'Xóa',
+  LOCK: 'Khóa',
+  UNLOCK: 'Mở khóa',
+  FINALIZE: 'Chốt báo cáo',
+};
+
+export const AUDIT_FIELD_LABELS: Record<string, string> = {
+  id: 'ID',
+  code: 'Mã',
+  name: 'Tên',
+  event_type: 'Loại đợt',
+  started_at: 'Thời điểm bắt đầu',
+  ended_at: 'Thời điểm kết thúc',
+  description: 'Mô tả',
+  status: 'Trạng thái',
+  username: 'Tên đăng nhập',
+  role: 'Vai trò',
+  geom: 'Ranh giới hình học',
+};
 
 export const BOUNDARY_TYPE_LABELS: Record<FloodZoneBoundaryType, string> = {
   SURVEYED: 'Khảo sát thực địa',

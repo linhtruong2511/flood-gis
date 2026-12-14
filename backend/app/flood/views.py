@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, DecimalField, Exists, OuterRef, Q, Sum
 from django.db.models.functions import Coalesce
@@ -8,19 +9,26 @@ from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.viewsets import ModelViewSet
+from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
 
 from core.permissions import IsAdminRole, is_admin_user
 from core.utils import (
     parse_bool_query_param,
     parse_non_negative_float_param,
     parse_non_negative_int_param,
+    parse_optional_int,
 )
-from .audit import record_audit_log, serialize_flood_event_snapshot
+from .audit import (
+    export_audit_logs_csv,
+    filter_audit_logs_queryset,
+    record_audit_log,
+    serialize_flood_event_snapshot,
+)
 from .export import export_flood_zone_detail, export_search_results
 from .models import AuditLog, FloodEvent, FloodZone
 from .search import search_flood_zones
 from .serializers import (
+    AuditLogSerializer,
     FloodEventSerializer,
     FloodEventWriteSerializer,
     FloodZoneDetailSerializer,
@@ -353,3 +361,53 @@ class FloodZoneView(ModelViewSet):
             buffer_m=buffer_m,
         )
         return Response(impact_data)
+
+
+class AuditLogViewSet(ReadOnlyModelViewSet):
+    """Xem, lọc và xuất CSV nhật ký thao tác hệ thống (FR-11, chỉ ADMIN)."""
+
+    queryset = AuditLog.objects.select_related("performed_by").order_by(
+        "-performed_at", "-id"
+    )
+    serializer_class = AuditLogSerializer
+    permission_classes = [IsAdminRole]
+
+    def list(self, request, *args, **kwargs):
+        qs = filter_audit_logs_queryset(request.query_params)
+        page = parse_optional_int(
+            request.query_params.get("page"), "page", default=1, min_value=1
+        ) or 1
+        page_size = (
+            parse_optional_int(
+                request.query_params.get("page_size"),
+                "page_size",
+                default=20,
+                min_value=1,
+            )
+            or 20
+        )
+        page_size = min(page_size, 100)
+
+        total_count = qs.count()
+        paginator = Paginator(qs, page_size)
+        safe_page = min(page, paginator.num_pages) if paginator.num_pages > 0 else 1
+        page_obj = paginator.get_page(safe_page)
+        serializer = self.get_serializer(page_obj.object_list, many=True)
+        return Response(
+            {
+                "count": total_count,
+                "page": safe_page,
+                "page_size": page_size,
+                "total_pages": paginator.num_pages if total_count > 0 else 0,
+                "results": serializer.data,
+            }
+        )
+
+    @action(detail=False, methods=["get"], url_path="export")
+    def export(self, request):
+        """Xuất file CSV nhật ký thao tác theo bộ lọc hiện tại."""
+        qs = filter_audit_logs_queryset(request.query_params)
+        csv_bytes, filename = export_audit_logs_csv(qs)
+        response = HttpResponse(csv_bytes, content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response

@@ -93,3 +93,6 @@
   - Khi sửa thời gian đợt ngập làm vùng ngập chưa hủy (`is_cancelled=False`) nằm ngoài khoảng mới, API trả HTTP `409` (`ZONES_OUT_OF_EVENT_RANGE`) kèm danh sách vùng lệch để người dùng chọn quay lại sửa hoặc xác nhận `confirm_out_of_range=true`.
 - **Bảng nhật ký `audit_logs` (`FR-11`)**:
   - Model `flood.AuditLog` (`db_table='audit_logs'`, migration `flood/migrations/0003_auditlog.py`) ghi lại `CREATE`, `UPDATE`, `HIDE`, `UNHIDE`, `DELETE` kèm `old_values`, `new_values` trong cùng transaction.
+  - Endpoint `GET /api/v1/flood/audit-logs/` (phân trang, lọc `entity_type`, `action`, `q`, `date_from`, `date_to`) và `GET /api/v1/flood/audit-logs/export/` (xuất CSV `utf-8-sig`) đều giới hạn quyền `IsAdminRole`.
+- **Tách Layout Quản trị (`frontend/src/components/admin/AdminLayout.tsx`)**:
+  - Các trang dành riêng cho Admin (`/flood-events`, `/audit-logs`) sử dụng `AdminLayout` (topbar quản trị + sidebar điều hướng riêng), không dùng chung `Navbar` của giao diện bản đồ người dùng thường.

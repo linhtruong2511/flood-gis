@@ -2267,3 +2267,82 @@ class FloodEventManagementTests(APITestCase):
                 action=AuditLog.Action.UNHIDE,
             ).exists()
         )
+
+
+class AuditLogAPITests(APITestCase):
+    def setUp(self):
+        self.citizen = User.objects.create_user(
+            username="audit_citizen", password="Password123!", role=User.Role.CITIZEN
+        )
+        self.officer = User.objects.create_user(
+            username="audit_officer", password="Password123!", is_staff=True
+        )
+        self.admin = User.objects.create_superuser(
+            username="audit_admin",
+            email="audit_admin@example.com",
+            password="Password123!",
+        )
+        self.log_create = AuditLog.objects.create(
+            entity_type=AuditLog.EntityType.FLOOD_EVENT,
+            entity_id=101,
+            action=AuditLog.Action.CREATE,
+            old_values=None,
+            new_values={"id": 101, "code": "STORM-20261014-01", "name": "Bão số 5"},
+            performed_by=self.admin,
+        )
+        self.log_update = AuditLog.objects.create(
+            entity_type=AuditLog.EntityType.FLOOD_EVENT,
+            entity_id=101,
+            action=AuditLog.Action.UPDATE,
+            old_values={"id": 101, "code": "STORM-20261014-01", "name": "Bão số 5"},
+            new_values={"id": 101, "code": "STORM-20261014-01", "name": "Bão số 5 (mới)"},
+            performed_by=self.admin,
+        )
+
+    def test_audit_logs_require_admin_role(self):
+        list_url = reverse("auditlog-list")
+        export_url = reverse("auditlog-export")
+
+        self.assertEqual(self.client.get(list_url).status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.client.get(export_url).status_code, status.HTTP_401_UNAUTHORIZED)
+
+        for non_admin in (self.citizen, self.officer):
+            self.client.force_authenticate(user=non_admin)
+            self.assertEqual(self.client.get(list_url).status_code, status.HTTP_403_FORBIDDEN)
+            self.assertEqual(self.client.get(export_url).status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_list_filter_pagination_and_export_csv(self):
+        self.client.force_authenticate(user=self.admin)
+        list_url = reverse("auditlog-list")
+
+        resp = self.client.get(list_url, {"page": 1, "page_size": 1})
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        body = resp.json()
+        self.assertEqual(body["count"], 2)
+        self.assertEqual(body["total_pages"], 2)
+        self.assertEqual(len(body["results"]), 1)
+        self.assertEqual(body["results"][0]["action"], AuditLog.Action.UPDATE)
+        self.assertIn("name", body["results"][0]["changed_fields"])
+
+        # Lọc theo action và từ khóa tiếng Việt
+        filtered = self.client.get(
+            list_url,
+            {"entity_type": "FLOOD_EVENT", "action": "CREATE", "q": "Bão số 5"},
+        )
+        self.assertEqual(filtered.status_code, status.HTTP_200_OK)
+        self.assertEqual(filtered.json()["count"], 1)
+        self.assertEqual(filtered.json()["results"][0]["id"], self.log_create.id)
+
+        # Xuất CSV (UTF-8 BOM)
+        export_url = reverse("auditlog-export")
+        csv_resp = self.client.get(export_url, {"action": "UPDATE"})
+        self.assertEqual(csv_resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(csv_resp.content.startswith(b"\xef\xbb\xbf"))
+        decoded = csv_resp.content.decode("utf-8-sig")
+        self.assertIn("Bão số 5 (mới)", decoded)
+        self.assertIn("Cập nhật", decoded)
+
+        # Xuất CSV rỗng -> 400
+        empty_resp = self.client.get(export_url, {"q": "KHONG_TON_TAI_999"})
+        self.assertEqual(empty_resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("Không có dữ liệu", str(empty_resp.json()))

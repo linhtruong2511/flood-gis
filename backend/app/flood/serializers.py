@@ -6,8 +6,10 @@ from django.utils import timezone
 from rest_framework import serializers
 from rest_framework_gis.serializers import GeoFeatureModelSerializer
 
+from core.permissions import get_effective_role
 from users.models import User
-from .models import FloodEvent, FloodZone
+from .audit import compute_changed_fields, extract_audit_entity_label
+from .models import AuditLog, FloodEvent, FloodZone
 
 EVENT_CODE_PREFIXES = {
     FloodEvent.EventType.RAIN: "RAIN",
@@ -229,6 +231,43 @@ class FloodZoneListGeoSerializer(GeoFeatureModelSerializer):
         return obj.ended_at is None
 
 
+class AuditLogSerializer(serializers.ModelSerializer):
+    """Serializer đọc nhật ký thao tác hệ thống (FR-11)."""
+
+    performed_by_username = serializers.CharField(
+        source="performed_by.username", read_only=True
+    )
+    performed_by_role = serializers.SerializerMethodField()
+    entity_label = serializers.SerializerMethodField()
+    changed_fields = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AuditLog
+        fields = (
+            "id",
+            "entity_type",
+            "entity_id",
+            "entity_label",
+            "action",
+            "changed_fields",
+            "old_values",
+            "new_values",
+            "performed_by",
+            "performed_by_username",
+            "performed_by_role",
+            "performed_at",
+        )
+
+    def get_performed_by_role(self, obj: AuditLog) -> str:
+        return get_effective_role(obj.performed_by) or User.Role.CITIZEN
+
+    def get_entity_label(self, obj: AuditLog) -> str:
+        return extract_audit_entity_label(obj)
+
+    def get_changed_fields(self, obj: AuditLog) -> list[str]:
+        return compute_changed_fields(obj.old_values, obj.new_values)
+
+
 class FloodZoneDetailSerializer(GeoFeatureModelSerializer):
     """Serializer GeoJSON Feature cho API xem chi tiết 1 vùng ngập."""
 
@@ -267,3 +306,40 @@ class FloodZoneDetailSerializer(GeoFeatureModelSerializer):
     def get_is_active(self, obj: FloodZone) -> bool:
         """Vùng ngập đang diễn ra khi chưa có thời điểm kết thúc (BR-01)."""
         return obj.ended_at is None
+
+
+class AuditLogSerializer(serializers.ModelSerializer):
+    """Serializer đọc nhật ký thao tác hệ thống (FR-11)."""
+
+    performed_by_username = serializers.CharField(
+        source="performed_by.username", read_only=True
+    )
+    performed_by_role = serializers.SerializerMethodField()
+    entity_label = serializers.SerializerMethodField()
+    changed_fields = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AuditLog
+        fields = (
+            "id",
+            "entity_type",
+            "entity_id",
+            "entity_label",
+            "action",
+            "changed_fields",
+            "old_values",
+            "new_values",
+            "performed_by",
+            "performed_by_username",
+            "performed_by_role",
+            "performed_at",
+        )
+
+    def get_performed_by_role(self, obj: AuditLog) -> str:
+        return get_effective_role(obj.performed_by) or User.Role.CITIZEN
+
+    def get_entity_label(self, obj: AuditLog) -> str:
+        return extract_audit_entity_label(obj)
+
+    def get_changed_fields(self, obj: AuditLog) -> list[str]:
+        return compute_changed_fields(obj.old_values, obj.new_values)

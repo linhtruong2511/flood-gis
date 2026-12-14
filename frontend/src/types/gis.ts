@@ -520,3 +520,55 @@ export interface ExportScopeOption {
   spatial: boolean;
   count?: number;
 }
+
+export type AuditEntityType =
+  | 'FLOOD_EVENT'
+  | 'FLOOD_ZONE'
+  | 'USER'
+  | 'BASE_LAYER'
+  | 'FINALIZED_REPORT';
+
+export type AuditAction =
+  | 'CREATE'
+  | 'UPDATE'
+  | 'CANCEL'
+  | 'RESTORE'
+  | 'HIDE'
+  | 'UNHIDE'
+  | 'DELETE'
+  | 'LOCK'
+  | 'UNLOCK'
+  | 'FINALIZE';
+
+export interface AuditLogItem {
+  id: number;
+  entity_type: AuditEntityType;
+  entity_id: number;
+  entity_label: string;
+  action: AuditAction;
+  changed_fields: string[];
+  old_values: Record<string, unknown> | null;
+  new_values: Record<string, unknown> | null;
+  performed_by: number;
+  performed_by_username: string;
+  performed_by_role: UserRole;
+  performed_at: string;
+}
+
+export interface AuditLogListParams {
+  entity_type?: AuditEntityType | '';
+  action?: AuditAction | '';
+  q?: string;
+  date_from?: string;
+  date_to?: string;
+  page?: number;
+  page_size?: number;
+}
+
+export interface AuditLogListResponse {
+  count: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  results: AuditLogItem[];
+}
