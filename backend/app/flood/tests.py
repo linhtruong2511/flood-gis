@@ -13,7 +13,13 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from basemap.models import Buildings, Pois, PoisA, Roads
+from basemap.models import (
+    AdministrativeBoundary,
+    Buildings,
+    Pois,
+    PoisA,
+    Roads,
+)
 from flood.models import FloodEvent, FloodZone
 from flood.services import _build_impact_cache_key, get_flood_zone_spatial_impact
 from users.models import User
@@ -23,7 +29,7 @@ def ensure_basemap_tables():
     """Tạo các bảng basemap (managed=False) trong DB test nếu chưa tồn tại."""
     existing = connection.introspection.table_names()
     with connection.schema_editor() as editor:
-        for model in (Roads, Buildings, Pois, PoisA):
+        for model in (Roads, Buildings, Pois, PoisA, AdministrativeBoundary):
             if model._meta.db_table not in existing:
                 editor.create_model(model)
 
@@ -197,7 +203,7 @@ class FloodZoneImpactTest(TestCase):
         cache.clear()
         self.addCleanup(cache.clear)
 
-        with self.assertNumQueries(4):
+        with self.assertNumQueries(5):
             first = get_flood_zone_spatial_impact(
                 self.zone, include_geom=False, limit=1, offset=0
             )
@@ -206,6 +212,7 @@ class FloodZoneImpactTest(TestCase):
             patch("flood.services._get_affected_roads") as mock_roads,
             patch("flood.services._get_affected_buildings") as mock_buildings,
             patch("flood.services._get_affected_pois") as mock_pois,
+            patch("flood.services._get_affected_admin_units") as mock_admin_units,
             self.assertNumQueries(0),
         ):
             second = get_flood_zone_spatial_impact(
@@ -215,10 +222,11 @@ class FloodZoneImpactTest(TestCase):
         mock_roads.assert_not_called()
         mock_buildings.assert_not_called()
         mock_pois.assert_not_called()
+        mock_admin_units.assert_not_called()
         self.assertEqual(second, first)
 
         # Tham số khác (include_geom=True) phải dùng cache key riêng và chạy lại truy vấn
-        with self.assertNumQueries(4):
+        with self.assertNumQueries(5):
             with_geom = get_flood_zone_spatial_impact(
                 self.zone, include_geom=True, limit=1, offset=0
             )
@@ -233,7 +241,7 @@ class FloodZoneImpactTest(TestCase):
             self.zone.id, old_updated_at, include_geom=False, limit=None, offset=0
         )
 
-        with self.assertNumQueries(4):
+        with self.assertNumQueries(5):
             first = get_flood_zone_spatial_impact(self.zone, include_geom=False)
 
         self.assertEqual(first["summary"]["total_affected_roads"], 1)
@@ -257,7 +265,7 @@ class FloodZoneImpactTest(TestCase):
         )
         self.assertNotEqual(new_key, old_key)
 
-        with self.assertNumQueries(4):
+        with self.assertNumQueries(5):
             updated = get_flood_zone_spatial_impact(self.zone, include_geom=False)
 
         self.assertEqual(updated["summary"]["total_affected_roads"], 2)
@@ -1371,3 +1379,79 @@ class FloodZoneImpactAPITest(APITestCase):
         for invalid_val in ("-10", "abc", "5001", "nan", "inf"):
             resp = self.client.get(url, {"buffer_m": invalid_val})
             self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_impact_includes_affected_admin_units_with_flooded_and_unflooded_geom(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+        # self.zone có bbox (105.80, 21.00, 105.81, 21.01)
+        # Xã 1: giao một nửa bên trái, còn phần không ngập bên ngoài
+        AdministrativeBoundary.objects.create(
+            province_code="101",
+            province_name="Thành phố Hà Nội",
+            commune_code="10101001",
+            commune_name="Phường A",
+            population="50000",
+            area="2.5",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.795, 21.000, 105.805, 21.010)), srid=4326
+            ),
+        )
+        # Xã 2: nằm hoàn toàn trong vùng ngập (không còn phần ranh giới không ngập)
+        AdministrativeBoundary.objects.create(
+            province_code="101",
+            province_name="Thành phố Hà Nội",
+            commune_code="10101002",
+            commune_name="Phường B",
+            population="12000",
+            area="0.2",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.806, 21.002, 105.808, 21.006)), srid=4326
+            ),
+        )
+        # Xã 3: chỉ chạm biên ngoài (không ngập) -> phải bị loại
+        AdministrativeBoundary.objects.create(
+            province_code="109",
+            province_name="Tỉnh Hưng Yên",
+            commune_code="10901001",
+            commune_name="Xã Chạm Biên",
+            population="8000",
+            area="1.0",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.810, 21.000, 105.820, 21.010)), srid=4326
+            ),
+        )
+
+        url = reverse("floodzone-impact", kwargs={"pk": self.zone.pk})
+
+        with_geom_resp = self.client.get(url, {"include_geom": "true"})
+        self.assertEqual(with_geom_resp.status_code, status.HTTP_200_OK)
+        data = with_geom_resp.json()
+
+        self.assertEqual(data["summary"]["total_affected_admin_units"], 2)
+        self.assertEqual(data["summary"]["total_affected_provinces"], 1)
+
+        units = data["affected_admin_units"]
+        self.assertEqual(len(units), 2)
+        # Phường A có diện tích ngập lớn hơn (~50 ha) nên đứng trước Phường B (~8 ha)
+        self.assertEqual(units[0]["commune_name"], "Phường A")
+        self.assertEqual(units[0]["province_name"], "Thành phố Hà Nội")
+        self.assertEqual(units[0]["population"], "50000")
+        self.assertAlmostEqual(units[0]["flooded_ratio_pct"], 50.0, delta=1.5)
+        self.assertGreater(units[0]["flooded_area_ha"], 0)
+        self.assertGreater(units[0]["commune_area_ha"], units[0]["flooded_area_ha"])
+        self.assertIsInstance(units[0]["flooded_part_geojson"], dict)
+        self.assertIsInstance(units[0]["unflooded_part_geojson"], dict)
+
+        self.assertEqual(units[1]["commune_name"], "Phường B")
+        self.assertAlmostEqual(units[1]["flooded_ratio_pct"], 100.0, delta=0.5)
+        self.assertIsInstance(units[1]["flooded_part_geojson"], dict)
+        self.assertIsNone(units[1]["unflooded_part_geojson"])
+
+        no_geom_resp = self.client.get(url, {"include_geom": "false"})
+        self.assertEqual(no_geom_resp.status_code, status.HTTP_200_OK)
+        no_geom_data = no_geom_resp.json()
+        self.assertEqual(no_geom_data["summary"], data["summary"])
+        for u in no_geom_data["affected_admin_units"]:
+            self.assertIsNone(u["flooded_part_geojson"])
+            self.assertIsNone(u["unflooded_part_geojson"])

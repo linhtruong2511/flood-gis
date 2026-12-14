@@ -5,6 +5,7 @@ import math
 
 from django.contrib.gis.db.models.functions import (
     Area,
+    Difference,
     Distance,
     Intersection,
     Length,
@@ -14,6 +15,7 @@ from django.contrib.gis.db.models.functions import (
 from django.core.cache import cache
 
 from basemap.models import (
+    AdministrativeBoundary,
     Buildings,
     Pois,
     PoisA,
@@ -358,6 +360,100 @@ def _get_affected_pois(
     return len(raw_pois), by_fclass, items
 
 
+def _admin_unit_sort_key(
+    item: tuple[AdministrativeBoundary, float, float, float],
+) -> tuple:
+    """Ưu tiên đơn vị hành chính có diện tích ngập và tỷ lệ ngập lớn nhất."""
+    unit, _, flooded_m2, ratio_pct = item
+    return (
+        -flooded_m2,
+        -ratio_pct,
+        (unit.commune_name or "").strip().lower(),
+        unit.gid,
+    )
+
+
+def _get_affected_admin_units(
+    zone: FloodZone,
+    zone_geo_3405,
+    include_geom: bool,
+    limit: int | None,
+    offset: int,
+) -> tuple[int, int, list[dict]]:
+    """Tính các đơn vị hành chính giao cắt vùng ngập, diện tích/tỷ lệ ngập và ranh giới không ngập."""
+    unit_geom_3405 = MakeValid(Transform("geom", 3405))
+    qs = AdministrativeBoundary.objects.filter(geom__intersects=zone.geom).defer("geom")
+    if include_geom:
+        qs = qs.annotate(
+            unit_area=Area(unit_geom_3405),
+            intersected_3405=Intersection(unit_geom_3405, zone_geo_3405),
+            flooded_area=Area("intersected_3405"),
+            flooded_part_4326=Transform("intersected_3405", 4326),
+            unflooded_part_4326=Transform(
+                Difference(unit_geom_3405, zone_geo_3405), 4326
+            ),
+        )
+    else:
+        qs = qs.annotate(
+            unit_area=Area(unit_geom_3405),
+            flooded_area=Area(Intersection(unit_geom_3405, zone_geo_3405)),
+        )
+
+    valid_units: list[tuple[AdministrativeBoundary, float, float, float]] = []
+    provinces: set[str] = set()
+    for unit in qs:
+        flooded_area = getattr(unit, "flooded_area", None)
+        flooded_m2 = round(flooded_area.sq_m, 2) if flooded_area else 0.0
+        if flooded_m2 <= 0:
+            continue
+        unit_area = getattr(unit, "unit_area", None)
+        unit_m2 = round(unit_area.sq_m, 2) if unit_area else 0.0
+        ratio_pct = (
+            round(min(100.0, (flooded_m2 / unit_m2) * 100.0), 2)
+            if unit_m2 > 0
+            else 0.0
+        )
+        province_key = (unit.province_code or unit.province_name or "").strip()
+        if province_key:
+            provinces.add(province_key)
+        valid_units.append((unit, unit_m2, flooded_m2, ratio_pct))
+
+    valid_units.sort(key=_admin_unit_sort_key)
+    logger.debug("Số đơn vị hành chính bị ngập hợp lệ: %d", len(valid_units))
+    paged_units = _slice_items(valid_units, limit=limit, offset=offset)
+
+    items = [
+        {
+            "id": unit.gid,
+            "province_code": unit.province_code,
+            "province_name": unit.province_name,
+            "commune_code": unit.commune_code,
+            "commune_name": unit.commune_name,
+            "population": unit.population,
+            "commune_area_ha": round(unit_m2 / 10000.0, 4),
+            "flooded_area_m2": flooded_m2,
+            "flooded_area_ha": round(flooded_m2 / 10000.0, 4),
+            "flooded_ratio_pct": ratio_pct,
+            "flooded_part_geojson": (
+                json.loads(unit.flooded_part_4326.geojson)
+                if include_geom
+                and unit.flooded_part_4326
+                and not unit.flooded_part_4326.empty
+                else None
+            ),
+            "unflooded_part_geojson": (
+                json.loads(unit.unflooded_part_4326.geojson)
+                if include_geom
+                and unit.unflooded_part_4326
+                and not unit.unflooded_part_4326.empty
+                else None
+            ),
+        }
+        for unit, unit_m2, flooded_m2, ratio_pct in paged_units
+    ]
+    return len(valid_units), len(provinces), items
+
+
 def _nearby_building_sort_key(item: tuple[Buildings, float]) -> tuple:
     """Sắp xếp công trình lân cận theo khoảng cách tăng dần, sau đó ưu tiên công trình trọng yếu có tên."""
     building, distance_m = item
@@ -510,7 +606,7 @@ def _build_impact_cache_key(
     limit_part = "all" if limit is None else str(limit)
     buffer_part = f"{round(float(buffer_m), 2):g}"
     return (
-        f"flood_zone_impact:v3:zone={zone_id}"
+        f"flood_zone_impact:v4:zone={zone_id}"
         f":updated={updated_part}"
         f":geom={int(bool(include_geom))}"
         f":limit={limit_part}"
@@ -580,6 +676,13 @@ def get_flood_zone_spatial_impact(
     total_pois, pois_by_fclass, affected_pois = _get_affected_pois(
         zone, include_geom=include_geom, limit=limit, offset=offset
     )
+    (
+        total_admin_units,
+        total_affected_provinces,
+        affected_admin_units,
+    ) = _get_affected_admin_units(
+        zone, zone_geo_3405, include_geom=include_geom, limit=limit, offset=offset
+    )
 
     total_nearby_buildings = 0
     nearby_buildings: list[dict] = []
@@ -619,6 +722,8 @@ def get_flood_zone_spatial_impact(
             "total_affected_buildings": total_buildings,
             "total_flooded_buildings_area_m2": total_building_area_m2,
             "total_affected_pois": total_pois,
+            "total_affected_admin_units": total_admin_units,
+            "total_affected_provinces": total_affected_provinces,
             "buffer_m": normalized_buffer_m,
             "total_nearby_buildings": total_nearby_buildings,
             "total_nearby_pois": total_nearby_pois,
@@ -631,6 +736,7 @@ def get_flood_zone_spatial_impact(
         "affected_roads": affected_roads,
         "affected_buildings": affected_buildings,
         "affected_pois": affected_pois,
+        "affected_admin_units": affected_admin_units,
         "nearby_buildings": nearby_buildings,
         "nearby_pois": nearby_pois,
         "buffer_geojson": buffer_geojson,

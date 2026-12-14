@@ -4,7 +4,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Building2,
-  Info,
+  Landmark,
   Layers,
   Loader2,
   MapPin,
@@ -32,7 +32,7 @@ export interface AffectedAreaPanelProps {
   onFocusFeature?: (target: FocusedImpactFeature) => void;
 }
 
-type PanelTabKey = 'roads' | 'buildings' | 'pois' | 'nearby';
+type PanelTabKey = 'admin_units' | 'roads' | 'buildings' | 'pois' | 'nearby';
 
 const MAX_BUFFER_METERS = 5000;
 
@@ -81,6 +81,7 @@ export default function AffectedAreaPanel({
   const [error, setError] = useState<string | null>(null);
 
   const [overlayVisible, setOverlayVisible] = useState<FloodImpactOverlayVisibility>({
+    adminUnits: true,
     roads: true,
     buildings: true,
     pois: false,
@@ -131,7 +132,13 @@ export default function AffectedAreaPanel({
       setBufferInput('');
       setBufferError(null);
       setAppliedBufferM(0);
-      setOverlayVisible({ roads: true, buildings: true, pois: false, nearby: false });
+      setOverlayVisible({
+        adminUnits: true,
+        roads: true,
+        buildings: true,
+        pois: false,
+        nearby: false,
+      });
       setActiveTab('roads');
       setSelectedFeatureKey(null);
       onImpactOverlayChangeRef.current(null);
@@ -141,7 +148,13 @@ export default function AffectedAreaPanel({
     setBufferInput('');
     setBufferError(null);
     setAppliedBufferM(0);
-    setOverlayVisible({ roads: true, buildings: true, pois: false, nearby: false });
+    setOverlayVisible({
+      adminUnits: true,
+      roads: true,
+      buildings: true,
+      pois: false,
+      nearby: false,
+    });
     setActiveTab('roads');
     setSelectedFeatureKey(null);
     void loadAffectedArea(zoneId, 0);
@@ -154,6 +167,7 @@ export default function AffectedAreaPanel({
 
   useEffect(() => {
     const hasAnyOverlay =
+      overlayVisible.adminUnits ||
       overlayVisible.roads ||
       overlayVisible.buildings ||
       overlayVisible.pois ||
@@ -167,6 +181,7 @@ export default function AffectedAreaPanel({
     onImpactOverlayChangeRef.current({
       zoneId,
       zoneCode,
+      adminUnits: impact.affected_admin_units ?? [],
       roads: impact.affected_roads,
       buildings: impact.affected_buildings,
       pois: impact.affected_pois,
@@ -253,6 +268,7 @@ export default function AffectedAreaPanel({
     return null;
   }
 
+  const adminUnits = impact?.affected_admin_units ?? [];
   const roads = impact?.affected_roads ?? [];
   const buildings = impact?.affected_buildings ?? [];
   const pois = impact?.affected_pois ?? [];
@@ -334,6 +350,19 @@ export default function AffectedAreaPanel({
 
           <div className="affected-checkbox-grid">
             <label
+              className={`flood-impact-toggle ${adminUnits.length === 0 ? 'disabled' : ''}`}
+            >
+              <input
+                type="checkbox"
+                checked={overlayVisible.adminUnits}
+                disabled={adminUnits.length === 0}
+                onChange={() => handleToggleLayer('adminUnits')}
+              />
+              <span className="impact-swatch admin-unit" aria-hidden="true" />
+              <span>Đơn vị hành chính ({formatNumber(adminUnits.length, 0)})</span>
+            </label>
+
+            <label
               className={`flood-impact-toggle ${roads.length === 0 ? 'disabled' : ''}`}
             >
               <input
@@ -397,14 +426,6 @@ export default function AffectedAreaPanel({
           </div>
         </div>
 
-        <div className="affected-missing-layer-note" role="note">
-          <Info size={14} />
-          <span>
-            Lớp <strong>Đơn vị hành chính</strong> chưa có dữ liệu nền; đang hiển thị kết quả
-            của Đường giao thông, Công trình và Địa điểm (POI).
-          </span>
-        </div>
-
         {loading && (
           <div className="flood-modal-loading">
             <Loader2 size={16} className="spin" />
@@ -432,6 +453,18 @@ export default function AffectedAreaPanel({
         {!loading && !error && impact && (
           <>
             <div className="affected-tabs" role="tablist" aria-label="Kết quả khu vực ảnh hưởng">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'admin_units'}
+                className={`flood-impact-tab ${activeTab === 'admin_units' ? 'active' : ''}`}
+                onClick={() => setActiveTab('admin_units')}
+              >
+                <Landmark size={13} />
+                <span>Hành chính</span>
+                <span className="feature-badge">{adminUnits.length}</span>
+              </button>
+
               <button
                 type="button"
                 role="tab"
@@ -482,6 +515,48 @@ export default function AffectedAreaPanel({
             </div>
 
             <div className="affected-list-wrap" role="tabpanel">
+              {activeTab === 'admin_units' && (
+                <>
+                  {adminUnits.length === 0 ? (
+                    <p className="text-muted flood-empty-text">Không có.</p>
+                  ) : (
+                    <ul className="affected-item-list">
+                      {adminUnits.map((unit, idx) => {
+                        const rowKey = `admin-${unit.id}-${idx}`;
+                        const geom = unit.flooded_part_geojson;
+                        return (
+                          <li key={rowKey}>
+                            <button
+                              type="button"
+                              className={`affected-item-card affected-item-btn ${
+                                selectedFeatureKey === rowKey ? 'active' : ''
+                              }`}
+                              disabled={!geom}
+                              onClick={() => handleSelectFeatureRow(rowKey, 'adminUnits', geom)}
+                              title={
+                                geom ? 'Nhấn để phóng to tới phần bị ngập của đơn vị này' : undefined
+                              }
+                            >
+                              <div className="affected-item-title">
+                                {unit.commune_name?.trim() || 'Không rõ tên'}
+                                {unit.province_name ? ` — ${unit.province_name}` : ''}
+                              </div>
+                              <div className="affected-item-meta">
+                                <span>
+                                  Ngập {formatNumber(unit.flooded_area_ha, 2)} ha (
+                                  {formatNumber(unit.flooded_ratio_pct, 2)}%)
+                                </span>
+                                <span>Tổng {formatNumber(unit.commune_area_ha, 2)} ha</span>
+                              </div>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
+              )}
+
               {activeTab === 'roads' && (
                 <>
                   {roads.length === 0 ? (

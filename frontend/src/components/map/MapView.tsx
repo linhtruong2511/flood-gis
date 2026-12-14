@@ -16,6 +16,7 @@ import {
   DEFAULT_MAP_ZOOM,
 } from '../../config/layers';
 import type {
+  AffectedAdminUnit,
   AffectedBuilding,
   AffectedPoi,
   AffectedRoad,
@@ -32,6 +33,23 @@ import FloodZonesLayer, {
 } from './FloodZonesLayer';
 
 const noopOpenZoneDetail = () => {};
+
+const ADMIN_UNFLOODED_STYLE: PathOptions = {
+  color: '#64748b',
+  weight: 1.5,
+  dashArray: '4 4',
+  opacity: 0.45,
+  fillColor: '#94a3b8',
+  fillOpacity: 0.08,
+};
+
+const ADMIN_FLOODED_STYLE: PathOptions = {
+  color: '#e11d48',
+  weight: 2,
+  opacity: 0.9,
+  fillColor: '#fb7185',
+  fillOpacity: 0.34,
+};
 
 const FLOODED_ROAD_STYLE: PathOptions = {
   color: '#9333ea',
@@ -109,6 +127,34 @@ function buildImpactPopupElement(
   return container;
 }
 
+function buildAdminFloodedTooltipElement(
+  communeName: string,
+  floodedAreaHa: number | null,
+  ratioPct: number | null
+): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'admin-flooded-label-inner';
+
+  const nameEl = document.createElement('strong');
+  nameEl.textContent = communeName;
+  wrap.appendChild(nameEl);
+
+  const areaStr =
+    floodedAreaHa !== null && Number.isFinite(floodedAreaHa)
+      ? `${floodedAreaHa.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} ha`
+      : '—';
+  const ratioStr =
+    ratioPct !== null && Number.isFinite(ratioPct)
+      ? ` (${ratioPct.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%)`
+      : '';
+
+  const metricEl = document.createElement('span');
+  metricEl.textContent = `Ngập ${areaStr}${ratioStr}`;
+  wrap.appendChild(metricEl);
+
+  return wrap;
+}
+
 function formatRoadMeta(road: AffectedRoad): string {
   return (
     [
@@ -133,6 +179,60 @@ interface FloodImpactOverlayLayerProps {
 }
 
 function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps) {
+  const adminUnfloodedCollection = useMemo<FeatureCollection<Geometry, GeoJsonProperties> | null>(
+    () => {
+      if (!impactOverlay?.visible.adminUnits || !impactOverlay.adminUnits?.length) return null;
+      const features: Feature<Geometry, GeoJsonProperties>[] = [];
+      impactOverlay.adminUnits.forEach((unit: AffectedAdminUnit, index: number) => {
+        if (!unit.unflooded_part_geojson) return;
+        features.push({
+          type: 'Feature',
+          id: `admin-unflooded-${unit.id ?? index}`,
+          geometry: unit.unflooded_part_geojson,
+          properties: {
+            commune_name: unit.commune_name,
+            province_name: unit.province_name,
+            commune_code: unit.commune_code,
+            commune_area_ha: unit.commune_area_ha,
+            flooded_area_ha: unit.flooded_area_ha,
+            flooded_ratio_pct: unit.flooded_ratio_pct,
+            zoneCode: impactOverlay.zoneCode ?? `#${impactOverlay.zoneId}`,
+          },
+        });
+      });
+      return features.length > 0 ? { type: 'FeatureCollection', features } : null;
+    },
+    [impactOverlay]
+  );
+
+  const adminFloodedCollection = useMemo<FeatureCollection<Geometry, GeoJsonProperties> | null>(
+    () => {
+      if (!impactOverlay?.visible.adminUnits || !impactOverlay.adminUnits?.length) return null;
+      const features: Feature<Geometry, GeoJsonProperties>[] = [];
+      impactOverlay.adminUnits.forEach((unit: AffectedAdminUnit, index: number) => {
+        if (!unit.flooded_part_geojson) return;
+        features.push({
+          type: 'Feature',
+          id: `admin-flooded-${unit.id ?? index}`,
+          geometry: unit.flooded_part_geojson,
+          properties: {
+            commune_name: unit.commune_name,
+            province_name: unit.province_name,
+            commune_code: unit.commune_code,
+            population: unit.population,
+            commune_area_ha: unit.commune_area_ha,
+            flooded_area_m2: unit.flooded_area_m2,
+            flooded_area_ha: unit.flooded_area_ha,
+            flooded_ratio_pct: unit.flooded_ratio_pct,
+            zoneCode: impactOverlay.zoneCode ?? `#${impactOverlay.zoneId}`,
+          },
+        });
+      });
+      return features.length > 0 ? { type: 'FeatureCollection', features } : null;
+    },
+    [impactOverlay]
+  );
+
   const roadsCollection = useMemo<FeatureCollection<Geometry, GeoJsonProperties> | null>(() => {
     if (!impactOverlay?.visible.roads) return null;
     const features: Feature<Geometry, GeoJsonProperties>[] = [];
@@ -253,7 +353,9 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
 
   if (
     !impactOverlay ||
-    (!roadsCollection &&
+    (!adminUnfloodedCollection &&
+      !adminFloodedCollection &&
+      !roadsCollection &&
       !buildingsCollection &&
       !poisCollection &&
       !bufferCollection &&
@@ -264,6 +366,113 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
 
   return (
     <Pane name="flood-impact-overlay" style={{ zIndex: 450 }}>
+      {adminUnfloodedCollection && (
+        <GeoJSON
+          key={`impact-admin-unflooded-${impactOverlay.zoneId}-${adminUnfloodedCollection.features.length}`}
+          data={adminUnfloodedCollection}
+          style={() => ADMIN_UNFLOODED_STYLE}
+          onEachFeature={(feature: Feature<Geometry, GeoJsonProperties>, layer: Layer) => {
+            const p = (feature.properties ?? {}) as Record<string, unknown>;
+            const communeName =
+              typeof p.commune_name === 'string' && p.commune_name.trim()
+                ? p.commune_name.trim()
+                : 'Không rõ';
+            const provinceName =
+              typeof p.province_name === 'string' && p.province_name.trim()
+                ? p.province_name.trim()
+                : '—';
+            const totalHa = formatImpactMetric(
+              typeof p.commune_area_ha === 'number' ? p.commune_area_ha : null,
+              'ha'
+            );
+            const floodedHa = formatImpactMetric(
+              typeof p.flooded_area_ha === 'number' ? p.flooded_area_ha : null,
+              'ha'
+            );
+            const ratioPct = formatImpactMetric(
+              typeof p.flooded_ratio_pct === 'number' ? p.flooded_ratio_pct : null,
+              '%'
+            );
+            const zoneCode = typeof p.zoneCode === 'string' ? p.zoneCode : '—';
+
+            layer.bindPopup(
+              () =>
+                buildImpactPopupElement(`ĐVHC (phần không ngập): ${communeName}`, [
+                  ['Vùng lũ', zoneCode],
+                  ['Tỉnh / TP', provinceName],
+                  ['Tổng diện tích đơn vị', totalHa],
+                  ['Phần bị ngập', `${floodedHa} (${ratioPct})`],
+                ]),
+              { minWidth: 220, maxWidth: 310 }
+            );
+          }}
+        />
+      )}
+
+      {adminFloodedCollection && (
+        <GeoJSON
+          key={`impact-admin-flooded-${impactOverlay.zoneId}-${adminFloodedCollection.features.length}`}
+          data={adminFloodedCollection}
+          style={() => ADMIN_FLOODED_STYLE}
+          onEachFeature={(feature: Feature<Geometry, GeoJsonProperties>, layer: Layer) => {
+            const p = (feature.properties ?? {}) as Record<string, unknown>;
+            const communeName =
+              typeof p.commune_name === 'string' && p.commune_name.trim()
+                ? p.commune_name.trim()
+                : 'Không rõ';
+            const provinceName =
+              typeof p.province_name === 'string' && p.province_name.trim()
+                ? p.province_name.trim()
+                : '—';
+            const floodedAreaHaNum =
+              typeof p.flooded_area_ha === 'number' ? p.flooded_area_ha : null;
+            const ratioPctNum =
+              typeof p.flooded_ratio_pct === 'number' ? p.flooded_ratio_pct : null;
+            const floodedHa = formatImpactMetric(floodedAreaHaNum, 'ha');
+            const floodedM2 = formatImpactMetric(
+              typeof p.flooded_area_m2 === 'number' ? p.flooded_area_m2 : null,
+              'm²'
+            );
+            const totalHa = formatImpactMetric(
+              typeof p.commune_area_ha === 'number' ? p.commune_area_ha : null,
+              'ha'
+            );
+            const ratioPct = formatImpactMetric(ratioPctNum, '%');
+            const population =
+              typeof p.population === 'string' && p.population.trim()
+                ? p.population.trim()
+                : '—';
+            const zoneCode = typeof p.zoneCode === 'string' ? p.zoneCode : '—';
+
+            layer.bindTooltip(
+              () =>
+                buildAdminFloodedTooltipElement(
+                  communeName,
+                  floodedAreaHaNum,
+                  ratioPctNum
+                ),
+              {
+                permanent: true,
+                direction: 'center',
+                className: 'admin-flooded-label',
+              }
+            );
+
+            layer.bindPopup(
+              () =>
+                buildImpactPopupElement(`ĐVHC bị ngập: ${communeName}`, [
+                  ['Vùng lũ', zoneCode],
+                  ['Tỉnh / TP', provinceName],
+                  ['Diện tích bị ngập', `${floodedHa} (${floodedM2})`],
+                  ['Tỷ lệ ngập', `${ratioPct} / ${totalHa}`],
+                  ['Dân số (tham khảo)', population],
+                ]),
+              { minWidth: 230, maxWidth: 320 }
+            );
+          }}
+        />
+      )}
+
       {bufferCollection && (
         <GeoJSON
           key={`impact-buffer-${impactOverlay.zoneId}-${impactOverlay.bufferM ?? 0}`}

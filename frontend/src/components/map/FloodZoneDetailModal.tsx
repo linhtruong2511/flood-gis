@@ -7,6 +7,7 @@ import {
   Camera,
   CheckCircle2,
   Droplets,
+  Landmark,
   Loader2,
   MapPin,
   Radar,
@@ -19,6 +20,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchFloodZoneDetail, fetchFloodZoneImpact } from '../../services/floodService';
 import type {
+  AffectedAdminUnit,
   AffectedBuilding,
   AffectedPoi,
   AffectedRoad,
@@ -37,7 +39,7 @@ export interface FloodZoneDetailModalProps {
   onOpenAffectedArea?: (zoneId: number, zoneCode?: string) => void;
 }
 
-type ImpactTabKey = 'roads' | 'buildings' | 'pois';
+type ImpactTabKey = 'admin_units' | 'roads' | 'buildings' | 'pois';
 
 const EVENT_TYPE_LABELS: Record<FloodEventType, string> = {
   RAIN: 'Mưa lớn',
@@ -109,6 +111,16 @@ function formatFclassLabel(fclassKey: string): string {
     return 'Không rõ (unknown)';
   }
   return fclassKey;
+}
+
+function formatPopulation(value: string | null | undefined): string {
+  if (!value || !value.trim()) return '—';
+  const trimmed = value.trim();
+  const parsed = Number(trimmed.replace(/,/g, ''));
+  if (Number.isFinite(parsed) && /^\d+([.,]\d+)?$/.test(trimmed)) {
+    return parsed.toLocaleString('vi-VN', { maximumFractionDigits: 0 });
+  }
+  return trimmed;
 }
 
 function isElevatedRoadWarning(road: AffectedRoad): boolean {
@@ -250,9 +262,17 @@ export default function FloodZoneDetailModal({
     : false;
   const photos = Array.isArray(props?.photos) ? props.photos : [];
 
+  const adminUnits: AffectedAdminUnit[] = impact?.affected_admin_units ?? [];
   const roads: AffectedRoad[] = impact?.affected_roads ?? [];
   const buildings: AffectedBuilding[] = impact?.affected_buildings ?? [];
   const pois: AffectedPoi[] = impact?.affected_pois ?? [];
+  const totalAffectedProvinces =
+    impact?.summary.total_affected_provinces ??
+    new Set(
+      adminUnits
+        .map((u) => (u.province_code || u.province_name || '').trim())
+        .filter(Boolean)
+    ).size;
   const elevatedWarningRoadsCount =
     impact?.summary.elevated_warning_roads ?? roads.filter(isElevatedRoadWarning).length;
 
@@ -512,6 +532,27 @@ export default function FloodZoneDetailModal({
                       {props.created_by?.username || '—'}
                     </span>
                   </div>
+
+                  <div className="flood-detail-item flood-detail-item-wide">
+                    <span className="flood-detail-label">
+                      <Landmark size={13} /> Đơn vị hành chính bị tác động
+                    </span>
+                    <span className="flood-detail-value">
+                      {impactLoading
+                        ? 'Đang xác định...'
+                        : impactError
+                          ? 'Không thể tải danh sách đơn vị hành chính'
+                          : adminUnits.length === 0
+                            ? 'Không có đơn vị hành chính giao cắt'
+                            : adminUnits
+                                .map((unit) => {
+                                  const commune = unit.commune_name || unit.commune_code || 'Không rõ';
+                                  const province = unit.province_name ? `, ${unit.province_name}` : '';
+                                  return `${commune}${province} (${formatNumber(unit.flooded_area_ha, 2)} ha · ${formatNumber(unit.flooded_ratio_pct, 2)}%)`;
+                                })
+                                .join(' | ')}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="flood-detail-note">
@@ -583,6 +624,25 @@ export default function FloodZoneDetailModal({
             {!impactLoading && !impactError && impact && (
               <>
                 <div className="flood-impact-summary">
+                  <div className="impact-stat-card">
+                    <div className="impact-stat-icon">
+                      <Landmark size={18} />
+                    </div>
+                    <div>
+                      <div className="impact-stat-label">Đơn vị hành chính</div>
+                      <div className="impact-stat-value">
+                        {formatNumber(
+                          impact.summary.total_affected_admin_units ?? adminUnits.length,
+                          0
+                        )}{' '}
+                        xã/phường
+                      </div>
+                      <div className="impact-stat-sub">
+                        Thuộc {formatNumber(totalAffectedProvinces, 0)} tỉnh/thành phố
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="impact-stat-card">
                     <div className="impact-stat-icon">
                       <Route size={18} />
@@ -673,6 +733,18 @@ export default function FloodZoneDetailModal({
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={activeTab === 'admin_units'}
+                    className={`flood-impact-tab ${activeTab === 'admin_units' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('admin_units')}
+                  >
+                    <Landmark size={14} />
+                    <span>Đơn vị hành chính</span>
+                    <span className="feature-badge">{adminUnits.length}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
                     aria-selected={activeTab === 'roads'}
                     className={`flood-impact-tab ${activeTab === 'roads' ? 'active' : ''}`}
                     onClick={() => setActiveTab('roads')}
@@ -708,6 +780,56 @@ export default function FloodZoneDetailModal({
                 </div>
 
                 <div className="flood-impact-tabpanel" role="tabpanel">
+                  {activeTab === 'admin_units' && (
+                    <>
+                      {adminUnits.length === 0 ? (
+                        <p className="text-muted flood-empty-text">
+                          Không có đơn vị hành chính nào bị ảnh hưởng.
+                        </p>
+                      ) : (
+                        <div className="flood-impact-table-wrap">
+                          <table className="flood-impact-table">
+                            <thead>
+                              <tr>
+                                <th>Xã / Phường</th>
+                                <th>Tỉnh / Thành phố</th>
+                                <th>Diện tích ngập</th>
+                                <th>Tỷ lệ ngập</th>
+                                <th>Dân số</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {adminUnits.map((unit) => (
+                                <tr key={unit.id}>
+                                  <td>
+                                    <div className="flood-road-name-cell">
+                                      <span>{unit.commune_name?.trim() || 'Không rõ tên'}</span>
+                                      {unit.commune_code && (
+                                        <span className="text-muted" style={{ fontSize: '11px' }}>
+                                          Mã: {unit.commune_code}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td>{unit.province_name?.trim() || '—'}</td>
+                                  <td>
+                                    {formatNumber(unit.flooded_area_ha, 2)} ha (
+                                    {formatNumber(unit.flooded_area_m2, 0)} m²)
+                                  </td>
+                                  <td>
+                                    {formatNumber(unit.flooded_ratio_pct, 2)}% /{' '}
+                                    {formatNumber(unit.commune_area_ha, 2)} ha
+                                  </td>
+                                  <td>{formatPopulation(unit.population)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </>
+                  )}
+
                   {activeTab === 'roads' && (
                     <>
                       {roads.length === 0 ? (

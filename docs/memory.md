@@ -43,3 +43,11 @@
   - Các hàm parse/validate query parameter (`parse_bool_query_param`, `parse_non_negative_int_param`, `parse_non_negative_float_param`) được đặt tập trung trong `backend/app/core/utils.py` thay vì viết trực tiếp trong `views.py`.
 - **Mở rộng API `/api/v1/flood/zone/<id>/impact/`**:
   - Hỗ trợ query param tùy chọn `buffer_m` (`>= 0`, `<= 5000`), tính `nearby_buildings` và `nearby_pois` bằng PostGIS `Distance(..., zone_geo_3405)` (loại trừ đối tượng đã giao cắt vùng ngập), đồng thời trả thêm `geom_geojson` cho `affected_pois` và `buffer_geojson` khi `include_geom=true`.
+
+## 2026-12-14: Tích hợp Đơn vị hành chính (`administrative_boundary`) vào Impact API & Map Overlay
+- **Nguồn dữ liệu đơn vị hành chính**:
+  - Sử dụng bảng `administrative_boundary` (64 đơn vị xã/phường, SRID 4326, cột tiếng Anh) thông qua model `basemap.AdministrativeBoundary` (`managed = False`) cho tính năng Chi tiết vùng ngập (UC004) và Khu vực bị ảnh hưởng (UC005).
+  - Không dùng cột chuỗi `area` để tính diện tích/tỷ lệ ngập; toàn bộ diện tích đơn vị hành chính (`commune_area_ha`), diện tích bị ngập (`flooded_area_ha`, `flooded_area_m2`) và tỷ lệ ngập (`flooded_ratio_pct`) được tính trực tiếp bằng PostGIS trên hệ tọa độ phẳng `EPSG:3405`.
+- **Chiến lược truy vấn & hiển thị hình học (`include_geom=true`)**:
+  - Tính toán được gom vào `get_flood_zone_spatial_impact` (`backend/app/flood/services.py`) thay vì `FloodZoneDetailSerializer` để giữ tốc độ phản hồi nhanh cho `GET /api/v1/flood/zone/<id>/`; prefix cache key nâng lên `flood_zone_impact:v4:`.
+  - Khi `include_geom=true`, backend trả cả `flooded_part_geojson` (`ST_Intersection`) và `unflooded_part_geojson` (`ST_Difference`) để Leaflet (`MapView.tsx`) vẽ tách biệt: phần diện tích bị ngập tô nổi bật kèm nhãn diện tích/tỷ lệ cố định (`admin-flooded-label`), còn phần ranh giới không ngập tô mờ hơn bên dưới.

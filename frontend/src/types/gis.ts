@@ -183,6 +183,8 @@ export interface FloodZoneImpactSummary {
   total_affected_buildings: number;
   total_flooded_buildings_area_m2: number;
   total_affected_pois: number;
+  total_affected_admin_units?: number;
+  total_affected_provinces?: number;
   buffer_m?: number;
   total_nearby_buildings?: number;
   total_nearby_pois?: number;
@@ -223,6 +225,21 @@ export interface AffectedPoi {
   geom_geojson?: Geometry | null;
 }
 
+export interface AffectedAdminUnit {
+  id: number;
+  province_code: string | null;
+  province_name: string | null;
+  commune_code: string | null;
+  commune_name: string | null;
+  population: string | null;
+  commune_area_ha: number;
+  flooded_area_m2: number;
+  flooded_area_ha: number;
+  flooded_ratio_pct: number;
+  flooded_part_geojson?: Geometry | null;
+  unflooded_part_geojson?: Geometry | null;
+}
+
 export interface NearbyBuilding {
   id: string | null;
   code: number | null;
@@ -248,6 +265,7 @@ export interface FloodZoneImpact {
   affected_roads: AffectedRoad[];
   affected_buildings: AffectedBuilding[];
   affected_pois: AffectedPoi[];
+  affected_admin_units?: AffectedAdminUnit[];
   nearby_buildings?: NearbyBuilding[];
   nearby_pois?: NearbyPoi[];
   buffer_geojson?: Geometry | null;
@@ -263,6 +281,7 @@ export interface FloodZoneImpactOptions {
 }
 
 export interface FloodImpactOverlayVisibility {
+  adminUnits: boolean;
   roads: boolean;
   buildings: boolean;
   pois: boolean;
@@ -272,6 +291,7 @@ export interface FloodImpactOverlayVisibility {
 export interface FloodImpactOverlayData {
   zoneId: number;
   zoneCode?: string;
+  adminUnits?: AffectedAdminUnit[];
   roads: AffectedRoad[];
   buildings: AffectedBuilding[];
   pois?: AffectedPoi[];
