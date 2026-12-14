@@ -21,7 +21,7 @@ from basemap.models import (
     PoisA,
     Roads,
 )
-from .models import FloodZone
+from .models import FloodEvent, FloodZone
 
 logger = logging.getLogger(__name__)
 
@@ -744,7 +744,37 @@ def get_flood_zone_spatial_impact(
     if cache_key is not None:
         cache.set(cache_key, result, timeout=IMPACT_CACHE_TIMEOUT_SECONDS)
     return result
-    
+
+
+def find_out_of_range_zones(
+    event: FloodEvent, new_started_at, new_ended_at
+) -> list[dict]:
+    """Liệt kê các vùng ngập thuộc đợt có thời gian nằm ngoài khoảng thời gian mới của đợt (BR-01)."""
+    out_of_range: list[dict] = []
+    zones = event.flood_zones.filter(is_cancelled=False).order_by("started_at", "code")
+    for zone in zones:
+        reasons: list[str] = []
+        if zone.started_at < new_started_at:
+            reasons.append("Bắt đầu trước thời điểm bắt đầu mới của đợt")
+        if new_ended_at is not None:
+            if zone.started_at > new_ended_at:
+                reasons.append("Bắt đầu sau thời điểm kết thúc mới của đợt")
+            if zone.ended_at is None:
+                reasons.append("Vùng vẫn đang ngập trong khi đợt đã có thời điểm kết thúc")
+            elif zone.ended_at > new_ended_at:
+                reasons.append("Kết thúc sau thời điểm kết thúc mới của đợt")
+        if reasons:
+            out_of_range.append(
+                {
+                    "id": zone.id,
+                    "code": zone.code,
+                    "started_at": zone.started_at.isoformat(),
+                    "ended_at": zone.ended_at.isoformat() if zone.ended_at else None,
+                    "reasons": reasons,
+                }
+            )
+    return out_of_range
+
 # from flood.services import get_flood_zone_spatial_impact
 # zone = FloodZone.objects.all()[0]
 # get_flood_zone_spatial_impact(zone)

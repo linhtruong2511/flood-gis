@@ -20,6 +20,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from basemap.models import AdministrativeBoundary
 from core.permissions import is_admin_user, is_officer_or_admin_user
+from core.utils import parse_bool_flag
 from flood.audit import record_audit_log, serialize_flood_zone_snapshot
 from flood.models import AuditLog, FloodEvent, FloodNotification, FloodZone
 from users.models import User
@@ -91,19 +92,6 @@ def upload_flood_zone_photo(uploaded_file) -> dict[str, Any]:
         "name": original_name,
         "size": uploaded_file.size,
     }
-
-
-def _parse_bool_flag(raw_value: Any, field_name: str, default: bool = False) -> bool:
-    if raw_value is None or raw_value == "":
-        return default
-    if isinstance(raw_value, bool):
-        return raw_value
-    normalized = str(raw_value).strip().lower()
-    if normalized in {"1", "true", "yes", "on"}:
-        return True
-    if normalized in {"0", "false", "no", "off"}:
-        return False
-    raise ValidationError({field_name: f"Giá trị cờ {field_name} không hợp lệ."})
 
 
 def _parse_required_datetime(raw_value: Any, field_name: str, label: str) -> datetime:
@@ -785,7 +773,7 @@ def save_or_update_flood_zone(
             )
 
     # Cảnh báo BR-01 nếu thời gian vùng ngập nằm ngoài thời gian đợt ngập
-    confirm_out_of_event_range = _parse_bool_flag(
+    confirm_out_of_event_range = parse_bool_flag(
         data.get("confirm_out_of_event_range"), "confirm_out_of_event_range", default=False
     )
     out_of_event_reasons = _check_event_time_range(flood_event, started_at, ended_at)
@@ -806,7 +794,7 @@ def save_or_update_flood_zone(
         )
 
     # Bước 2: Kiểm tra trùng vùng >= 50% (BR-07)
-    confirm_duplicate_new = _parse_bool_flag(
+    confirm_duplicate_new = parse_bool_flag(
         data.get("confirm_duplicate_new"), "confirm_duplicate_new", default=False
     )
     if not confirm_duplicate_new:

@@ -29,6 +29,31 @@ def parse_bool_query_param(
     )
 
 
+def parse_bool_flag(
+    raw_value: Any,
+    field_name: str,
+    default: bool = False,
+) -> bool:
+    """Chuyển cờ boolean (JSON, form hoặc chuỗi) sang bool, báo lỗi 400 nếu không hợp lệ."""
+    if raw_value is None or raw_value == "":
+        return default
+    if isinstance(raw_value, bool):
+        return raw_value
+    if isinstance(raw_value, int):
+        if raw_value == 1:
+            return True
+        if raw_value == 0:
+            return False
+        raise ValidationError(
+            {field_name: f"Giá trị {field_name} không hợp lệ (hỗ trợ true/false)."}
+        )
+    if not isinstance(raw_value, str):
+        raise ValidationError(
+            {field_name: f"Giá trị {field_name} không hợp lệ (hỗ trợ true/false)."}
+        )
+    return parse_bool_query_param(raw_value, field_name=field_name, default=default)
+
+
 def parse_optional_int(
     raw_value: Any,
     field_name: str,

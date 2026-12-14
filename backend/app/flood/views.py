@@ -21,6 +21,7 @@ from core.permissions import (
     is_officer_or_admin_user,
 )
 from core.utils import (
+    parse_bool_flag,
     parse_bool_query_param,
     parse_non_negative_float_param,
     parse_non_negative_int_param,
@@ -45,7 +46,11 @@ from .serializers import (
     FloodZoneListGeoSerializer,
     FloodZoneSerializer,
 )
-from .services import MAX_BUFFER_M, get_flood_zone_spatial_impact
+from .services import (
+    MAX_BUFFER_M,
+    find_out_of_range_zones,
+    get_flood_zone_spatial_impact,
+)
 from .zone_management import (
     ZoneWorkflowConflict,
     cancel_flood_zone,
@@ -54,42 +59,6 @@ from .zone_management import (
     save_or_update_flood_zone,
     upload_flood_zone_photo,
 )
-
-
-def _parse_confirm_flag(raw_value) -> bool:
-    if isinstance(raw_value, bool):
-        return raw_value
-    if raw_value is None or raw_value == "":
-        return False
-    return parse_bool_query_param(str(raw_value), field_name="confirm_out_of_range", default=False)
-
-
-def _find_out_of_range_zones(event: FloodEvent, new_started_at, new_ended_at) -> list[dict]:
-    """Liệt kê các vùng ngập thuộc đợt có thời gian nằm ngoài khoảng thời gian mới của đợt (BR-01)."""
-    out_of_range: list[dict] = []
-    zones = event.flood_zones.filter(is_cancelled=False).order_by("started_at", "code")
-    for zone in zones:
-        reasons: list[str] = []
-        if zone.started_at < new_started_at:
-            reasons.append("Bắt đầu trước thời điểm bắt đầu mới của đợt")
-        if new_ended_at is not None:
-            if zone.started_at > new_ended_at:
-                reasons.append("Bắt đầu sau thời điểm kết thúc mới của đợt")
-            if zone.ended_at is None:
-                reasons.append("Vùng vẫn đang ngập trong khi đợt đã có thời điểm kết thúc")
-            elif zone.ended_at > new_ended_at:
-                reasons.append("Kết thúc sau thời điểm kết thúc mới của đợt")
-        if reasons:
-            out_of_range.append(
-                {
-                    "id": zone.id,
-                    "code": zone.code,
-                    "started_at": zone.started_at.isoformat(),
-                    "ended_at": zone.ended_at.isoformat() if zone.ended_at else None,
-                    "reasons": reasons,
-                }
-            )
-    return out_of_range
 
 
 class FloodEventView(ModelViewSet):
@@ -174,9 +143,15 @@ class FloodEventView(ModelViewSet):
 
         new_started_at = serializer.validated_data.get("started_at", instance.started_at)
         new_ended_at = serializer.validated_data.get("ended_at", instance.ended_at)
-        confirm_out_of_range = _parse_confirm_flag(request.data.get("confirm_out_of_range"))
+        confirm_out_of_range = parse_bool_flag(
+            request.data.get("confirm_out_of_range"),
+            field_name="confirm_out_of_range",
+            default=False,
+        )
 
-        out_of_range_zones = _find_out_of_range_zones(instance, new_started_at, new_ended_at)
+        out_of_range_zones = find_out_of_range_zones(
+            instance, new_started_at, new_ended_at
+        )
         if out_of_range_zones and not confirm_out_of_range:
             return Response(
                 {
