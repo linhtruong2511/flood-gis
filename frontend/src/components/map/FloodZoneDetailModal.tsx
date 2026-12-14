@@ -6,6 +6,7 @@ import {
   Calendar,
   Camera,
   CheckCircle2,
+  Download,
   Droplets,
   Landmark,
   Loader2,
@@ -32,7 +33,10 @@ import type {
   AffectedRoad,
   FloodZoneDetail,
   FloodZoneImpact,
+  ZoneDetailExportScope,
 } from '../../types/gis';
+import ExportDataModal from './ExportDataModal';
+import { useZoneDetailExport } from './useZoneDetailExport';
 import { extractErrorMessage } from '../../utils/error';
 import { isElevatedRoadWarning, isFloodZoneActive } from '../../utils/flood';
 import {
@@ -51,6 +55,10 @@ export interface FloodZoneDetailModalProps {
   isHidden?: boolean;
   onClose: () => void;
   onOpenAffectedArea?: (zoneId: number, zoneCode?: string) => void;
+  autoOpenExportSignal?: number;
+  initialExportScope?: ZoneDetailExportScope;
+  onBeforeExportRequest?: (scope: ZoneDetailExportScope, bufferM: number) => void;
+  onRequireAuthForExport?: (scope: ZoneDetailExportScope, bufferM: number) => void;
 }
 
 type ImpactTabKey = 'admin_units' | 'roads' | 'buildings' | 'pois';
@@ -60,6 +68,10 @@ export default function FloodZoneDetailModal({
   isHidden = false,
   onClose,
   onOpenAffectedArea,
+  autoOpenExportSignal = 0,
+  initialExportScope = 'all',
+  onBeforeExportRequest,
+  onRequireAuthForExport,
 }: FloodZoneDetailModalProps) {
   const [detail, setDetail] = useState<FloodZoneDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -70,6 +82,28 @@ export default function FloodZoneDetailModal({
   const [impactError, setImpactError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<ImpactTabKey>('roads');
+
+  const {
+    exportModalOpen,
+    selectedScope,
+    setSelectedScope,
+    scopeOptions,
+    exporting,
+    exportError,
+    openExportModal,
+    closeExportModal,
+    handleExport,
+  } = useZoneDetailExport({
+    zoneId,
+    impact,
+    bufferM: 0,
+    includeNearby: false,
+    isActiveView: zoneId !== null && !isHidden,
+    autoOpenSignal: autoOpenExportSignal,
+    initialScope: initialExportScope,
+    onBeforeExportRequest,
+    onRequireAuth: onRequireAuthForExport,
+  });
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -155,9 +189,9 @@ export default function FloodZoneDetailModal({
     };
   }, [zoneId, loadDetail, loadImpact]);
 
-  // Hỗ trợ đóng modal bằng phím Escape khi modal đang hiển thị
+  // Hỗ trợ đóng modal bằng phím Escape khi modal đang hiển thị (nhường cho ExportDataModal nếu đang mở)
   useEffect(() => {
-    if (zoneId === null || isHidden) return;
+    if (zoneId === null || isHidden || exportModalOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -170,7 +204,7 @@ export default function FloodZoneDetailModal({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [zoneId, isHidden]);
+  }, [zoneId, isHidden, exportModalOpen]);
 
   if (zoneId === null || isHidden) {
     return null;
@@ -282,6 +316,16 @@ export default function FloodZoneDetailModal({
           </div>
 
           <div className="flood-modal-header-actions">
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={detailLoading}
+              onClick={() => openExportModal('all')}
+              title="Xuất dữ liệu chi tiết vùng ngập này (UC007)"
+            >
+              <Download size={14} />
+              <span>Xuất dữ liệu</span>
+            </button>
             {onOpenAffectedArea && (
               <button
                 type="button"
@@ -916,6 +960,20 @@ export default function FloodZoneDetailModal({
           </section>
         </div>
       </div>
+
+      <ExportDataModal
+        open={exportModalOpen}
+        title={`Xuất dữ liệu vùng ngập ${props?.code || `#${zoneId}`}`}
+        subtitle="Giữ nguyên thông tin vùng ngập và kết quả phân tích tác động hiện tại."
+        isEmpty={!detail}
+        scopeOptions={scopeOptions}
+        selectedScope={selectedScope}
+        onScopeChange={setSelectedScope}
+        exporting={exporting}
+        error={exportError}
+        onClose={closeExportModal}
+        onExport={handleExport}
+      />
     </div>
   );
 }

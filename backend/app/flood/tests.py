@@ -1,6 +1,11 @@
+import csv
 from decimal import Decimal
 from datetime import timedelta
+import io
+import json
 from unittest.mock import patch
+import xml.etree.ElementTree as ET
+import zipfile
 
 from django.contrib.gis.geos import (
     LineString, MultiLineString, MultiPolygon, Point, Polygon,
@@ -1701,3 +1706,271 @@ class FloodZoneSearchTests(APITestCase):
         self.assertEqual(len(p_data["results"]), 1)
         self.assertEqual(p_data["results"][0]["code"], "FZ-SEARCH-01")
         self.assertEqual(len(p_data["matched_zone_ids"]), 2)
+
+
+class FloodZoneExportTests(APITestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        ensure_basemap_tables()
+
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user(
+            username="exporter",
+            password="Password123!",
+            role=User.Role.CITIZEN,
+        )
+        now = timezone.now()
+        self.event = FloodEvent.objects.create(
+            code="EV-EXP-01",
+            name="Đợt mưa lớn Hồ Gươm",
+            event_type=FloodEvent.EventType.RAIN,
+            started_at=now - timedelta(days=2),
+            status=FloodEvent.Status.VISIBLE,
+            created_by=self.user,
+        )
+        self.zone = FloodZone.objects.create(
+            code="FZ-EXP-01",
+            flood_event=self.event,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.80, 21.00, 105.81, 21.01)), srid=4326
+            ),
+            started_at=now - timedelta(hours=10),
+            max_depth_cm=65,
+            avg_depth_cm=45,
+            area_ha=Decimal("115.0000"),
+            note="=SUM(1,2) Ngập sâu phố cổ",
+            created_by=self.user,
+        )
+        self.zone_2 = FloodZone.objects.create(
+            code="FZ-EXP-02",
+            flood_event=None,
+            boundary_type=FloodZone.BoundaryType.ESTIMATED,
+            center_point=Point(105.835, 21.035, srid=4326),
+            estimated_radius_m=Decimal("300.00"),
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.83, 21.03, 105.84, 21.04)), srid=4326
+            ),
+            started_at=now - timedelta(hours=5),
+            ended_at=now - timedelta(hours=1),
+            max_depth_cm=20,
+            area_ha=Decimal("25.0000"),
+            created_by=self.user,
+        )
+
+        AdministrativeBoundary.objects.create(
+            province_code="01",
+            province_name="Thành phố Hà Nội",
+            commune_code="00100",
+            commune_name="Phường Hoàn Kiếm",
+            population="50000",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.79, 20.99, 105.82, 21.02)), srid=4326
+            ),
+        )
+        Roads.objects.create(
+            osm_id="9001",
+            name="Phố Đinh Tiên Hoàng",
+            code=5111,
+            bridge="F",
+            tunnel="F",
+            fclass="primary",
+            oneway="B",
+            maxspeed=40,
+            geom=MultiLineString(
+                LineString((105.795, 21.005), (105.815, 21.005)), srid=4326
+            ),
+        )
+        Buildings.objects.create(
+            osm_id="9101",
+            name="Nhà văn hóa",
+            code=1500,
+            fclass="public_building",
+            type="civic",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.802, 21.002, 105.804, 21.004)), srid=4326
+            ),
+        )
+        Buildings.objects.create(
+            osm_id="9102",
+            name="Trạm y tế lân cận",
+            code=1500,
+            fclass="clinic",
+            type="clinic",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.812, 21.002, 105.814, 21.004)), srid=4326
+            ),
+        )
+        Pois.objects.create(
+            osm_id="9201",
+            name="Trường Tiểu học",
+            code=2001,
+            fclass="school",
+            geom=Point(105.805, 21.005, srid=4326),
+        )
+        PoisA.objects.create(
+            osm_id="9202",
+            name="Công viên Thống Nhất",
+            code=2002,
+            fclass="park",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.806, 21.006, 105.808, 21.008)), srid=4326
+            ),
+        )
+
+    def test_export_requires_authentication(self):
+        search_url = reverse("floodzone-export-search")
+        detail_url = reverse("floodzone-export-detail", args=[self.zone.id])
+
+        resp1 = self.client.post(
+            search_url, {"format": "csv", "target": "zones"}, format="json"
+        )
+        resp2 = self.client.post(
+            detail_url, {"format": "csv", "scope": "zone"}, format="json"
+        )
+        self.assertEqual(resp1.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(resp2.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_export_search_zones_all_four_formats_and_ignores_pagination(self):
+        self.client.force_authenticate(user=self.user)
+        url = reverse("floodzone-export-search")
+
+        # CSV: có UTF-8 BOM, xuất đủ cả 2 vùng dù page_size=1, chống CSV injection
+        csv_resp = self.client.post(
+            url,
+            {"format": "csv", "target": "zones", "page": 1, "page_size": 1},
+            format="json",
+        )
+        self.assertEqual(csv_resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(csv_resp.content.startswith(b"\xef\xbb\xbf"))
+        self.assertIn(".csv", csv_resp["Content-Disposition"])
+        decoded = csv_resp.content.decode("utf-8-sig")
+        rows = list(csv.reader(io.StringIO(decoded)))
+        self.assertEqual(len(rows), 3)  # header + 2 zones
+        self.assertIn("Phường Hoàn Kiếm", decoded)
+        self.assertIn("'=SUM(1,2) Ngập sâu phố cổ", decoded)
+
+        # GeoJSON: lọc theo đợt lũ giữ nguyên filter
+        gj_resp = self.client.post(
+            url,
+            {
+                "format": "geojson",
+                "target": "zones",
+                "flood_event_ids": [self.event.id],
+            },
+            format="json",
+        )
+        self.assertEqual(gj_resp.status_code, status.HTTP_200_OK)
+        gj = json.loads(gj_resp.content.decode("utf-8"))
+        self.assertEqual(gj["type"], "FeatureCollection")
+        self.assertEqual(len(gj["features"]), 1)
+        self.assertEqual(gj["features"][0]["properties"]["code"], "FZ-EXP-01")
+
+        # Shapefile (.zip): đủ .shp, .shx, .dbf, .prj, .cpg (UTF-8)
+        shp_resp = self.client.post(
+            url, {"format": "shapefile", "target": "zones"}, format="json"
+        )
+        self.assertEqual(shp_resp.status_code, status.HTTP_200_OK)
+        self.assertIn(".zip", shp_resp["Content-Disposition"])
+        with zipfile.ZipFile(io.BytesIO(shp_resp.content), "r") as zf:
+            names = set(zf.namelist())
+            for ext in ("shp", "shx", "dbf", "prj", "cpg"):
+                self.assertIn(f"flood_zones.{ext}", names)
+            self.assertEqual(zf.read("flood_zones.cpg").decode("utf-8").strip(), "UTF-8")
+
+        # KML: XML hợp lệ có Placemark và tiếng Việt
+        kml_resp = self.client.post(
+            url, {"format": "kml", "target": "zones"}, format="json"
+        )
+        self.assertEqual(kml_resp.status_code, status.HTTP_200_OK)
+        root = ET.fromstring(kml_resp.content)
+        placemarks = root.findall(".//{http://www.opengis.net/kml/2.2}Placemark")
+        self.assertEqual(len(placemarks), 2)
+
+    def test_export_search_tabular_only_csv_and_empty_error(self):
+        self.client.force_authenticate(user=self.user)
+        url = reverse("floodzone-export-search")
+
+        # Luồng 1b: events và admin_units là bảng thống kê -> từ chối định dạng GIS
+        for target in ("events", "admin_units"):
+            bad = self.client.post(
+                url, {"format": "geojson", "target": target}, format="json"
+            )
+            self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST)
+
+            ok = self.client.post(
+                url, {"format": "csv", "target": target}, format="json"
+            )
+            self.assertEqual(ok.status_code, status.HTTP_200_OK)
+            self.assertTrue(ok.content.startswith(b"\xef\xbb\xbf"))
+
+        # Luồng 1c: kết quả rỗng -> 400 Không có dữ liệu để xuất
+        empty = self.client.post(
+            url,
+            {"format": "csv", "target": "zones", "q": "KHONG_TON_TAI_XYZ"},
+            format="json",
+        )
+        self.assertEqual(empty.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("Không có dữ liệu để xuất", str(empty.json()))
+
+    def test_export_detail_all_scopes_and_formats(self):
+        self.client.force_authenticate(user=self.user)
+        url = reverse("floodzone-export-detail", args=[self.zone.id])
+
+        # Shapefile gói đầy đủ: tách nhiều layer .shp trong cùng 1 file .zip
+        shp_resp = self.client.post(
+            url,
+            {"format": "shapefile", "scope": "all", "buffer_m": 500},
+            format="json",
+        )
+        self.assertEqual(shp_resp.status_code, status.HTTP_200_OK)
+        with zipfile.ZipFile(io.BytesIO(shp_resp.content), "r") as zf:
+            names = set(zf.namelist())
+            for layer in (
+                "flood_zone",
+                "affected_admin_units",
+                "affected_roads",
+                "affected_buildings",
+                "affected_pois_points",
+                "affected_pois_polygons",
+                "nearby_buffer",
+                "nearby_buildings",
+            ):
+                self.assertIn(f"{layer}.shp", names)
+                self.assertIn(f"{layer}.cpg", names)
+
+        # KML gói đầy đủ: nhiều Folder
+        kml_resp = self.client.post(
+            url, {"format": "kml", "scope": "all"}, format="json"
+        )
+        self.assertEqual(kml_resp.status_code, status.HTTP_200_OK)
+        root = ET.fromstring(kml_resp.content)
+        folders = root.findall(".//{http://www.opengis.net/kml/2.2}Folder")
+        self.assertGreaterEqual(len(folders), 5)
+
+        # CSV gói đầy đủ & bảng thống kê by_fclass (chỉ CSV)
+        csv_all = self.client.post(
+            url, {"format": "csv", "scope": "all", "buffer_m": 500}, format="json"
+        )
+        self.assertEqual(csv_all.status_code, status.HTTP_200_OK)
+        self.assertIn("Trạm y tế lân cận", csv_all.content.decode("utf-8-sig"))
+
+        bad_fclass = self.client.post(
+            url, {"format": "kml", "scope": "summary_by_fclass"}, format="json"
+        )
+        self.assertEqual(bad_fclass.status_code, status.HTTP_400_BAD_REQUEST)
+
+        ok_fclass = self.client.post(
+            url, {"format": "csv", "scope": "summary_by_fclass"}, format="json"
+        )
+        self.assertEqual(ok_fclass.status_code, status.HTTP_200_OK)
+        self.assertIn("primary", ok_fclass.content.decode("utf-8-sig"))
+
+        # nearby khi buffer_m=0 -> rỗng (400)
+        empty_nearby = self.client.post(
+            url, {"format": "csv", "scope": "nearby", "buffer_m": 0}, format="json"
+        )
+        self.assertEqual(empty_nearby.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("Không có dữ liệu để xuất", str(empty_nearby.json()))

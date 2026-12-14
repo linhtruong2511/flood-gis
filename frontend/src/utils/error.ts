@@ -40,3 +40,34 @@ export function extractErrorMessage(
   }
   return fallback;
 }
+
+/**
+ * Trích xuất thông báo lỗi từ Axios response có `responseType: 'blob'`.
+ */
+export async function extractBlobErrorMessage(
+  err: unknown,
+  fallback: string
+): Promise<string> {
+  if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+    try {
+      const text = await err.response.data.text();
+      if (text) {
+        const parsed = JSON.parse(text) as Record<string, unknown>;
+        if (typeof parsed.detail === 'string' && parsed.detail) {
+          return parsed.detail;
+        }
+        for (const value of Object.values(parsed)) {
+          if (typeof value === 'string' && value) {
+            return value;
+          }
+          if (Array.isArray(value) && typeof value[0] === 'string' && value[0]) {
+            return value[0];
+          }
+        }
+      }
+    } catch {
+      // Bỏ qua nếu blob không phải JSON hợp lệ
+    }
+  }
+  return extractErrorMessage(err, fallback);
+}

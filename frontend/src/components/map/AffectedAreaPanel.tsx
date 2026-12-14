@@ -4,6 +4,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Building2,
+  Download,
   Landmark,
   Layers,
   Loader2,
@@ -22,7 +23,10 @@ import type {
   FloodImpactOverlayVisibility,
   FloodZoneImpact,
   FocusedImpactFeature,
+  ZoneDetailExportScope,
 } from '../../types/gis';
+import ExportDataModal from './ExportDataModal';
+import { useZoneDetailExport } from './useZoneDetailExport';
 import { extractErrorMessage } from '../../utils/error';
 import {
   formatBuildingClassLabel,
@@ -34,10 +38,15 @@ import {
 export interface AffectedAreaPanelProps {
   zoneId: number | null;
   zoneCode?: string;
+  initialBufferM?: number;
+  autoOpenExportSignal?: number;
+  initialExportScope?: ZoneDetailExportScope;
   onBackToDetail: () => void;
   onClose: () => void;
   onImpactOverlayChange: (overlay: FloodImpactOverlayData | null) => void;
   onFocusFeature?: (target: FocusedImpactFeature) => void;
+  onBeforeExportRequest?: (scope: ZoneDetailExportScope, bufferM: number) => void;
+  onRequireAuthForExport?: (scope: ZoneDetailExportScope, bufferM: number) => void;
 }
 
 type PanelTabKey = 'admin_units' | 'roads' | 'buildings' | 'pois' | 'nearby';
@@ -45,14 +54,21 @@ type PanelTabKey = 'admin_units' | 'roads' | 'buildings' | 'pois' | 'nearby';
 export default function AffectedAreaPanel({
   zoneId,
   zoneCode,
+  initialBufferM = 0,
+  autoOpenExportSignal = 0,
+  initialExportScope = 'all',
   onBackToDetail,
   onClose,
   onImpactOverlayChange,
   onFocusFeature,
+  onBeforeExportRequest,
+  onRequireAuthForExport,
 }: AffectedAreaPanelProps) {
-  const [bufferInput, setBufferInput] = useState('');
+  const [bufferInput, setBufferInput] = useState(
+    initialBufferM > 0 ? String(initialBufferM) : ''
+  );
   const [bufferError, setBufferError] = useState<string | null>(null);
-  const [appliedBufferM, setAppliedBufferM] = useState(0);
+  const [appliedBufferM, setAppliedBufferM] = useState(initialBufferM);
 
   const [impact, setImpact] = useState<FloodZoneImpact | null>(null);
   const [loading, setLoading] = useState(false);
@@ -123,25 +139,26 @@ export default function AffectedAreaPanel({
       return;
     }
 
-    setBufferInput('');
+    const initialBuf = initialBufferM > 0 ? initialBufferM : 0;
+    setBufferInput(initialBuf > 0 ? String(initialBuf) : '');
     setBufferError(null);
-    setAppliedBufferM(0);
+    setAppliedBufferM(initialBuf);
     setOverlayVisible({
       adminUnits: true,
       roads: true,
       buildings: true,
       pois: false,
-      nearby: false,
+      nearby: initialBuf > 0,
     });
-    setActiveTab('roads');
+    setActiveTab(initialBuf > 0 ? 'nearby' : 'roads');
     setSelectedFeatureKey(null);
-    void loadAffectedArea(zoneId, 0);
+    void loadAffectedArea(zoneId, initialBuf);
 
     return () => {
       controllerRef.current?.abort();
       onImpactOverlayChangeRef.current(null);
     };
-  }, [zoneId, loadAffectedArea]);
+  }, [zoneId, initialBufferM, loadAffectedArea]);
 
   useEffect(() => {
     const hasAnyOverlay =
@@ -242,6 +259,28 @@ export default function AffectedAreaPanel({
     return bCount + pCount;
   }, [impact]);
 
+  const {
+    exportModalOpen,
+    selectedScope,
+    setSelectedScope,
+    scopeOptions,
+    exporting,
+    exportError,
+    openExportModal,
+    closeExportModal,
+    handleExport,
+  } = useZoneDetailExport({
+    zoneId,
+    impact,
+    bufferM: appliedBufferM,
+    includeNearby: true,
+    isActiveView: zoneId !== null,
+    autoOpenSignal: autoOpenExportSignal,
+    initialScope: initialExportScope,
+    onBeforeExportRequest,
+    onRequireAuth: onRequireAuthForExport,
+  });
+
   if (zoneId === null) {
     return null;
   }
@@ -267,6 +306,16 @@ export default function AffectedAreaPanel({
         </div>
 
         <div className="affected-panel-header-actions">
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={loading}
+            onClick={() => openExportModal('all')}
+            title="Xuất dữ liệu khu vực bị ảnh hưởng (UC007)"
+          >
+            <Download size={14} />
+            <span>Xuất</span>
+          </button>
           <button
             type="button"
             className="btn btn-outline btn-sm"
@@ -755,6 +804,24 @@ export default function AffectedAreaPanel({
           </>
         )}
       </div>
+
+      <ExportDataModal
+        open={exportModalOpen}
+        title={`Xuất khu vực ảnh hưởng ${zoneCode || `#${zoneId}`}`}
+        subtitle={
+          appliedBufferM > 0
+            ? `Giữ nguyên vùng đệm lân cận ${formatNumber(appliedBufferM, 0)} m đang áp dụng.`
+            : 'Xuất ranh giới vùng ngập và các đối tượng hạ tầng bị tác động.'
+        }
+        isEmpty={!impact}
+        scopeOptions={scopeOptions}
+        selectedScope={selectedScope}
+        onScopeChange={setSelectedScope}
+        exporting={exporting}
+        error={exportError}
+        onClose={closeExportModal}
+        onExport={handleExport}
+      />
     </aside>
   );
 }

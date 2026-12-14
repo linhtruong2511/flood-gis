@@ -447,3 +447,34 @@ export interface MapFitBboxTarget {
   bbox: [number, number, number, number];
   ts: number;
 }
+
+export type ExportFormat = 'geojson' | 'shapefile' | 'kml' | 'csv';
+export type SearchExportTarget = 'zones' | 'events' | 'admin_units';
+export type ZoneDetailExportScope =
+  | 'all'
+  | 'zone'
+  | 'admin_units'
+  | 'roads'
+  | 'buildings'
+  | 'pois'
+  | 'nearby'
+  | 'summary_by_fclass';
+
+export interface FloodZoneSearchExportPayload extends FloodZoneSearchPayload {
+  format: ExportFormat;
+  target: SearchExportTarget;
+}
+
+export interface FloodZoneDetailExportPayload {
+  format: ExportFormat;
+  scope: ZoneDetailExportScope;
+  buffer_m?: number;
+}
+
+export interface ExportScopeOption {
+  value: ZoneDetailExportScope;
+  label: string;
+  description?: string;
+  spatial: boolean;
+  count?: number;
+}

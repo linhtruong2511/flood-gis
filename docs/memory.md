@@ -68,3 +68,15 @@
     - Tab `Danh sách` không còn render cây vùng lũ trong sidebar; chỉ liệt kê đợt lũ kèm tổng diện tích và sắp xếp (`Mới nhất` / `Diện tích lớn nhất`). Mặc định khi mới mở bản đồ không active đợt nào; khi click một đợt lũ mới hiển thị vùng ngập của đợt đó lên bản đồ và mở Bottom Panel.
     - Tab `Tra cứu` (UC006) cung cấp chip **Quick Search** (điền trực tiếp giá trị vào các input, chờ người dùng bấm **Tra cứu**), đầy đủ bộ lọc đa tiêu chí và công cụ vẽ đa giác / chọn điểm (hoặc GPS) + bán kính bằng Leaflet thuần.
   - **Bottom Panel (`SearchResultsBottomPanel.tsx`)**: Đặt trong `.map-stage-column` (flex-column) để đẩy `MapView` lên trên kèm `layoutSignal` gọi `map.invalidateSize()`; luôn hiển thị 3 tab (`Vùng lũ`, `Đợt lũ`, `Đơn vị hành chính`), có sắp xếp, phân trang, nút `"Xuất dữ liệu"` (hiển thị thông báo chưa triển khai cho UC007), và sự kiện click từng dòng để highlight + `fitBounds` trên bản đồ. Tự động thu gọn khi chuyển sang panel UC005 (`AffectedAreaPanel.tsx`).
+
+
+## 2026-12-14: Kiến trúc UC007 (Xuất dữ liệu tra cứu & chi tiết vùng ngập)
+- **Backend (`backend/app/flood/export.py`, `views.py`, `search.py`)**:
+  - Bổ sung 2 endpoint `POST /api/v1/flood/zone/export/` và `POST /api/v1/flood/zone/<id>/export/` yêu cầu `IsAuthenticated` (khác với `search`/`retrieve`/`impact` đang mở `AllowAny`).
+  - Dùng `ogr2ogr` (GDAL 3.10.3 có sẵn trong container `flood_api`) + thư viện chuẩn Python (`csv` với `utf-8-sig` BOM, `zipfile`, `xml.etree.ElementTree`) để không cần thêm gói phụ thuộc mới.
+  - Quy ước xử lý Shapefile & dữ liệu đa lớp:
+    - Tách hình học hỗn hợp (`GeometryCollection`) về đúng họ `Polygon`/`LineString`/`Point` và ánh xạ tên trường `<= 10` ký tự riêng cho Shapefile (kèm `-lco ENCODING=UTF-8` và `.cpg`).
+    - Khi xuất toàn bộ chi tiết vùng ngập (`scope="all"`), Shapefile đóng gói nhiều layer `.shp` độc lập trong cùng một `.zip` (`flood_zone`, `affected_admin_units`, `affected_roads`, `affected_buildings`, `affected_pois_points`, `affected_pois_polygons`, cùng `nearby_*` nếu `buffer_m > 0`), KML gộp nhiều `<Folder>`, còn CSV xuất bảng tổng hợp hợp nhất.
+  - Quy ước bảng thống kê (Luồng 1b UC007): các mục `target="events"`, `target="admin_units"` (từ `SearchResultsBottomPanel`) và `scope="summary_by_fclass"` (từ chi tiết vùng ngập) chỉ cho phép xuất `CSV`.
+- **Frontend (`ExportDataModal.tsx`, `useZoneDetailExport.ts`, `utils/export.ts`, `MapPage.tsx`)**:
+  - Lưu snapshot bộ lọc & ngữ cảnh (`PendingExportSnapshot`) vào `sessionStorage` trước khi xuất / khi chưa đăng nhập để phục vụ luồng 1a (chuyển `/login` rồi khôi phục bộ lọc và mở lại modal xuất khi đăng nhập xong).

@@ -201,8 +201,8 @@ def _merge_bbox(
     ]
 
 
-def search_flood_zones(payload: dict[str, Any]) -> dict[str, Any]:
-    """Thực hiện tra cứu vùng ngập đa tiêu chí theo UC006."""
+def collect_flood_zone_search_data(payload: dict[str, Any]) -> dict[str, Any]:
+    """Xác thực bộ lọc UC006, truy vấn toàn bộ vùng ngập khớp và tổng hợp bảng tóm tắt."""
     if payload is None:
         payload = {}
     if not isinstance(payload, dict):
@@ -536,6 +536,32 @@ def search_flood_zones(payload: dict[str, Any]) -> dict[str, Any]:
         )
     )
 
+    return {
+        "all_matched_zones": all_matched_zones,
+        "matched_zone_ids": matched_zone_ids,
+        "communes_by_zone": communes_by_zone,
+        "events_summary": events_summary,
+        "admin_units_summary": admin_units_summary,
+        "applied_radius_m": applied_radius_m,
+        "search_geom": search_geom,
+        "admin_area_geojson": admin_area_geojson,
+        "page": page,
+        "page_size": page_size,
+        "include_matched_geojson": include_matched_geojson,
+    }
+
+
+def search_flood_zones(payload: dict[str, Any]) -> dict[str, Any]:
+    """Thực hiện tra cứu vùng ngập đa tiêu chí theo UC006."""
+    collected = collect_flood_zone_search_data(payload)
+    all_matched_zones = collected["all_matched_zones"]
+    communes_by_zone = collected["communes_by_zone"]
+    page = collected["page"]
+    page_size = collected["page_size"]
+    include_matched_geojson = collected["include_matched_geojson"]
+    search_geom = collected["search_geom"]
+    admin_area_geojson = collected["admin_area_geojson"]
+
     # Phân trang bảng Vùng lũ
     paginator = Paginator(all_matched_zones, page_size)
     safe_page = min(page, paginator.num_pages) if paginator.num_pages > 0 else 1
@@ -591,11 +617,11 @@ def search_flood_zones(payload: dict[str, Any]) -> dict[str, Any]:
         "page": safe_page,
         "page_size": page_size,
         "total_pages": paginator.num_pages if len(all_matched_zones) > 0 else 0,
-        "applied_radius_m": applied_radius_m,
+        "applied_radius_m": collected["applied_radius_m"],
         "search_area_geojson": search_area_geojson,
-        "matched_zone_ids": matched_zone_ids,
+        "matched_zone_ids": collected["matched_zone_ids"],
         "matched_geojson": matched_geojson,
         "results": results,
-        "events_summary": events_summary,
-        "admin_units_summary": admin_units_summary,
+        "events_summary": collected["events_summary"],
+        "admin_units_summary": collected["admin_units_summary"],
     }

@@ -2,8 +2,9 @@ from decimal import Decimal
 
 from django.db.models import Count, DecimalField, Q, Sum
 from django.db.models.functions import Coalesce
+from django.http import HttpResponse
 from rest_framework.decorators import action
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
@@ -12,6 +13,7 @@ from core.utils import (
     parse_non_negative_float_param,
     parse_non_negative_int_param,
 )
+from .export import export_flood_zone_detail, export_search_results
 from .models import FloodEvent, FloodZone
 from .search import search_flood_zones
 from .serializers import (
@@ -100,6 +102,8 @@ class FloodZoneView(ModelViewSet):
     def get_permissions(self):
         if self.action in ("list", "retrieve", "impact", "search"):
             return [AllowAny()]
+        if self.action in ("export_search", "export_detail"):
+            return [IsAuthenticated()]
         return super().get_permissions()
 
     @action(detail=False, methods=["post"], url_path="search")
@@ -107,6 +111,25 @@ class FloodZoneView(ModelViewSet):
         """Tra cứu vùng ngập đa tiêu chí kết hợp không gian và thuộc tính (UC006)."""
         result = search_flood_zones(request.data)
         return Response(result)
+
+    @action(detail=False, methods=["post"], url_path="export")
+    def export_search(self, request):
+        """Xuất kết quả tra cứu/danh sách vùng ngập (UC007, yêu cầu đăng nhập)."""
+        data_bytes, content_type, filename = export_search_results(request.data)
+        response = HttpResponse(data_bytes, content_type=content_type)
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
+    @action(detail=True, methods=["post"], url_path="export")
+    def export_detail(self, request, pk=None):
+        """Xuất thông tin chi tiết và tác động của 1 vùng ngập (UC007, yêu cầu đăng nhập)."""
+        zone = self.get_object()
+        data_bytes, content_type, filename = export_flood_zone_detail(
+            zone, request.data
+        )
+        response = HttpResponse(data_bytes, content_type=content_type)
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
 
     @action(detail=True, methods=["get"], url_path="impact")
     def impact(self, request, pk=None):

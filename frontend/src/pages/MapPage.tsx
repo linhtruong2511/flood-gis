@@ -1,15 +1,19 @@
 import axios from 'axios';
 import type { Geometry } from 'geojson';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import AffectedAreaPanel from '../components/map/AffectedAreaPanel';
+import ExportDataModal from '../components/map/ExportDataModal';
 import FloodZoneDetailModal from '../components/map/FloodZoneDetailModal';
 import LayerControlPanel from '../components/map/LayerControlPanel';
 import MapView from '../components/map/MapView';
 import SearchResultsBottomPanel from '../components/map/SearchResultsBottomPanel';
 import { SEARCH_DEFAULT_PAGE_SIZE } from '../config/flood';
+import { useAuth } from '../context/AuthContext';
 import { fetchAdminUnits } from '../services/basemapService';
 import {
+  exportSearchResults,
   fetchFloodEvents,
   fetchFloodZones,
   searchFloodZones,
@@ -18,6 +22,7 @@ import type {
   AdminUnitOption,
   BottomPanelTabKey,
   EventListSortBy,
+  ExportFormat,
   FloodEvent,
   FloodImpactOverlayData,
   FloodSearchFormState,
@@ -34,8 +39,16 @@ import type {
   MapFitBboxTarget,
   SidebarPanelTab,
   SortDirection,
+  ZoneDetailExportScope,
 } from '../types/gis';
-import { extractErrorMessage } from '../utils/error';
+import { extractBlobErrorMessage, extractErrorMessage } from '../utils/error';
+import {
+  clearPendingExportSnapshot,
+  consumePendingExportSnapshot,
+  savePendingExportSnapshot,
+  triggerBlobDownload,
+  type PendingExportSnapshot,
+} from '../utils/export';
 import { buildGeoJsonPolygonFromVertices, hasPolygonSelfIntersection } from '../utils/geometry';
 
 const INITIAL_SEARCH_FORM: FloodSearchFormState = {
@@ -56,6 +69,10 @@ const INITIAL_SEARCH_FORM: FloodSearchFormState = {
 };
 
 export default function MapPage() {
+  const { isAuthenticated } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<SidebarPanelTab>('list');
   const [eventSortBy, setEventSortBy] = useState<EventListSortBy>('newest');
@@ -98,6 +115,14 @@ export default function MapPage() {
   const [sortBy, setSortBy] = useState<FloodSearchSortBy>('started_at');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
   const [lastQueryPayload, setLastQueryPayload] = useState<FloodZoneSearchPayload | null>(null);
+
+  // UC007 Export state & state khôi phục sau đăng nhập (Luồng 1a)
+  const [searchExportModalOpen, setSearchExportModalOpen] = useState(false);
+  const [searchExporting, setSearchExporting] = useState(false);
+  const [searchExportError, setSearchExportError] = useState<string | null>(null);
+  const [restoredAffectedBufferM, setRestoredAffectedBufferM] = useState(0);
+  const [restoredExportScope, setRestoredExportScope] = useState<ZoneDetailExportScope>('all');
+  const [autoOpenZoneExportSignal, setAutoOpenZoneExportSignal] = useState(0);
 
   const initControllerRef = useRef<AbortController | null>(null);
   const queryControllerRef = useRef<AbortController | null>(null);
@@ -212,7 +237,106 @@ export default function MapPage() {
     setZoneWorkflowMode('detail');
     setImpactOverlay(null);
     setFocusedImpactFeature(null);
+    setRestoredAffectedBufferM(0);
+    setRestoredExportScope('all');
   }, []);
+
+  const buildPendingSnapshot = useCallback(
+    (
+      source: PendingExportSnapshot['source'],
+      extra?: { selectedScope?: ZoneDetailExportScope; affectedBufferM?: number }
+    ): PendingExportSnapshot => ({
+      source,
+      sidebarTab,
+      eventSortBy,
+      selectedEventId,
+      selectedStandalone,
+      searchForm,
+      bottomPanelSource,
+      bottomPanelTab,
+      sortBy,
+      sortDir,
+      lastQueryPayload,
+      detailZoneId,
+      detailZoneCode,
+      zoneWorkflowMode,
+      affectedBufferM: extra?.affectedBufferM,
+      selectedScope: extra?.selectedScope,
+      createdAt: Date.now(),
+    }),
+    [
+      bottomPanelSource,
+      bottomPanelTab,
+      detailZoneCode,
+      detailZoneId,
+      eventSortBy,
+      lastQueryPayload,
+      searchForm,
+      selectedEventId,
+      selectedStandalone,
+      sidebarTab,
+      sortBy,
+      sortDir,
+      zoneWorkflowMode,
+    ]
+  );
+
+  const redirectToLoginForExport = useCallback(
+    (
+      source: PendingExportSnapshot['source'],
+      extra?: { selectedScope?: ZoneDetailExportScope; affectedBufferM?: number }
+    ) => {
+      savePendingExportSnapshot(buildPendingSnapshot(source, extra));
+      navigate('/login', {
+        state: {
+          from: location,
+          message: 'Vui lòng đăng nhập để xuất dữ liệu.',
+        },
+      });
+    },
+    [buildPendingSnapshot, location, navigate]
+  );
+
+  // Khôi phục bộ lọc & tiếp tục mở hộp thoại xuất nếu vừa quay lại từ màn hình đăng nhập (UC007 1a)
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const snapshot = consumePendingExportSnapshot();
+    if (!snapshot) return;
+
+    setSidebarTab(snapshot.sidebarTab);
+    setEventSortBy(snapshot.eventSortBy);
+    setSelectedEventId(snapshot.selectedEventId);
+    setSelectedStandalone(snapshot.selectedStandalone);
+    setSearchForm(snapshot.searchForm);
+    setBottomPanelSource(snapshot.bottomPanelSource);
+    setBottomPanelTab(snapshot.bottomPanelTab);
+    setSortBy(snapshot.sortBy);
+    setSortDir(snapshot.sortDir);
+
+    if (snapshot.lastQueryPayload) {
+      setBottomPanelOpen(true);
+      setBottomPanelCollapsed(snapshot.source === 'affected_area');
+      void runSearchQuery(snapshot.lastQueryPayload, {
+        updateMapFeatures: true,
+        source: snapshot.bottomPanelSource,
+      });
+    }
+
+    if (snapshot.source === 'search') {
+      setSearchExportError(null);
+      setSearchExportModalOpen(true);
+      return;
+    }
+
+    if (snapshot.detailZoneId !== null) {
+      setDetailZoneId(snapshot.detailZoneId);
+      setDetailZoneCode(snapshot.detailZoneCode);
+      setZoneWorkflowMode(snapshot.zoneWorkflowMode);
+      setRestoredAffectedBufferM(snapshot.affectedBufferM ?? 0);
+      setRestoredExportScope(snapshot.selectedScope ?? 'all');
+      setAutoOpenZoneExportSignal((prev) => prev + 1);
+    }
+  }, [isAuthenticated, runSearchQuery]);
 
   const handleSelectEvent = useCallback(
     (eventId: number | null) => {
@@ -547,6 +671,86 @@ export default function MapPage() {
     setImpactOverlay(overlay);
   }, []);
 
+  const handleOpenSearchExport = useCallback(() => {
+    if (!isAuthenticated) {
+      redirectToLoginForExport('search');
+      return;
+    }
+    setSearchExportError(null);
+    setSearchExportModalOpen(true);
+  }, [isAuthenticated, redirectToLoginForExport]);
+
+  const handleSubmitSearchExport = useCallback(
+    async (format: ExportFormat) => {
+      if (!isAuthenticated) {
+        redirectToLoginForExport('search');
+        return;
+      }
+
+      setSearchExporting(true);
+      setSearchExportError(null);
+      savePendingExportSnapshot(buildPendingSnapshot('search'));
+
+      try {
+        const payload = {
+          ...(lastQueryPayload ?? {}),
+          sort_by: sortBy,
+          sort_dir: sortDir,
+          target: bottomPanelTab,
+          format,
+        };
+        const { blob, filename } = await exportSearchResults(payload);
+        clearPendingExportSnapshot();
+        triggerBlobDownload(blob, filename);
+        setSearchExportModalOpen(false);
+      } catch (err) {
+        const statusCode = axios.isAxiosError(err) ? err.response?.status : undefined;
+        if (statusCode !== 401) {
+          clearPendingExportSnapshot();
+          setSearchExportError(
+            await extractBlobErrorMessage(err, 'Không thể xuất dữ liệu kết quả tra cứu.')
+          );
+        }
+      } finally {
+        setSearchExporting(false);
+      }
+    },
+    [
+      bottomPanelTab,
+      buildPendingSnapshot,
+      isAuthenticated,
+      lastQueryPayload,
+      redirectToLoginForExport,
+      sortBy,
+      sortDir,
+    ]
+  );
+
+  const searchExportMeta = useMemo(() => {
+    if (bottomPanelTab === 'events') {
+      return {
+        title: 'Xuất thống kê theo đợt lũ',
+        subtitle: 'Xuất toàn bộ bảng thống kê đợt lũ khớp với bộ lọc đang áp dụng.',
+        allowSpatial: false,
+        isEmpty: !bottomPanelData || bottomPanelData.events_summary.length === 0,
+      };
+    }
+    if (bottomPanelTab === 'admin_units') {
+      return {
+        title: 'Xuất thống kê theo đơn vị hành chính',
+        subtitle: 'Xuất toàn bộ bảng thống kê xã/phường bị ảnh hưởng theo bộ lọc hiện tại.',
+        allowSpatial: false,
+        isEmpty: !bottomPanelData || bottomPanelData.admin_units_summary.length === 0,
+      };
+    }
+    return {
+      title: 'Xuất danh sách vùng ngập',
+      subtitle: 'Xuất toàn bộ các vùng ngập khớp điều kiện lọc (không giới hạn trang hiện tại).',
+      allowSpatial: true,
+      isEmpty: !bottomPanelData || bottomPanelData.count === 0,
+    };
+  }, [bottomPanelData, bottomPanelTab]);
+
   const affectedPanelZoneId = zoneWorkflowMode === 'affected' ? detailZoneId : null;
 
   const activeDrawMode: 'NONE' | 'POLYGON' | 'POINT' = useMemo(() => {
@@ -645,10 +849,27 @@ export default function MapPage() {
               <AffectedAreaPanel
                 zoneId={affectedPanelZoneId}
                 zoneCode={detailZoneCode}
+                initialBufferM={restoredAffectedBufferM}
+                autoOpenExportSignal={autoOpenZoneExportSignal}
+                initialExportScope={restoredExportScope}
                 onBackToDetail={handleBackToZoneDetail}
                 onClose={handleCloseZoneDetail}
                 onImpactOverlayChange={handleImpactOverlayChange}
                 onFocusFeature={setFocusedImpactFeature}
+                onBeforeExportRequest={(scope, bufferM) =>
+                  savePendingExportSnapshot(
+                    buildPendingSnapshot('affected_area', {
+                      selectedScope: scope,
+                      affectedBufferM: bufferM,
+                    })
+                  )
+                }
+                onRequireAuthForExport={(scope, bufferM) =>
+                  redirectToLoginForExport('affected_area', {
+                    selectedScope: scope,
+                    affectedBufferM: bufferM,
+                  })
+                }
               />
             )}
           </div>
@@ -675,6 +896,7 @@ export default function MapPage() {
             onOpenZoneDetail={handleOpenZoneDetail}
             onClickEventRow={handleClickEventRow}
             onClickAdminRow={handleClickAdminRow}
+            onOpenExport={handleOpenSearchExport}
           />
         </div>
       </main>
@@ -684,6 +906,33 @@ export default function MapPage() {
         isHidden={zoneWorkflowMode === 'affected'}
         onClose={handleCloseZoneDetail}
         onOpenAffectedArea={handleOpenAffectedArea}
+        autoOpenExportSignal={autoOpenZoneExportSignal}
+        initialExportScope={restoredExportScope}
+        onBeforeExportRequest={(scope) =>
+          savePendingExportSnapshot(
+            buildPendingSnapshot('zone_detail', { selectedScope: scope })
+          )
+        }
+        onRequireAuthForExport={(scope) =>
+          redirectToLoginForExport('zone_detail', { selectedScope: scope })
+        }
+      />
+
+      <ExportDataModal
+        open={searchExportModalOpen}
+        title={searchExportMeta.title}
+        subtitle={searchExportMeta.subtitle}
+        isEmpty={searchExportMeta.isEmpty}
+        allowSpatialFormats={searchExportMeta.allowSpatial}
+        exporting={searchExporting}
+        error={searchExportError}
+        onClose={() => {
+          if (!searchExporting) {
+            setSearchExportModalOpen(false);
+            setSearchExportError(null);
+          }
+        }}
+        onExport={handleSubmitSearchExport}
       />
     </div>
   );

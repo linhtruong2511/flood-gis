@@ -51,6 +51,7 @@ export interface SearchResultsBottomPanelProps {
   onOpenZoneDetail: (zoneId: number) => void;
   onClickEventRow: (eventItem: FloodZoneSearchEventSummary) => void;
   onClickAdminRow: (adminItem: FloodZoneSearchAdminSummary) => void;
+  onOpenExport: () => void;
 }
 
 export default function SearchResultsBottomPanel({
@@ -75,6 +76,7 @@ export default function SearchResultsBottomPanel({
   onOpenZoneDetail,
   onClickEventRow,
   onClickAdminRow,
+  onOpenExport,
 }: SearchResultsBottomPanelProps) {
   const [exportNotice, setExportNotice] = useState<string | null>(null);
 
@@ -84,16 +86,25 @@ export default function SearchResultsBottomPanel({
   const eventCount = data?.events_summary?.length ?? 0;
   const adminCount = data?.admin_units_summary?.length ?? 0;
 
+  const activeTabCount =
+    activeTab === 'zones' ? zoneCount : activeTab === 'events' ? eventCount : adminCount;
+
   const renderSortIcon = (field: FloodSearchSortBy) => {
     if (sortBy !== field) return <ArrowUpDown size={12} className="sort-icon-idle" />;
     return sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />;
   };
 
   const handleExportClick = () => {
-    setExportNotice('Chức năng Xuất dữ liệu (UC007) chưa được triển khai.');
-    window.setTimeout(() => {
-      setExportNotice(null);
-    }, 3500);
+    if (loading && !data) return;
+    if (activeTabCount <= 0) {
+      setExportNotice('Không có dữ liệu để xuất.');
+      window.setTimeout(() => {
+        setExportNotice(null);
+      }, 3500);
+      return;
+    }
+    setExportNotice(null);
+    onOpenExport();
   };
 
   return (
@@ -163,7 +174,7 @@ export default function SearchResultsBottomPanel({
             type="button"
             className="btn btn-outline btn-sm"
             onClick={handleExportClick}
-            title="Chuyển sang UC007 Xuất dữ liệu"
+            title="Xuất dữ liệu kết quả hiện tại (UC007)"
           >
             <Download size={13} />
             <span>Xuất dữ liệu</span>

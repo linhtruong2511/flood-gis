@@ -3,11 +3,14 @@ import type {
   FloodEvent,
   FloodZoneCollection,
   FloodZoneDetail,
+  FloodZoneDetailExportPayload,
   FloodZoneImpact,
   FloodZoneImpactOptions,
+  FloodZoneSearchExportPayload,
   FloodZoneSearchPayload,
   FloodZoneSearchResponse,
 } from '../types/gis';
+import { parseContentDispositionFilename } from '../utils/export';
 
 export type { FloodZoneImpactOptions };
 
@@ -95,4 +98,57 @@ export async function fetchFloodZoneImpact(
     signal,
   });
   return data;
+}
+
+export interface ExportFileResult {
+  blob: Blob;
+  filename: string;
+}
+
+const EXPORT_FALLBACK_EXTENSIONS: Record<string, string> = {
+  geojson: 'geojson',
+  shapefile: 'zip',
+  kml: 'kml',
+  csv: 'csv',
+};
+
+/**
+ * Xuất file kết quả tra cứu / danh sách vùng ngập theo UC007.
+ */
+export async function exportSearchResults(
+  payload: FloodZoneSearchExportPayload,
+  signal?: AbortSignal
+): Promise<ExportFileResult> {
+  const response = await api.post<Blob>('/flood/zone/export/', payload, {
+    responseType: 'blob',
+    signal,
+  });
+  const ext = EXPORT_FALLBACK_EXTENSIONS[payload.format] || 'dat';
+  const fallback = `flood_export_${payload.target}.${ext}`;
+  const contentDisposition = response.headers['content-disposition'] as string | undefined;
+  return {
+    blob: response.data,
+    filename: parseContentDispositionFilename(contentDisposition, fallback),
+  };
+}
+
+/**
+ * Xuất file chi tiết & tác động của 1 vùng ngập theo UC007.
+ */
+export async function exportFloodZoneDetail(
+  zoneId: number,
+  payload: FloodZoneDetailExportPayload,
+  signal?: AbortSignal
+): Promise<ExportFileResult> {
+  const response = await api.post<Blob>(`/flood/zone/${zoneId}/export/`, payload, {
+    responseType: 'blob',
+    signal,
+  });
+  const ext = EXPORT_FALLBACK_EXTENSIONS[payload.format] || 'dat';
+  const fallback = `flood_zone_${zoneId}_${payload.scope}.${ext}`;
+  const contentDisposition = response.headers['content-disposition'] as string | undefined;
+  return {
+    blob: response.data,
+    filename: parseContentDispositionFilename(contentDisposition, fallback),
+  };
 }
