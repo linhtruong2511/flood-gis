@@ -1,3 +1,5 @@
+import math
+
 from django.db.models import Count, Q
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
@@ -12,7 +14,7 @@ from .serializers import (
     FloodZoneListGeoSerializer,
     FloodZoneSerializer,
 )
-from .services import get_flood_zone_spatial_impact
+from .services import MAX_BUFFER_M, get_flood_zone_spatial_impact
 
 
 _TRUE_VALUES = {"true", "1", "yes", "on"}
@@ -50,6 +52,32 @@ def _parse_non_negative_int_param(
     if value < 0:
         raise ValidationError(
             {field_name: f"Tham số {field_name} phải lớn hơn hoặc bằng 0."}
+        )
+    return value
+
+
+def _parse_non_negative_float_param(
+    raw_value: str | None,
+    field_name: str,
+    default: float = 0.0,
+    max_value: float = MAX_BUFFER_M,
+) -> float:
+    """Chuyển query param số thực không âm, báo lỗi 400 nếu sai định dạng hoặc vượt ngưỡng."""
+    if raw_value is None or raw_value.strip() == "":
+        return default
+    try:
+        value = float(raw_value.strip())
+    except (TypeError, ValueError) as exc:
+        raise ValidationError(
+            {field_name: f"Tham số {field_name} phải là số không âm."}
+        ) from exc
+    if not math.isfinite(value) or value < 0:
+        raise ValidationError(
+            {field_name: f"Tham số {field_name} phải lớn hơn hoặc bằng 0."}
+        )
+    if value > max_value:
+        raise ValidationError(
+            {field_name: f"Tham số {field_name} không được vượt quá {int(max_value)} m."}
         )
     return value
 
@@ -132,10 +160,14 @@ class FloodZoneView(ModelViewSet):
         offset = _parse_non_negative_int_param(
             request.query_params.get("offset"), "offset", default=0
         )
+        buffer_m = _parse_non_negative_float_param(
+            request.query_params.get("buffer_m"), "buffer_m", default=0.0
+        )
         impact_data = get_flood_zone_spatial_impact(
             zone,
             include_geom=include_geom,
             limit=limit,
             offset=offset,
+            buffer_m=buffer_m,
         )
         return Response(impact_data)

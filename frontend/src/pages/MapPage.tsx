@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Navbar from '../components/Navbar';
+import AffectedAreaPanel from '../components/map/AffectedAreaPanel';
 import FloodZoneDetailModal from '../components/map/FloodZoneDetailModal';
 import type { FloodEventLookup } from '../components/map/FloodZonesLayer';
 import LayerControlPanel, { type FloodSeverityFilter } from '../components/map/LayerControlPanel';
@@ -32,6 +33,8 @@ export default function MapPage() {
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
   const [focusedZone, setFocusedZone] = useState<FloodZoneFeature | null>(null);
   const [detailZoneId, setDetailZoneId] = useState<number | null>(null);
+  const [detailZoneCode, setDetailZoneCode] = useState<string | undefined>(undefined);
+  const [zoneWorkflowMode, setZoneWorkflowMode] = useState<'detail' | 'affected'>('detail');
   const [impactOverlay, setImpactOverlay] = useState<FloodImpactOverlayData | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSeverity, setSelectedSeverity] = useState<FloodSeverityFilter>('ALL');
@@ -102,6 +105,8 @@ export default function MapPage() {
     setSelectedEventId(eventId);
     setFocusedZone(null);
     setDetailZoneId(null);
+    setDetailZoneCode(undefined);
+    setZoneWorkflowMode('detail');
     setImpactOverlay(null);
   }, []);
 
@@ -114,6 +119,8 @@ export default function MapPage() {
       }
       if (detailZoneId !== null && detailZoneId !== zone.id) {
         setDetailZoneId(null);
+        setDetailZoneCode(undefined);
+        setZoneWorkflowMode('detail');
         setImpactOverlay(null);
       }
     },
@@ -124,20 +131,40 @@ export default function MapPage() {
     (zoneId: number) => {
       if (detailZoneId !== zoneId) {
         setImpactOverlay(null);
+        const matchedZone = floodZones?.features?.find((f) => f.id === zoneId);
+        setDetailZoneCode(matchedZone?.properties?.code);
       }
       setDetailZoneId(zoneId);
+      setZoneWorkflowMode('detail');
     },
-    [detailZoneId]
+    [detailZoneId, floodZones]
   );
+
+  const handleOpenAffectedArea = useCallback((zoneId: number, zoneCode?: string) => {
+    setDetailZoneId(zoneId);
+    if (zoneCode) {
+      setDetailZoneCode(zoneCode);
+    }
+    setZoneWorkflowMode('affected');
+  }, []);
+
+  const handleBackToZoneDetail = useCallback(() => {
+    setZoneWorkflowMode('detail');
+    setImpactOverlay(null);
+  }, []);
 
   const handleCloseZoneDetail = useCallback(() => {
     setDetailZoneId(null);
+    setDetailZoneCode(undefined);
+    setZoneWorkflowMode('detail');
     setImpactOverlay(null);
   }, []);
 
   const handleImpactOverlayChange = useCallback((overlay: FloodImpactOverlayData | null) => {
     setImpactOverlay(overlay);
   }, []);
+
+  const affectedPanelZoneId = zoneWorkflowMode === 'affected' ? detailZoneId : null;
 
   return (
     <div className="app-shell">
@@ -171,14 +198,26 @@ export default function MapPage() {
           focusedZone={focusedZone}
           eventsById={eventsById}
           impactOverlay={impactOverlay}
+          layoutSignal={`${sidebarOpen}-${affectedPanelZoneId ?? 'closed'}`}
           onOpenZoneDetail={handleOpenZoneDetail}
         />
+
+        {affectedPanelZoneId !== null && (
+          <AffectedAreaPanel
+            zoneId={affectedPanelZoneId}
+            zoneCode={detailZoneCode}
+            onBackToDetail={handleBackToZoneDetail}
+            onClose={handleCloseZoneDetail}
+            onImpactOverlayChange={handleImpactOverlayChange}
+          />
+        )}
       </main>
 
       <FloodZoneDetailModal
         zoneId={detailZoneId}
+        isHidden={zoneWorkflowMode === 'affected'}
         onClose={handleCloseZoneDetail}
-        onImpactOverlayChange={handleImpactOverlayChange}
+        onOpenAffectedArea={handleOpenAffectedArea}
       />
     </div>
   );

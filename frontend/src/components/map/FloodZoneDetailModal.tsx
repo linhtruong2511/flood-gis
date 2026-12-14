@@ -7,11 +7,9 @@ import {
   Camera,
   CheckCircle2,
   Droplets,
-  Layers,
   Loader2,
   MapPin,
-  Maximize2,
-  Minimize2,
+  Radar,
   RefreshCw,
   Route,
   User,
@@ -25,8 +23,6 @@ import type {
   AffectedPoi,
   AffectedRoad,
   FloodEventType,
-  FloodImpactOverlayData,
-  FloodImpactOverlayVisibility,
   FloodZoneBoundaryType,
   FloodZoneDataSource,
   FloodZoneDetail,
@@ -36,8 +32,9 @@ import { FLOOD_SEVERITY_STYLES } from './FloodZonesLayer';
 
 export interface FloodZoneDetailModalProps {
   zoneId: number | null;
+  isHidden?: boolean;
   onClose: () => void;
-  onImpactOverlayChange?: (overlay: FloodImpactOverlayData | null) => void;
+  onOpenAffectedArea?: (zoneId: number, zoneCode?: string) => void;
 }
 
 type ImpactTabKey = 'roads' | 'buildings' | 'pois';
@@ -123,8 +120,9 @@ function isElevatedRoadWarning(road: AffectedRoad): boolean {
 
 export default function FloodZoneDetailModal({
   zoneId,
+  isHidden = false,
   onClose,
-  onImpactOverlayChange,
+  onOpenAffectedArea,
 }: FloodZoneDetailModalProps) {
   const [detail, setDetail] = useState<FloodZoneDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -134,26 +132,13 @@ export default function FloodZoneDetailModal({
   const [impactLoading, setImpactLoading] = useState(false);
   const [impactError, setImpactError] = useState<string | null>(null);
 
-  const [geomImpact, setGeomImpact] = useState<FloodZoneImpact | null>(null);
-  const [geomLoading, setGeomLoading] = useState(false);
-  const [geomError, setGeomError] = useState<string | null>(null);
-  const [overlayVisible, setOverlayVisible] = useState<FloodImpactOverlayVisibility>({
-    roads: false,
-    buildings: false,
-  });
-  const [isMinimized, setIsMinimized] = useState(false);
-
   const [activeTab, setActiveTab] = useState<ImpactTabKey>('roads');
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  const onImpactOverlayChangeRef = useRef(onImpactOverlayChange);
-  onImpactOverlayChangeRef.current = onImpactOverlayChange;
-
   const detailControllerRef = useRef<AbortController | null>(null);
   const impactControllerRef = useRef<AbortController | null>(null);
-  const geomControllerRef = useRef<AbortController | null>(null);
 
   const loadDetail = useCallback(async (targetZoneId: number) => {
     detailControllerRef.current?.abort();
@@ -203,68 +188,26 @@ export default function FloodZoneDetailModal({
     }
   }, []);
 
-  const loadImpactGeometries = useCallback(async (targetZoneId: number) => {
-    geomControllerRef.current?.abort();
-    const controller = new AbortController();
-    geomControllerRef.current = controller;
-
-    setGeomLoading(true);
-    setGeomError(null);
-
-    try {
-      const data = await fetchFloodZoneImpact(
-        targetZoneId,
-        { includeGeom: true },
-        controller.signal
-      );
-      if (controller.signal.aborted) return;
-      setGeomImpact(data);
-    } catch (err) {
-      if (controller.signal.aborted || axios.isCancel(err)) return;
-      setGeomError(
-        extractErrorMessage(err, 'Không thể tải hình học đối tượng tác động lên bản đồ')
-      );
-    } finally {
-      if (!controller.signal.aborted) {
-        setGeomLoading(false);
-      }
-    }
-  }, []);
-
-  // Gọi đồng thời nhưng độc lập API chi tiết và tác động nhẹ (include_geom=false); dọn sạch overlay khi đổi vùng hoặc đóng modal
+  // Gọi đồng thời nhưng độc lập API chi tiết và tác động nhẹ (include_geom=false)
   useEffect(() => {
     if (zoneId === null) {
       detailControllerRef.current?.abort();
       impactControllerRef.current?.abort();
-      geomControllerRef.current?.abort();
       setDetail(null);
       setDetailError(null);
       setDetailLoading(false);
       setImpact(null);
       setImpactError(null);
       setImpactLoading(false);
-      setGeomImpact(null);
-      setGeomError(null);
-      setGeomLoading(false);
-      setOverlayVisible({ roads: false, buildings: false });
-      setIsMinimized(false);
-      onImpactOverlayChangeRef.current?.(null);
       return;
     }
 
     detailControllerRef.current?.abort();
     impactControllerRef.current?.abort();
-    geomControllerRef.current?.abort();
 
     setDetail(null);
     setImpact(null);
-    setGeomImpact(null);
-    setGeomError(null);
-    setGeomLoading(false);
-    setOverlayVisible({ roads: false, buildings: false });
-    setIsMinimized(false);
     setActiveTab('roads');
-    onImpactOverlayChangeRef.current?.(null);
 
     void loadDetail(zoneId);
     void loadImpact(zoneId);
@@ -272,54 +215,12 @@ export default function FloodZoneDetailModal({
     return () => {
       detailControllerRef.current?.abort();
       impactControllerRef.current?.abort();
-      geomControllerRef.current?.abort();
-      onImpactOverlayChangeRef.current?.(null);
     };
   }, [zoneId, loadDetail, loadImpact]);
 
-  // Đồng bộ dữ liệu overlay tác động lên bản đồ khi người dùng bật/tắt lớp hoặc dữ liệu hình học sẵn sàng
+  // Hỗ trợ đóng modal bằng phím Escape khi modal đang hiển thị
   useEffect(() => {
-    const hasActiveOverlay = overlayVisible.roads || overlayVisible.buildings;
-    if (zoneId === null || !hasActiveOverlay || !geomImpact) {
-      onImpactOverlayChangeRef.current?.(null);
-      return;
-    }
-
-    onImpactOverlayChangeRef.current?.({
-      zoneId,
-      zoneCode: detail?.properties?.code,
-      roads: geomImpact.affected_roads,
-      buildings: geomImpact.affected_buildings,
-      visible: overlayVisible,
-    });
-  }, [zoneId, geomImpact, overlayVisible, detail?.properties?.code]);
-
-  const handleToggleOverlayLayer = useCallback(
-    (layerKey: keyof FloodImpactOverlayVisibility) => {
-      if (zoneId === null) return;
-
-      const nextVisible: FloodImpactOverlayVisibility = {
-        ...overlayVisible,
-        [layerKey]: !overlayVisible[layerKey],
-      };
-      setOverlayVisible(nextVisible);
-
-      const wantsAnyLayer = nextVisible.roads || nextVisible.buildings;
-      if (wantsAnyLayer && !geomImpact && !geomLoading) {
-        void loadImpactGeometries(zoneId);
-      } else if (!wantsAnyLayer) {
-        geomControllerRef.current?.abort();
-        setGeomLoading(false);
-        setGeomError(null);
-        setIsMinimized(false);
-      }
-    },
-    [zoneId, overlayVisible, geomImpact, geomLoading, loadImpactGeometries]
-  );
-
-  // Hỗ trợ đóng modal bằng phím Escape
-  useEffect(() => {
-    if (zoneId === null) return;
+    if (zoneId === null || isHidden) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -332,9 +233,9 @@ export default function FloodZoneDetailModal({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [zoneId]);
+  }, [zoneId, isHidden]);
 
-  if (zoneId === null) {
+  if (zoneId === null || isHidden) {
     return null;
   }
 
@@ -391,55 +292,7 @@ export default function FloodZoneDetailModal({
       ]
     : [];
 
-  const hasAnyOverlayActive = overlayVisible.roads || overlayVisible.buildings;
   const zoneTitle = props ? `Chi tiết vùng lũ ${props.code}` : `Chi tiết vùng lũ #${zoneId}`;
-
-  if (isMinimized) {
-    return (
-      <div className="flood-modal-overlay minimized" role="presentation">
-        <div
-          className="flood-modal-minimized-bar"
-          role="dialog"
-          aria-modal="false"
-          aria-label={zoneTitle}
-        >
-          <div className="flood-modal-minimized-info">
-            <Waves size={16} className="brand-icon" />
-            <strong>{props ? props.code : `Vùng lũ #${zoneId}`}</strong>
-            <span className="flood-modal-minimized-hint">
-              {[
-                overlayVisible.roads ? 'Đường ngập' : null,
-                overlayVisible.buildings ? 'Công trình ngập' : null,
-              ]
-                .filter(Boolean)
-                .join(' · ') || 'Đang xem bản đồ'}
-            </span>
-          </div>
-
-          <div className="flood-modal-minimized-actions">
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => setIsMinimized(false)}
-              title="Mở lại cửa sổ chi tiết"
-            >
-              <Maximize2 size={14} />
-              <span>Chi tiết</span>
-            </button>
-            <button
-              type="button"
-              className="icon-btn icon-btn-sm"
-              onClick={onClose}
-              aria-label="Đóng cửa sổ chi tiết"
-              title="Đóng và xóa lớp tác động (Esc)"
-            >
-              <X size={16} />
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div
@@ -485,15 +338,15 @@ export default function FloodZoneDetailModal({
           </div>
 
           <div className="flood-modal-header-actions">
-            {hasAnyOverlayActive && (
+            {onOpenAffectedArea && (
               <button
                 type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => setIsMinimized(true)}
-                title="Thu gọn cửa sổ để quan sát lớp tác động trên bản đồ"
+                className="btn btn-primary btn-sm"
+                onClick={() => onOpenAffectedArea(zoneId, props?.code)}
+                title="Ẩn hộp thoại và mở bảng xác định khu vực bị ảnh hưởng (UC005)"
               >
-                <Minimize2 size={14} />
-                <span>Xem bản đồ</span>
+                <Radar size={14} />
+                <span>Khu vực bị ảnh hưởng</span>
               </button>
             )}
             <button
@@ -773,83 +626,6 @@ export default function FloodZoneDetailModal({
                       <div className="impact-stat-sub">Điểm & khu vực công cộng</div>
                     </div>
                   </div>
-                </div>
-
-                {/* Bật/tắt lớp đối tượng bị tác động trên bản đồ (chỉ gọi include_geom=true khi bật) */}
-                <div className="flood-impact-map-controls">
-                  <div className="flood-impact-map-controls-main">
-                    <span className="flood-impact-map-label">
-                      <Layers size={15} />
-                      <span>Hiển thị trên bản đồ:</span>
-                    </span>
-
-                    <label
-                      className={`flood-impact-toggle ${
-                        impact.summary.total_affected_roads === 0 ? 'disabled' : ''
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={overlayVisible.roads}
-                        disabled={impact.summary.total_affected_roads === 0}
-                        onChange={() => handleToggleOverlayLayer('roads')}
-                      />
-                      <span className="impact-swatch road" aria-hidden="true" />
-                      <span>
-                        Đường ngập ({formatNumber(impact.summary.total_affected_roads, 0)})
-                      </span>
-                    </label>
-
-                    <label
-                      className={`flood-impact-toggle ${
-                        impact.summary.total_affected_buildings === 0 ? 'disabled' : ''
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={overlayVisible.buildings}
-                        disabled={impact.summary.total_affected_buildings === 0}
-                        onChange={() => handleToggleOverlayLayer('buildings')}
-                      />
-                      <span className="impact-swatch building" aria-hidden="true" />
-                      <span>
-                        Công trình ngập ({formatNumber(impact.summary.total_affected_buildings, 0)})
-                      </span>
-                    </label>
-
-                    {hasAnyOverlayActive && geomImpact && (
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm flood-impact-peek-btn"
-                        onClick={() => setIsMinimized(true)}
-                      >
-                        <Minimize2 size={13} />
-                        <span>Thu gọn để xem bản đồ</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {geomLoading && (
-                    <div className="flood-impact-map-status">
-                      <Loader2 size={14} className="spin" />
-                      <span>Đang tải hình học đối tượng tác động...</span>
-                    </div>
-                  )}
-
-                  {!geomLoading && geomError && (
-                    <div className="flood-impact-map-error">
-                      <AlertCircle size={14} />
-                      <span>{geomError}</span>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        onClick={() => void loadImpactGeometries(zoneId)}
-                      >
-                        <RefreshCw size={13} />
-                        <span>Thử lại</span>
-                      </button>
-                    </div>
-                  )}
                 </div>
 
                 {/* Thống kê phân nhóm theo fclass từ summary.by_fclass */}

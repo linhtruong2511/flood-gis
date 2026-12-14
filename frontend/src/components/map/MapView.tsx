@@ -17,10 +17,13 @@ import {
 } from '../../config/layers';
 import type {
   AffectedBuilding,
+  AffectedPoi,
   AffectedRoad,
   FloodImpactOverlayData,
   FloodZoneCollection,
   FloodZoneFeature,
+  NearbyBuilding,
+  NearbyPoi,
 } from '../../types/gis';
 import FloodZonesLayer, {
   FLOOD_SEVERITY_STYLES,
@@ -41,6 +44,31 @@ const FLOODED_BUILDING_STYLE: PathOptions = {
   opacity: 0.95,
   fillColor: '#14b8a6',
   fillOpacity: 0.6,
+};
+
+const FLOODED_POI_STYLE: PathOptions = {
+  color: '#1d4ed8',
+  weight: 2,
+  opacity: 0.95,
+  fillColor: '#3b82f6',
+  fillOpacity: 0.45,
+};
+
+const NEARBY_BUFFER_STYLE: PathOptions = {
+  color: '#d97706',
+  weight: 2,
+  dashArray: '6 5',
+  opacity: 0.9,
+  fillColor: '#fef3c7',
+  fillOpacity: 0.16,
+};
+
+const NEARBY_OBJECT_STYLE: PathOptions = {
+  color: '#b45309',
+  weight: 2,
+  opacity: 0.95,
+  fillColor: '#f59e0b',
+  fillOpacity: 0.55,
 };
 
 function formatImpactMetric(value: number | null | undefined, unit: string): string {
@@ -84,13 +112,19 @@ function formatRoadMeta(road: AffectedRoad): string {
   return (
     [
       road.maxspeed ? `${road.maxspeed} km/h` : null,
-      road.oneway === 'F' ? 'Một chiều' : null,
+      road.oneway === 'F' || road.oneway === 'T' ? 'Một chiều' : null,
       road.bridge === 'T' ? 'Cầu' : null,
       road.tunnel === 'T' ? 'Hầm' : null,
     ]
       .filter(Boolean)
       .join(' · ') || '—'
   );
+}
+
+function formatPoiSourceLabel(source: unknown): string {
+  if (source === 'poins') return 'Điểm (POI)';
+  if (source === 'poins_a') return 'Vùng (POI)';
+  return typeof source === 'string' && source ? source : '—';
 }
 
 interface FloodImpactOverlayLayerProps {
@@ -140,12 +174,104 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
     return features.length > 0 ? { type: 'FeatureCollection', features } : null;
   }, [impactOverlay]);
 
-  if (!impactOverlay || (!roadsCollection && !buildingsCollection)) {
+  const poisCollection = useMemo<FeatureCollection<Geometry, GeoJsonProperties> | null>(() => {
+    if (!impactOverlay?.visible.pois || !impactOverlay.pois?.length) return null;
+    const features: Feature<Geometry, GeoJsonProperties>[] = [];
+    impactOverlay.pois.forEach((poi: AffectedPoi, index: number) => {
+      if (!poi.geom_geojson) return;
+      features.push({
+        type: 'Feature',
+        id: `${poi.source}-${poi.id ?? index}`,
+        geometry: poi.geom_geojson,
+        properties: {
+          name: poi.name,
+          fclass: poi.fclass,
+          source: poi.source,
+          zoneCode: impactOverlay.zoneCode ?? `#${impactOverlay.zoneId}`,
+        },
+      });
+    });
+    return features.length > 0 ? { type: 'FeatureCollection', features } : null;
+  }, [impactOverlay]);
+
+  const bufferCollection = useMemo<FeatureCollection<Geometry, GeoJsonProperties> | null>(() => {
+    if (!impactOverlay?.visible.nearby || !impactOverlay.bufferGeoJson) return null;
+    return {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          id: `buffer-${impactOverlay.zoneId}-${impactOverlay.bufferM ?? 0}`,
+          geometry: impactOverlay.bufferGeoJson,
+          properties: {
+            bufferM: impactOverlay.bufferM ?? 0,
+            zoneCode: impactOverlay.zoneCode ?? `#${impactOverlay.zoneId}`,
+          },
+        },
+      ],
+    };
+  }, [impactOverlay]);
+
+  const nearbyCollection = useMemo<FeatureCollection<Geometry, GeoJsonProperties> | null>(() => {
+    if (!impactOverlay?.visible.nearby) return null;
+    const features: Feature<Geometry, GeoJsonProperties>[] = [];
+    (impactOverlay.nearbyBuildings ?? []).forEach((b: NearbyBuilding, index: number) => {
+      if (!b.geom_geojson) return;
+      features.push({
+        type: 'Feature',
+        id: `nearby-bldg-${b.id ?? index}`,
+        geometry: b.geom_geojson,
+        properties: {
+          kind: 'building',
+          name: b.name,
+          fclass: b.fclass,
+          bType: b.type,
+          distance_m: b.distance_m,
+          zoneCode: impactOverlay.zoneCode ?? `#${impactOverlay.zoneId}`,
+        },
+      });
+    });
+    (impactOverlay.nearbyPois ?? []).forEach((p: NearbyPoi, index: number) => {
+      if (!p.geom_geojson) return;
+      features.push({
+        type: 'Feature',
+        id: `nearby-poi-${p.source}-${p.id ?? index}`,
+        geometry: p.geom_geojson,
+        properties: {
+          kind: 'poi',
+          name: p.name,
+          fclass: p.fclass,
+          source: p.source,
+          distance_m: p.distance_m,
+          zoneCode: impactOverlay.zoneCode ?? `#${impactOverlay.zoneId}`,
+        },
+      });
+    });
+    return features.length > 0 ? { type: 'FeatureCollection', features } : null;
+  }, [impactOverlay]);
+
+  if (
+    !impactOverlay ||
+    (!roadsCollection &&
+      !buildingsCollection &&
+      !poisCollection &&
+      !bufferCollection &&
+      !nearbyCollection)
+  ) {
     return null;
   }
 
   return (
     <Pane name="flood-impact-overlay" style={{ zIndex: 450 }}>
+      {bufferCollection && (
+        <GeoJSON
+          key={`impact-buffer-${impactOverlay.zoneId}-${impactOverlay.bufferM ?? 0}`}
+          data={bufferCollection}
+          style={() => NEARBY_BUFFER_STYLE}
+          interactive={false}
+        />
+      )}
+
       {buildingsCollection && (
         <GeoJSON
           key={`impact-buildings-${impactOverlay.zoneId}-${buildingsCollection.features.length}`}
@@ -223,8 +349,90 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
           }}
         />
       )}
+
+      {poisCollection && (
+        <GeoJSON
+          key={`impact-pois-${impactOverlay.zoneId}-${poisCollection.features.length}`}
+          data={poisCollection}
+          style={() => FLOODED_POI_STYLE}
+          pointToLayer={(_feature: Feature<Geometry, GeoJsonProperties>, latlng: LatLng) =>
+            L.circleMarker(latlng, {
+              radius: 6,
+              color: '#1d4ed8',
+              weight: 2,
+              fillColor: '#60a5fa',
+              fillOpacity: 0.9,
+            })
+          }
+          onEachFeature={(feature: Feature<Geometry, GeoJsonProperties>, layer: Layer) => {
+            const p = (feature.properties ?? {}) as Record<string, unknown>;
+            const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'Không rõ tên';
+            const fclass = typeof p.fclass === 'string' && p.fclass ? p.fclass : '—';
+            const zoneCode = typeof p.zoneCode === 'string' ? p.zoneCode : '—';
+
+            layer.bindPopup(
+              () =>
+                buildImpactPopupElement(`Địa điểm ngập: ${name}`, [
+                  ['Vùng lũ', zoneCode],
+                  ['Phân loại (fclass)', fclass],
+                  ['Nguồn', formatPoiSourceLabel(p.source)],
+                ]),
+              { minWidth: 210, maxWidth: 300 }
+            );
+          }}
+        />
+      )}
+
+      {nearbyCollection && (
+        <GeoJSON
+          key={`impact-nearby-${impactOverlay.zoneId}-${impactOverlay.bufferM ?? 0}-${nearbyCollection.features.length}`}
+          data={nearbyCollection}
+          style={() => NEARBY_OBJECT_STYLE}
+          pointToLayer={(_feature: Feature<Geometry, GeoJsonProperties>, latlng: LatLng) =>
+            L.circleMarker(latlng, {
+              radius: 6,
+              color: '#b45309',
+              weight: 2,
+              fillColor: '#fbbf24',
+              fillOpacity: 0.9,
+            })
+          }
+          onEachFeature={(feature: Feature<Geometry, GeoJsonProperties>, layer: Layer) => {
+            const p = (feature.properties ?? {}) as Record<string, unknown>;
+            const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'Không rõ tên';
+            const fclass = typeof p.fclass === 'string' && p.fclass ? p.fclass : '—';
+            const dist = formatImpactMetric(
+              typeof p.distance_m === 'number' ? p.distance_m : null,
+              'm'
+            );
+            const zoneCode = typeof p.zoneCode === 'string' ? p.zoneCode : '—';
+            const titlePrefix = p.kind === 'poi' ? 'Địa điểm lân cận' : 'Công trình lân cận';
+
+            layer.bindPopup(
+              () =>
+                buildImpactPopupElement(`${titlePrefix}: ${name}`, [
+                  ['Vùng lũ', zoneCode],
+                  ['Phân loại (fclass)', fclass],
+                  ['Cách ranh giới ngập', dist],
+                ]),
+              { minWidth: 210, maxWidth: 300 }
+            );
+          }}
+        />
+      )}
     </Pane>
   );
+}
+
+function MapResizeObserver({ layoutSignal }: { layoutSignal: unknown }) {
+  const map = useMap();
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      map.invalidateSize();
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [map, layoutSignal]);
+  return null;
 }
 
 interface BoundsControllerProps {
@@ -340,6 +548,7 @@ export interface MapViewProps {
   focusedZoneId?: number | null;
   eventsById?: FloodEventLookup;
   impactOverlay?: FloodImpactOverlayData | null;
+  layoutSignal?: unknown;
   onOpenZoneDetail?: (zoneId: number) => void;
 }
 
@@ -350,6 +559,7 @@ export default function MapView({
   focusedZoneId = null,
   eventsById,
   impactOverlay = null,
+  layoutSignal,
   onOpenZoneDetail,
 }: MapViewProps) {
   const floodZoneCollection = useMemo<FloodZoneCollection | null>(() => {
@@ -400,6 +610,7 @@ export default function MapView({
         />
 
         <FloodImpactOverlayLayer impactOverlay={impactOverlay} />
+        <MapResizeObserver layoutSignal={layoutSignal} />
       </MapContainer>
 
       <FloodSeverityLegend />

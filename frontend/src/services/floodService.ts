@@ -67,6 +67,10 @@ export async function fetchFloodZoneImpact(
   if (options?.offset !== undefined) {
     params.offset = options.offset;
   }
+  const bufferM = options?.bufferM ?? options?.buffer_m;
+  if (bufferM !== undefined) {
+    params.buffer_m = bufferM;
+  }
   const { data } = await api.get<FloodZoneImpact>(`/flood/zone/${zoneId}/impact/`, {
     params,
     signal,

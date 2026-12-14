@@ -1,9 +1,11 @@
 from datetime import datetime, timezone as dt_timezone
 import json
 import logging
+import math
 
 from django.contrib.gis.db.models.functions import (
     Area,
+    Distance,
     Intersection,
     Length,
     MakeValid,
@@ -22,6 +24,7 @@ from .models import FloodZone
 logger = logging.getLogger(__name__)
 
 IMPACT_CACHE_TIMEOUT_SECONDS = 300
+MAX_BUFFER_M = 5000.0
 _NON_CRITICAL_RANK = 999
 
 CRITICAL_ROAD_FCLASS_RANKS: dict[str, int] = {
@@ -316,17 +319,19 @@ def _get_affected_buildings(
 
 def _get_affected_pois(
     zone: FloodZone,
+    include_geom: bool,
     limit: int | None,
     offset: int,
 ) -> tuple[int, dict[str, dict[str, int | float]], list[dict]]:
     """Lấy danh sách địa điểm (POI điểm và vùng) nằm trong vùng ngập và thống kê theo fclass."""
-    raw_pois: list[tuple[int, Pois | PoisA, str]] = [
-        (source_idx, poi, model._meta.db_table)
-        for source_idx, model in enumerate((Pois, PoisA))
-        for poi in model.objects.filter(geom__intersects=zone.geom)
-        .defer("geom")
-        .order_by("gid")
-    ]
+    raw_pois: list[tuple[int, Pois | PoisA, str]] = []
+    for source_idx, model in enumerate((Pois, PoisA)):
+        qs = model.objects.filter(geom__intersects=zone.geom).order_by("gid")
+        if not include_geom:
+            qs = qs.defer("geom")
+        for poi in qs:
+            raw_pois.append((source_idx, poi, model._meta.db_table))
+
     raw_pois.sort(key=_poi_sort_key)
     by_fclass = _build_fclass_summary(
         [(poi.fclass, None) for _, poi, _ in raw_pois],
@@ -342,10 +347,150 @@ def _get_affected_pois(
             "fclass": poi.fclass,
             "name": poi.name,
             "source": source_table,
+            "geom_geojson": (
+                json.loads(poi.geom.geojson)
+                if include_geom and poi.geom
+                else None
+            ),
         }
         for _, poi, source_table in paged_pois
     ]
     return len(raw_pois), by_fclass, items
+
+
+def _nearby_building_sort_key(item: tuple[Buildings, float]) -> tuple:
+    """Sắp xếp công trình lân cận theo khoảng cách tăng dần, sau đó ưu tiên công trình trọng yếu có tên."""
+    building, distance_m = item
+    rank = _get_fclass_rank(building.fclass, CRITICAL_FACILITY_FCLASS_RANKS)
+    if rank is None:
+        rank = _get_fclass_rank(building.type, CRITICAL_FACILITY_FCLASS_RANKS)
+    return (
+        distance_m,
+        rank is None,
+        not _has_name(building.name),
+        rank if rank is not None else _NON_CRITICAL_RANK,
+        building.gid,
+    )
+
+
+def _nearby_poi_sort_key(entry: tuple[int, Pois | PoisA, str, float]) -> tuple:
+    """Sắp xếp địa điểm lân cận theo khoảng cách tăng dần, sau đó ưu tiên POI trọng yếu có tên."""
+    source_idx, poi, _, distance_m = entry
+    rank = _get_fclass_rank(poi.fclass, CRITICAL_FACILITY_FCLASS_RANKS)
+    return (
+        distance_m,
+        rank is None,
+        not _has_name(poi.name),
+        rank if rank is not None else _NON_CRITICAL_RANK,
+        (poi.name or "").strip().lower(),
+        source_idx,
+        poi.gid,
+    )
+
+
+def _get_nearby_buildings(
+    zone: FloodZone,
+    zone_geo_3405,
+    buffer_geo_4326,
+    buffer_m: float,
+    include_geom: bool,
+    limit: int | None,
+    offset: int,
+) -> tuple[int, list[dict]]:
+    """Lấy danh sách công trình nằm ngoài vùng ngập nhưng trong khoảng lân cận buffer_m (m)."""
+    qs = (
+        Buildings.objects.filter(geom__intersects=buffer_geo_4326)
+        .exclude(geom__intersects=zone.geom)
+        .annotate(
+            distance_to_zone=Distance(
+                MakeValid(Transform("geom", 3405)), zone_geo_3405
+            )
+        )
+    )
+    if not include_geom:
+        qs = qs.defer("geom")
+
+    valid_nearby: list[tuple[Buildings, float]] = []
+    for building in qs:
+        dist_obj = getattr(building, "distance_to_zone", None)
+        if dist_obj is None:
+            continue
+        distance_m = round(dist_obj.m, 2)
+        if distance_m <= 0 or distance_m > buffer_m:
+            continue
+        valid_nearby.append((building, distance_m))
+
+    valid_nearby.sort(key=_nearby_building_sort_key)
+    paged = _slice_items(valid_nearby, limit=limit, offset=offset)
+    items = [
+        {
+            "id": building.osm_id,
+            "code": building.code,
+            "fclass": building.fclass,
+            "name": building.name,
+            "type": building.type,
+            "distance_m": distance_m,
+            "geom_geojson": (
+                json.loads(building.geom.geojson)
+                if include_geom and building.geom
+                else None
+            ),
+        }
+        for building, distance_m in paged
+    ]
+    return len(valid_nearby), items
+
+
+def _get_nearby_pois(
+    zone: FloodZone,
+    zone_geo_3405,
+    buffer_geo_4326,
+    buffer_m: float,
+    include_geom: bool,
+    limit: int | None,
+    offset: int,
+) -> tuple[int, list[dict]]:
+    """Lấy danh sách POI nằm ngoài vùng ngập nhưng trong khoảng lân cận buffer_m (m)."""
+    raw_nearby: list[tuple[int, Pois | PoisA, str, float]] = []
+    for source_idx, model in enumerate((Pois, PoisA)):
+        qs = (
+            model.objects.filter(geom__intersects=buffer_geo_4326)
+            .exclude(geom__intersects=zone.geom)
+            .annotate(
+                distance_to_zone=Distance(Transform("geom", 3405), zone_geo_3405)
+            )
+            .order_by("gid")
+        )
+        if not include_geom:
+            qs = qs.defer("geom")
+        for poi in qs:
+            dist_obj = getattr(poi, "distance_to_zone", None)
+            if dist_obj is None:
+                continue
+            distance_m = round(dist_obj.m, 2)
+            if distance_m <= 0 or distance_m > buffer_m:
+                continue
+            raw_nearby.append((source_idx, poi, model._meta.db_table, distance_m))
+
+    raw_nearby.sort(key=_nearby_poi_sort_key)
+    paged = _slice_items(raw_nearby, limit=limit, offset=offset)
+    items = [
+        {
+            "id": poi.osm_id,
+            "code": poi.code,
+            "fclass": poi.fclass,
+            "name": poi.name,
+            "source": source_table,
+            "distance_m": distance_m,
+            "geom_geojson": (
+                json.loads(poi.geom.geojson)
+                if include_geom and poi.geom
+                else None
+            ),
+        }
+        for _, poi, source_table, distance_m in paged
+    ]
+    return len(raw_nearby), items
 
 
 def _build_impact_cache_key(
@@ -354,6 +499,7 @@ def _build_impact_cache_key(
     include_geom: bool,
     limit: int | None,
     offset: int,
+    buffer_m: float = 0.0,
 ) -> str:
     """Tạo khóa cache theo vùng ngập, thời điểm cập nhật và tham số truy vấn."""
     updated_part = (
@@ -362,12 +508,14 @@ def _build_impact_cache_key(
         else updated_at.isoformat()
     )
     limit_part = "all" if limit is None else str(limit)
+    buffer_part = f"{round(float(buffer_m), 2):g}"
     return (
-        f"flood_zone_impact:v2:zone={zone_id}"
+        f"flood_zone_impact:v3:zone={zone_id}"
         f":updated={updated_part}"
         f":geom={int(bool(include_geom))}"
         f":limit={limit_part}"
         f":offset={offset}"
+        f":buffer={buffer_part}"
     )
 
 
@@ -376,17 +524,24 @@ def get_flood_zone_spatial_impact(
     include_geom: bool = True,
     limit: int | None = None,
     offset: int = 0,
+    buffer_m: float = 0.0,
 ):
     """Tính toán tác động của 1 vùng ngập (có cache theo zone.id, updated_at và tham số).
 
-    - include_geom=True (mặc định): trả kèm GeoJSON đoạn đường/phần công trình bị ngập.
+    - include_geom=True (mặc định): trả kèm GeoJSON đoạn đường/phần công trình/POI bị ngập và vùng đệm.
     - include_geom=False: bỏ qua Transform sang 4326 và serialize GeoJSON để giảm payload.
     - limit/offset: phân trang các danh sách đối tượng nhưng giữ nguyên số tổng hợp summary.
+    - buffer_m: khoảng lân cận (m, >= 0) để liệt kê công trình/POI gần ranh giới vùng ngập.
     """
     if offset < 0:
         raise ValueError("offset must be >= 0")
     if limit is not None and limit < 0:
         raise ValueError("limit must be >= 0")
+    normalized_buffer_m = round(float(buffer_m), 2)
+    if not math.isfinite(normalized_buffer_m) or normalized_buffer_m < 0:
+        raise ValueError("buffer_m must be >= 0")
+    if normalized_buffer_m > MAX_BUFFER_M:
+        raise ValueError(f"buffer_m must be <= {int(MAX_BUFFER_M)}")
 
     cache_key = None
     if zone.id is not None and zone.updated_at is not None:
@@ -396,6 +551,7 @@ def get_flood_zone_spatial_impact(
             include_geom=include_geom,
             limit=limit,
             offset=offset,
+            buffer_m=normalized_buffer_m,
         )
         cached_result = cache.get(cache_key)
         if cached_result is not None:
@@ -422,8 +578,38 @@ def get_flood_zone_spatial_impact(
         zone, zone_geo_3405, include_geom=include_geom, limit=limit, offset=offset
     )
     total_pois, pois_by_fclass, affected_pois = _get_affected_pois(
-        zone, limit=limit, offset=offset
+        zone, include_geom=include_geom, limit=limit, offset=offset
     )
+
+    total_nearby_buildings = 0
+    nearby_buildings: list[dict] = []
+    total_nearby_pois = 0
+    nearby_pois: list[dict] = []
+    buffer_geojson = None
+
+    if normalized_buffer_m > 0:
+        buffer_geo_3405 = zone_geo_3405.buffer(normalized_buffer_m)
+        buffer_geo_4326 = buffer_geo_3405.transform(4326, clone=True)
+        if include_geom:
+            buffer_geojson = json.loads(buffer_geo_4326.geojson)
+        total_nearby_buildings, nearby_buildings = _get_nearby_buildings(
+            zone,
+            zone_geo_3405,
+            buffer_geo_4326,
+            buffer_m=normalized_buffer_m,
+            include_geom=include_geom,
+            limit=limit,
+            offset=offset,
+        )
+        total_nearby_pois, nearby_pois = _get_nearby_pois(
+            zone,
+            zone_geo_3405,
+            buffer_geo_4326,
+            buffer_m=normalized_buffer_m,
+            include_geom=include_geom,
+            limit=limit,
+            offset=offset,
+        )
 
     result = {
         "summary": {
@@ -433,6 +619,9 @@ def get_flood_zone_spatial_impact(
             "total_affected_buildings": total_buildings,
             "total_flooded_buildings_area_m2": total_building_area_m2,
             "total_affected_pois": total_pois,
+            "buffer_m": normalized_buffer_m,
+            "total_nearby_buildings": total_nearby_buildings,
+            "total_nearby_pois": total_nearby_pois,
             "by_fclass": {
                 "roads": roads_by_fclass,
                 "buildings": buildings_by_fclass,
@@ -442,6 +631,9 @@ def get_flood_zone_spatial_impact(
         "affected_roads": affected_roads,
         "affected_buildings": affected_buildings,
         "affected_pois": affected_pois,
+        "nearby_buildings": nearby_buildings,
+        "nearby_pois": nearby_pois,
+        "buffer_geojson": buffer_geojson,
     }
     if cache_key is not None:
         cache.set(cache_key, result, timeout=IMPACT_CACHE_TIMEOUT_SECONDS)

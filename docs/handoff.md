@@ -1,25 +1,18 @@
 # Handoff - Phiên làm việc gần nhất
 
-## Thời gian: 2026-12-14 (cập nhật)
+## Thời gian: 2026-12-14 (cập nhật UC005)
 
 ## Những gì đã thực hiện
-- Xử lý bài toán giao cắt 2D nhầm đối tượng cầu/đường trên cao trong API `/api/v1/flood/zone/<id>/impact/` (theo Phương án A):
-  - Cập nhật [`backend/app/flood/services.py`](backend/app/flood/services.py): loại trừ cầu (`exclude(bridge="T")`) trong `_get_affected_roads`, thêm cờ cảnh báo `is_elevated_warning` (`layer > 0`), trường `layer` trên từng item đường, trường `summary.elevated_warning_roads`, và nâng prefix cache key lên `flood_zone_impact:v2:`.
-  - Bổ sung unit test `test_impact_excludes_bridges_and_flags_elevated_layer_roads` trong [`backend/app/flood/tests.py`](backend/app/flood/tests.py).
-  - Cập nhật [`frontend/src/types/gis.ts`](frontend/src/types/gis.ts), [`frontend/src/components/map/FloodZoneDetailModal.tsx`](frontend/src/components/map/FloodZoneDetailModal.tsx), và [`frontend/src/index.css`](frontend/src/index.css) để hiển thị banner cảnh báo khi `elevated_warning_roads > 0` và badge `Trên cao (layer X) · Chưa chắc ngập` cho từng tuyến đường có `layer > 0` (cũng hỗ trợ hiển thị `Một chiều` cho cả `oneway === 'F'` và `'T'`).
-- Kiểm tra lại vùng lũ `FZ-AOI03-0457`: đã loại bỏ `Cầu Nhật Tân` và `Cầu Nhật Tân (Làn xe máy)` (`total_affected_roads` còn 6 tuyến `track`, `806.75 m`).
-- Đã chạy kiểm tra backend (`manage.py check`, `manage.py test flood` — 23 tests pass) trong Docker và `npm --prefix frontend run build` (`tsc --noEmit && vite build`) thành công.
-- Chạy xong **Baseline `T001`–`T008`** qua `.harness` trên nhánh `harness-run` (toàn bộ `T001`–`T008` đã `done` ở attempt 1; `T009` đã bị ngắt ở giây thứ 12 trước khi chỉnh sửa file để nâng cấp harness).
-- Nâng cấp `.harness/` theo kiến trúc **Portable + Code-Only + Automated Sensors**:
-  - Tạo [`.harness/sensors.js`](.harness/sensors.js) (độc lập dự án) hỗ trợ `off_limits`, `diff_sanity`, và `command` sensors kích hoạt theo thay đổi file (`when.paths`), `task.sensors`, hoặc `always`, phân biệt `onFail: "retry"` (đẩy lỗi về `buildRetryPrompt` cho agent sửa lại) và `onFail: "block"` (dừng báo người dùng khi thiếu hạ tầng như Docker).
-  - Cập nhật [`.harness/snapshot.js`](.harness/snapshot.js) nhận `ignorePatterns` từ `config.snapshot.ignore` (`node_modules`, `.git`, `__pycache__`, `dist`, `.harness/logs/`).
-  - Cập nhật [`.harness/agy-cli.js`](.harness/agy-cli.js) và [`.harness/claude-cli.js`](.harness/claude-cli.js) hỗ trợ `setOverrides({ model, effort })` theo từng task, kiểm tra `forbiddenTools`, và ghi `usage`.
-  - Cập nhật [`.harness/run.js`](.harness/run.js), [`.harness/system.md`](.harness/system.md), [`.harness/schemas/tasks.schema.json`](.harness/schemas/tasks.schema.json), [`.harness/schemas/agent-output.schema.json`](.harness/schemas/agent-output.schema.json) theo cơ chế code-only + lưu `usage` và `verify.sensors` vào `.harness/task_runs.json`.
-  - Cấu hình rule/sensor riêng cho dự án này trong [`.harness/config.js`](.harness/config.js) và bổ sung `context_files`, `sensors`, `effort` cho `T009`–`T015` trong [`.harness/tasks.json`](.harness/tasks.json).
-  - Ghi chú `-w /app/app` cho container `api` trong [`docs/architecture.md`](docs/architecture.md).
+- Chuyển khối điều khiển lớp tác động bản đồ từ [`FloodZoneDetailModal.tsx`](frontend/src/components/map/FloodZoneDetailModal.tsx) sang tính năng **UC005 - Xác định khu vực bị ảnh hưởng** theo Phương án 1:
+  - **Backend ([`backend/app/flood/services.py`](backend/app/flood/services.py), [`backend/app/flood/views.py`](backend/app/flood/views.py), [`backend/app/flood/tests.py`](backend/app/flood/tests.py))**:
+    - Mở rộng `GET /api/v1/flood/zone/<id>/impact/` hỗ trợ query param `buffer_m` (`0` đến `5000` m), tính `nearby_buildings` và `nearby_pois` kèm `distance_m` tới ranh giới vùng ngập bằng PostGIS `Distance(..., zone_geo_3405)`.
+    - Bổ sung `geom_geojson` cho `affected_pois` và `buffer_geojson` khi `include_geom=true`; nâng prefix cache key lên `flood_zone_impact:v3:`.
+    - Bổ sung 2 unit test (`test_impact_buffer_m_returns_nearby_facilities_with_distance_and_poi_geom`, `test_impact_invalid_buffer_m_returns_400`); toàn bộ `manage.py check` và `manage.py test flood` (25 tests) đã pass trong Docker.
+  - **Frontend ([`AffectedAreaPanel.tsx`](frontend/src/components/map/AffectedAreaPanel.tsx), [`FloodZoneDetailModal.tsx`](frontend/src/components/map/FloodZoneDetailModal.tsx), [`MapPage.tsx`](frontend/src/pages/MapPage.tsx), [`MapView.tsx`](frontend/src/components/map/MapView.tsx), [`floodService.ts`](frontend/src/services/floodService.ts), [`gis.ts`](frontend/src/types/gis.ts), [`index.css`](frontend/src/index.css))**:
+    - Gắn nút **"Khu vực bị ảnh hưởng"** lên header của `FloodZoneDetailModal.tsx` và gỡ bỏ khối `.flood-impact-map-controls` / chế độ `isMinimized` khỏi modal.
+    - Khi bấm **"Khu vực bị ảnh hưởng"**, modal chi tiết ẩn đi và mở `AffectedAreaPanel` ở bên phải bản đồ với ô input khoảng lân cận (m, có validate lỗi nhập âm/sai định dạng), các checkbox chọn đối tượng (`Đường ngập`, `Công trình ngập`, `Địa điểm POI`, `Lân cận`), thông báo lớp `Đơn vị hành chính` chưa có dữ liệu nền, và đồng bộ tô nổi bật đối tượng + vòng đệm buffer lên `MapView.tsx`.
+    - Chạy `npm --prefix frontend run build` (`tsc --noEmit && vite build`) thành công.
 
 ## Lưu ý cho phiên tiếp theo
-- Kiểm tra kết quả chạy thử `T009` thành công với cấu hình harness mới (`node .harness/run.js --only T009`, commit `64138ba`, thời gian 86s, `commands_run: []`, sensors `off-limits`, `diff-sanity`, `frontend-build` đều `ok`, `in: 53,088` / `out: 13,963` / `cache_read: 93,328` tokens).
-- Bổ sung giao diện web local portable cho `.harness/` ([`.harness/ui.js`](.harness/ui.js), [`.harness/ui/index.html`](.harness/ui/index.html), script `npm --prefix .harness run ui` tại `http://127.0.0.1:4310`) để theo dõi tiến độ task, timeline từng bước trong `.jsonl`, token usage, kết quả sensor, git diff và điều khiển runner / `human_notes`.
-- Hiện nhánh `harness-run` đang có tiến trình `run.js` chạy bên ngoài từ `T010` trở đi (`T010` đã pass tất cả 5 sensor).
-- Đảm bảo Docker services (`db`, `api`) đang chạy trước các task backend `T010`–`T013`.
+- Chú ý dữ liệu lớp `Đơn vị hành chính` (`administrative_units`) hiện chưa bật model/API trong `backend/app/basemap/`; nếu kích hoạt về sau cần bổ sung thống kê diện tích/tỷ lệ ngập theo đơn vị hành chính vào `services.py` và `AffectedAreaPanel.tsx`.
+- Kiểm tra trực quan trên trình duyệt tại `http://localhost:5173` với một vùng lũ thực tế để xác nhận trải nghiệm responsive và vòng đệm buffer.

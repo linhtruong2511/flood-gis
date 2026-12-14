@@ -1294,3 +1294,80 @@ class FloodZoneImpactAPITest(APITestCase):
         third_resp = self.client.get(url, params)
         self.assertEqual(third_resp.status_code, status.HTTP_200_OK)
         self.assertEqual(third_resp.json()["summary"]["total_affected_roads"], 4)
+
+    def test_impact_buffer_m_returns_nearby_facilities_with_distance_and_poi_geom(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+        # Công trình ngoài vùng ngập nhưng nằm sát mép phải (cách ~55 m)
+        Buildings.objects.create(
+            osm_id="604",
+            name="Nha lan can",
+            code=1500,
+            fclass="school",
+            type="public",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.8105, 21.004, 105.8110, 21.005)), srid=4326
+            ),
+        )
+        # Công trình nằm rất xa (> 1000 m)
+        Buildings.objects.create(
+            osm_id="605",
+            name="Nha o xa",
+            code=1500,
+            fclass="residential",
+            type="house",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.8250, 21.004, 105.8255, 21.005)), srid=4326
+            ),
+        )
+        # POI ngoài vùng ngập cách mép phải ~104 m
+        Pois.objects.create(
+            osm_id="705",
+            name="Tram y te lan can",
+            code=2005,
+            fclass="clinic",
+            geom=Point(105.8110, 21.005, srid=4326),
+        )
+
+        url = reverse("floodzone-impact", kwargs={"pk": self.zone.pk})
+
+        # Không truyền buffer_m: không trả đối tượng lân cận
+        no_buf_resp = self.client.get(url, {"include_geom": "true"})
+        self.assertEqual(no_buf_resp.status_code, status.HTTP_200_OK)
+        no_buf_data = no_buf_resp.json()
+        self.assertEqual(no_buf_data["summary"]["buffer_m"], 0.0)
+        self.assertEqual(no_buf_data["summary"]["total_nearby_buildings"], 0)
+        self.assertEqual(no_buf_data["summary"]["total_nearby_pois"], 0)
+        self.assertEqual(no_buf_data["nearby_buildings"], [])
+        self.assertEqual(no_buf_data["nearby_pois"], [])
+        self.assertIsNone(no_buf_data["buffer_geojson"])
+        for poi in no_buf_data["affected_pois"]:
+            self.assertIsInstance(poi["geom_geojson"], dict)
+
+        # Truyền buffer_m=200: lấy công trình & POI gần ranh giới trong phạm vi 200 m
+        buf_resp = self.client.get(url, {"include_geom": "true", "buffer_m": "200"})
+        self.assertEqual(buf_resp.status_code, status.HTTP_200_OK)
+        buf_data = buf_resp.json()
+        self.assertEqual(buf_data["summary"]["buffer_m"], 200.0)
+        self.assertEqual(buf_data["summary"]["total_nearby_buildings"], 1)
+        self.assertEqual(buf_data["summary"]["total_nearby_pois"], 1)
+        self.assertIsInstance(buf_data["buffer_geojson"], dict)
+
+        nearby_b = buf_data["nearby_buildings"][0]
+        self.assertEqual(nearby_b["id"], "604")
+        self.assertGreater(nearby_b["distance_m"], 0)
+        self.assertLessEqual(nearby_b["distance_m"], 200)
+        self.assertIsInstance(nearby_b["geom_geojson"], dict)
+
+        nearby_p = buf_data["nearby_pois"][0]
+        self.assertEqual(nearby_p["id"], "705")
+        self.assertGreater(nearby_p["distance_m"], 0)
+        self.assertLessEqual(nearby_p["distance_m"], 200)
+        self.assertIsInstance(nearby_p["geom_geojson"], dict)
+
+    def test_impact_invalid_buffer_m_returns_400(self):
+        url = reverse("floodzone-impact", kwargs={"pk": self.zone.pk})
+        for invalid_val in ("-10", "abc", "5001", "nan", "inf"):
+            resp = self.client.get(url, {"buffer_m": invalid_val})
+            self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)

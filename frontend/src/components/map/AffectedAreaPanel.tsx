@@ -1,0 +1,602 @@
+import axios from 'axios';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Building2,
+  Info,
+  Layers,
+  Loader2,
+  MapPin,
+  Radar,
+  RefreshCw,
+  Route,
+  Search,
+  X,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { fetchFloodZoneImpact } from '../../services/floodService';
+import type {
+  FloodImpactOverlayData,
+  FloodImpactOverlayVisibility,
+  FloodZoneImpact,
+} from '../../types/gis';
+
+export interface AffectedAreaPanelProps {
+  zoneId: number | null;
+  zoneCode?: string;
+  onBackToDetail: () => void;
+  onClose: () => void;
+  onImpactOverlayChange: (overlay: FloodImpactOverlayData | null) => void;
+}
+
+type PanelTabKey = 'roads' | 'buildings' | 'pois' | 'nearby';
+
+const MAX_BUFFER_METERS = 5000;
+
+function formatNumber(value: number | null | undefined, maxFractionDigits = 2): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  return value.toLocaleString('vi-VN', { maximumFractionDigits: maxFractionDigits });
+}
+
+function formatPoiSource(source: string): string {
+  if (source === 'poins') return 'Điểm (POI)';
+  if (source === 'poins_a') return 'Vùng (POI)';
+  return source || '—';
+}
+
+function extractErrorMessage(err: unknown, fallback: string): string {
+  if (axios.isAxiosError<{ detail?: string; buffer_m?: string | string[] }>(err)) {
+    const bufferErr = err.response?.data?.buffer_m;
+    if (Array.isArray(bufferErr) && bufferErr.length > 0) {
+      return bufferErr[0];
+    }
+    if (typeof bufferErr === 'string' && bufferErr) {
+      return bufferErr;
+    }
+    return err.response?.data?.detail || err.message || fallback;
+  }
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  return fallback;
+}
+
+export default function AffectedAreaPanel({
+  zoneId,
+  zoneCode,
+  onBackToDetail,
+  onClose,
+  onImpactOverlayChange,
+}: AffectedAreaPanelProps) {
+  const [bufferInput, setBufferInput] = useState('');
+  const [bufferError, setBufferError] = useState<string | null>(null);
+  const [appliedBufferM, setAppliedBufferM] = useState(0);
+
+  const [impact, setImpact] = useState<FloodZoneImpact | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [overlayVisible, setOverlayVisible] = useState<FloodImpactOverlayVisibility>({
+    roads: true,
+    buildings: true,
+    pois: false,
+    nearby: false,
+  });
+  const [activeTab, setActiveTab] = useState<PanelTabKey>('roads');
+
+  const controllerRef = useRef<AbortController | null>(null);
+  const onImpactOverlayChangeRef = useRef(onImpactOverlayChange);
+  onImpactOverlayChangeRef.current = onImpactOverlayChange;
+
+  const loadAffectedArea = useCallback(async (targetZoneId: number, bufferM: number) => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const data = await fetchFloodZoneImpact(
+        targetZoneId,
+        { includeGeom: true, bufferM },
+        controller.signal
+      );
+      if (controller.signal.aborted) return;
+      setImpact(data);
+      setAppliedBufferM(bufferM);
+    } catch (err) {
+      if (controller.signal.aborted || axios.isCancel(err)) return;
+      setError(extractErrorMessage(err, 'Không thể xác định khu vực bị ảnh hưởng'));
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (zoneId === null) {
+      controllerRef.current?.abort();
+      setImpact(null);
+      setError(null);
+      setLoading(false);
+      setBufferInput('');
+      setBufferError(null);
+      setAppliedBufferM(0);
+      setOverlayVisible({ roads: true, buildings: true, pois: false, nearby: false });
+      setActiveTab('roads');
+      onImpactOverlayChangeRef.current(null);
+      return;
+    }
+
+    setBufferInput('');
+    setBufferError(null);
+    setAppliedBufferM(0);
+    setOverlayVisible({ roads: true, buildings: true, pois: false, nearby: false });
+    setActiveTab('roads');
+    void loadAffectedArea(zoneId, 0);
+
+    return () => {
+      controllerRef.current?.abort();
+      onImpactOverlayChangeRef.current(null);
+    };
+  }, [zoneId, loadAffectedArea]);
+
+  useEffect(() => {
+    const hasAnyOverlay =
+      overlayVisible.roads ||
+      overlayVisible.buildings ||
+      overlayVisible.pois ||
+      overlayVisible.nearby;
+
+    if (zoneId === null || !impact || !hasAnyOverlay) {
+      onImpactOverlayChangeRef.current(null);
+      return;
+    }
+
+    onImpactOverlayChangeRef.current({
+      zoneId,
+      zoneCode,
+      roads: impact.affected_roads,
+      buildings: impact.affected_buildings,
+      pois: impact.affected_pois,
+      nearbyBuildings: impact.nearby_buildings ?? [],
+      nearbyPois: impact.nearby_pois ?? [],
+      bufferGeoJson: impact.buffer_geojson ?? null,
+      bufferM: appliedBufferM,
+      visible: overlayVisible,
+    });
+  }, [zoneId, zoneCode, impact, overlayVisible, appliedBufferM]);
+
+  const handleToggleLayer = useCallback((layerKey: keyof FloodImpactOverlayVisibility) => {
+    setOverlayVisible((prev) => ({
+      ...prev,
+      [layerKey]: !prev[layerKey],
+    }));
+  }, []);
+
+  const handleSubmitDetermine = useCallback(
+    (event: FormEvent) => {
+      event.preventDefault();
+      if (zoneId === null) return;
+
+      const trimmed = bufferInput.trim();
+      if (trimmed === '') {
+        setBufferError(null);
+        setOverlayVisible((prev) => ({ ...prev, nearby: false }));
+        if (activeTab === 'nearby') {
+          setActiveTab('roads');
+        }
+        void loadAffectedArea(zoneId, 0);
+        return;
+      }
+
+      const normalized = trimmed.replace(',', '.');
+      const parsed = Number(normalized);
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        setBufferError('Khoảng lân cận phải là số lớn hơn hoặc bằng 0.');
+        return;
+      }
+      if (parsed > MAX_BUFFER_METERS) {
+        setBufferError(`Khoảng lân cận tối đa là ${formatNumber(MAX_BUFFER_METERS, 0)} m.`);
+        return;
+      }
+
+      setBufferError(null);
+      const roundedBuffer = Math.round(parsed * 100) / 100;
+      if (roundedBuffer > 0) {
+        setOverlayVisible((prev) => ({ ...prev, nearby: true }));
+        setActiveTab('nearby');
+      } else {
+        setOverlayVisible((prev) => ({ ...prev, nearby: false }));
+      }
+      void loadAffectedArea(zoneId, roundedBuffer);
+    },
+    [zoneId, bufferInput, activeTab, loadAffectedArea]
+  );
+
+  const nearbyCount = useMemo(() => {
+    const bCount = impact?.nearby_buildings?.length ?? 0;
+    const pCount = impact?.nearby_pois?.length ?? 0;
+    return bCount + pCount;
+  }, [impact]);
+
+  if (zoneId === null) {
+    return null;
+  }
+
+  const roads = impact?.affected_roads ?? [];
+  const buildings = impact?.affected_buildings ?? [];
+  const pois = impact?.affected_pois ?? [];
+  const nearbyBuildings = impact?.nearby_buildings ?? [];
+  const nearbyPois = impact?.nearby_pois ?? [];
+
+  return (
+    <aside className="affected-panel" aria-label="Xác định khu vực bị ảnh hưởng">
+      <div className="affected-panel-header">
+        <div className="affected-panel-title-wrap">
+          <Radar size={18} className="brand-icon" />
+          <div>
+            <h2>Khu vực bị ảnh hưởng</h2>
+            <p className="affected-panel-subtitle">
+              Vùng lũ {zoneCode || `#${zoneId}`}
+            </p>
+          </div>
+        </div>
+
+        <div className="affected-panel-header-actions">
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={onBackToDetail}
+            title="Quay lại cửa sổ chi tiết vùng lũ"
+          >
+            <ArrowLeft size={14} />
+            <span>Chi tiết</span>
+          </button>
+          <button
+            type="button"
+            className="icon-btn icon-btn-sm"
+            onClick={onClose}
+            aria-label="Đóng bảng khu vực bị ảnh hưởng"
+            title="Đóng và xóa lớp tác động"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      </div>
+
+      <div className="affected-panel-body">
+        <form className="affected-buffer-form" onSubmit={handleSubmitDetermine} noValidate>
+          <label htmlFor="affected-buffer-input" className="affected-form-label">
+            Khoảng lân cận (mét, không bắt buộc)
+          </label>
+          <div className="affected-buffer-row">
+            <input
+              id="affected-buffer-input"
+              type="text"
+              inputMode="decimal"
+              className={`affected-buffer-input ${bufferError ? 'has-error' : ''}`}
+              value={bufferInput}
+              onChange={(e) => {
+                setBufferInput(e.target.value);
+                if (bufferError) setBufferError(null);
+              }}
+              placeholder="Ví dụ: 100 (để trống nếu chỉ xét ngập)"
+            />
+            <button type="submit" className="btn btn-primary btn-sm" disabled={loading}>
+              {loading ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
+              <span>Xác định</span>
+            </button>
+          </div>
+          {bufferError && (
+            <div className="affected-input-error" role="alert">
+              <AlertCircle size={13} />
+              <span>{bufferError}</span>
+            </div>
+          )}
+        </form>
+
+        {/* Bộ checkbox chọn các đối tượng bị tác động hiển thị trên bản đồ */}
+        <div className="flood-impact-map-controls">
+          <div className="flood-impact-map-label">
+            <Layers size={15} />
+            <span>Đối tượng bị tác động hiển thị trên bản đồ:</span>
+          </div>
+
+          <div className="affected-checkbox-grid">
+            <label
+              className={`flood-impact-toggle ${roads.length === 0 ? 'disabled' : ''}`}
+            >
+              <input
+                type="checkbox"
+                checked={overlayVisible.roads}
+                disabled={roads.length === 0}
+                onChange={() => handleToggleLayer('roads')}
+              />
+              <span className="impact-swatch road" aria-hidden="true" />
+              <span>Đường ngập ({formatNumber(roads.length, 0)})</span>
+            </label>
+
+            <label
+              className={`flood-impact-toggle ${buildings.length === 0 ? 'disabled' : ''}`}
+            >
+              <input
+                type="checkbox"
+                checked={overlayVisible.buildings}
+                disabled={buildings.length === 0}
+                onChange={() => handleToggleLayer('buildings')}
+              />
+              <span className="impact-swatch building" aria-hidden="true" />
+              <span>Công trình ngập ({formatNumber(buildings.length, 0)})</span>
+            </label>
+
+            <label
+              className={`flood-impact-toggle ${pois.length === 0 ? 'disabled' : ''}`}
+            >
+              <input
+                type="checkbox"
+                checked={overlayVisible.pois}
+                disabled={pois.length === 0}
+                onChange={() => handleToggleLayer('pois')}
+              />
+              <span className="impact-swatch poi" aria-hidden="true" />
+              <span>Địa điểm POI ({formatNumber(pois.length, 0)})</span>
+            </label>
+
+            <label
+              className={`flood-impact-toggle ${
+                appliedBufferM <= 0 || nearbyCount === 0 ? 'disabled' : ''
+              }`}
+              title={
+                appliedBufferM <= 0
+                  ? 'Nhập khoảng lân cận > 0 và bấm Xác định để xem đối tượng gần vùng ngập'
+                  : undefined
+              }
+            >
+              <input
+                type="checkbox"
+                checked={overlayVisible.nearby}
+                disabled={appliedBufferM <= 0 || nearbyCount === 0}
+                onChange={() => handleToggleLayer('nearby')}
+              />
+              <span className="impact-swatch nearby" aria-hidden="true" />
+              <span>
+                Lân cận {appliedBufferM > 0 ? `(${formatNumber(appliedBufferM, 0)}m)` : ''} (
+                {formatNumber(nearbyCount, 0)})
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div className="affected-missing-layer-note" role="note">
+          <Info size={14} />
+          <span>
+            Lớp <strong>Đơn vị hành chính</strong> chưa có dữ liệu nền; đang hiển thị kết quả
+            của Đường giao thông, Công trình và Địa điểm (POI).
+          </span>
+        </div>
+
+        {loading && (
+          <div className="flood-modal-loading">
+            <Loader2 size={16} className="spin" />
+            <span>Đang xác định các đối tượng bị tác động...</span>
+          </div>
+        )}
+
+        {!loading && error && (
+          <div className="alert alert-error flood-modal-error">
+            <div className="flood-modal-error-row">
+              <AlertCircle size={15} />
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => void loadAffectedArea(zoneId, appliedBufferM)}
+            >
+              <RefreshCw size={13} />
+              <span>Thử lại</span>
+            </button>
+          </div>
+        )}
+
+        {!loading && !error && impact && (
+          <>
+            <div className="affected-tabs" role="tablist" aria-label="Kết quả khu vực ảnh hưởng">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'roads'}
+                className={`flood-impact-tab ${activeTab === 'roads' ? 'active' : ''}`}
+                onClick={() => setActiveTab('roads')}
+              >
+                <Route size={13} />
+                <span>Đường</span>
+                <span className="feature-badge">{roads.length}</span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'buildings'}
+                className={`flood-impact-tab ${activeTab === 'buildings' ? 'active' : ''}`}
+                onClick={() => setActiveTab('buildings')}
+              >
+                <Building2 size={13} />
+                <span>Công trình</span>
+                <span className="feature-badge">{buildings.length}</span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'pois'}
+                className={`flood-impact-tab ${activeTab === 'pois' ? 'active' : ''}`}
+                onClick={() => setActiveTab('pois')}
+              >
+                <MapPin size={13} />
+                <span>POI</span>
+                <span className="feature-badge">{pois.length}</span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'nearby'}
+                className={`flood-impact-tab ${activeTab === 'nearby' ? 'active' : ''}`}
+                onClick={() => setActiveTab('nearby')}
+              >
+                <Radar size={13} />
+                <span>Gần vùng ngập</span>
+                <span className="feature-badge">{nearbyCount}</span>
+              </button>
+            </div>
+
+            <div className="affected-list-wrap" role="tabpanel">
+              {activeTab === 'roads' && (
+                <>
+                  {roads.length === 0 ? (
+                    <p className="text-muted flood-empty-text">Không có.</p>
+                  ) : (
+                    <ul className="affected-item-list">
+                      {roads.map((road, idx) => (
+                        <li key={`${road.id ?? 'road'}-${idx}`} className="affected-item-card">
+                          <div className="affected-item-title">
+                            {road.name?.trim() || 'Không rõ tên'}
+                          </div>
+                          <div className="affected-item-meta">
+                            <span>{road.fclass || '—'}</span>
+                            <span>{formatNumber(road.flooded_length_m)} m</span>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+
+              {activeTab === 'buildings' && (
+                <>
+                  {buildings.length === 0 ? (
+                    <p className="text-muted flood-empty-text">Không có.</p>
+                  ) : (
+                    <ul className="affected-item-list">
+                      {buildings.map((building, idx) => (
+                        <li
+                          key={`${building.id ?? 'bldg'}-${idx}`}
+                          className="affected-item-card"
+                        >
+                          <div className="affected-item-title">
+                            {building.name?.trim() || 'Không rõ tên'}
+                          </div>
+                          <div className="affected-item-meta">
+                            <span>{building.fclass || building.type || '—'}</span>
+                            <span>{formatNumber(building.flooded_area_m2)} m²</span>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+
+              {activeTab === 'pois' && (
+                <>
+                  {pois.length === 0 ? (
+                    <p className="text-muted flood-empty-text">Không có.</p>
+                  ) : (
+                    <ul className="affected-item-list">
+                      {pois.map((poi, idx) => (
+                        <li
+                          key={`${poi.source}-${poi.id ?? 'poi'}-${idx}`}
+                          className="affected-item-card"
+                        >
+                          <div className="affected-item-title">
+                            {poi.name?.trim() || 'Không rõ tên'}
+                          </div>
+                          <div className="affected-item-meta">
+                            <span>{poi.fclass || '—'}</span>
+                            <span>{formatPoiSource(poi.source)}</span>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+
+              {activeTab === 'nearby' && (
+                <>
+                  {appliedBufferM <= 0 ? (
+                    <p className="text-muted flood-empty-text">
+                      Nhập khoảng lân cận (&gt; 0 m) và bấm <strong>Xác định</strong> để liệt kê
+                      công trình/POI gần ranh giới vùng ngập.
+                    </p>
+                  ) : nearbyCount === 0 ? (
+                    <p className="text-muted flood-empty-text">Không có.</p>
+                  ) : (
+                    <div className="affected-nearby-groups">
+                      {nearbyBuildings.length > 0 && (
+                        <div>
+                          <div className="affected-nearby-heading">
+                            Công trình gần vùng ngập ({nearbyBuildings.length})
+                          </div>
+                          <ul className="affected-item-list">
+                            {nearbyBuildings.map((b, idx) => (
+                              <li
+                                key={`nb-${b.id ?? 'bldg'}-${idx}`}
+                                className="affected-item-card"
+                              >
+                                <div className="affected-item-title">
+                                  {b.name?.trim() || 'Không rõ tên'}
+                                </div>
+                                <div className="affected-item-meta">
+                                  <span>{b.fclass || b.type || '—'}</span>
+                                  <span className="affected-distance-badge">
+                                    Cách {formatNumber(b.distance_m)} m
+                                  </span>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {nearbyPois.length > 0 && (
+                        <div>
+                          <div className="affected-nearby-heading">
+                            Địa điểm (POI) gần vùng ngập ({nearbyPois.length})
+                          </div>
+                          <ul className="affected-item-list">
+                            {nearbyPois.map((p, idx) => (
+                              <li
+                                key={`np-${p.source}-${p.id ?? 'poi'}-${idx}`}
+                                className="affected-item-card"
+                              >
+                                <div className="affected-item-title">
+                                  {p.name?.trim() || 'Không rõ tên'}
+                                </div>
+                                <div className="affected-item-meta">
+                                  <span>{p.fclass || '—'}</span>
+                                  <span className="affected-distance-badge">
+                                    Cách {formatNumber(p.distance_m)} m
+                                  </span>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </aside>
+  );
+}
