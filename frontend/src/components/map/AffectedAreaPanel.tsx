@@ -24,7 +24,12 @@ import type {
   FocusedImpactFeature,
 } from '../../types/gis';
 import { extractErrorMessage } from '../../utils/error';
-import { formatNumber, formatPoiSource } from '../../utils/format';
+import {
+  formatBuildingClassLabel,
+  formatFclassLabel,
+  formatNumber,
+  formatPoiSource,
+} from '../../utils/format';
 
 export interface AffectedAreaPanelProps {
   zoneId: number | null;
@@ -539,6 +544,7 @@ export default function AffectedAreaPanel({
                       {roads.map((road, idx) => {
                         const rowKey = `road-${road.id ?? 'x'}-${idx}`;
                         const geom = road.flooded_segment_geojson;
+                        const roadTypeLabel = formatFclassLabel(road.fclass, { category: 'road' });
                         return (
                           <li key={rowKey}>
                             <button
@@ -554,7 +560,9 @@ export default function AffectedAreaPanel({
                                 {road.name?.trim() || 'Không rõ tên'}
                               </div>
                               <div className="affected-item-meta">
-                                <span>{road.fclass || '—'}</span>
+                                <span title={road.fclass ? roadTypeLabel : undefined}>
+                                  {roadTypeLabel}
+                                </span>
                                 <span>{formatNumber(road.flooded_length_m)} m</span>
                               </div>
                             </button>
@@ -575,6 +583,11 @@ export default function AffectedAreaPanel({
                       {buildings.map((building, idx) => {
                         const rowKey = `building-${building.id ?? 'x'}-${idx}`;
                         const geom = building.flooded_part_geojson;
+                        const buildingLabel = formatBuildingClassLabel(
+                          building.fclass,
+                          building.type
+                        );
+                        const hasBuildingClass = Boolean(building.type || building.fclass);
                         return (
                           <li key={rowKey}>
                             <button
@@ -590,7 +603,9 @@ export default function AffectedAreaPanel({
                                 {building.name?.trim() || 'Không rõ tên'}
                               </div>
                               <div className="affected-item-meta">
-                                <span>{building.fclass || building.type || '—'}</span>
+                                <span title={hasBuildingClass ? buildingLabel : undefined}>
+                                  {buildingLabel}
+                                </span>
                                 <span>{formatNumber(building.flooded_area_m2)} m²</span>
                               </div>
                             </button>
@@ -611,6 +626,7 @@ export default function AffectedAreaPanel({
                       {pois.map((poi, idx) => {
                         const rowKey = `poi-${poi.source}-${poi.id ?? 'x'}-${idx}`;
                         const geom = poi.geom_geojson;
+                        const poiLabel = formatFclassLabel(poi.fclass, { category: 'poi' });
                         return (
                           <li key={rowKey}>
                             <button
@@ -626,7 +642,7 @@ export default function AffectedAreaPanel({
                                 {poi.name?.trim() || 'Không rõ tên'}
                               </div>
                               <div className="affected-item-meta">
-                                <span>{poi.fclass || '—'}</span>
+                                <span title={poi.fclass ? poiLabel : undefined}>{poiLabel}</span>
                                 <span>{formatPoiSource(poi.source)}</span>
                               </div>
                             </button>
@@ -658,6 +674,8 @@ export default function AffectedAreaPanel({
                             {nearbyBuildings.map((b, idx) => {
                               const rowKey = `nb-${b.id ?? 'x'}-${idx}`;
                               const geom = b.geom_geojson;
+                              const buildingLabel = formatBuildingClassLabel(b.fclass, b.type);
+                              const hasBuildingClass = Boolean(b.type || b.fclass);
                               return (
                                 <li key={rowKey}>
                                   <button
@@ -675,7 +693,9 @@ export default function AffectedAreaPanel({
                                       {b.name?.trim() || 'Không rõ tên'}
                                     </div>
                                     <div className="affected-item-meta">
-                                      <span>{b.fclass || b.type || '—'}</span>
+                                      <span title={hasBuildingClass ? buildingLabel : undefined}>
+                                        {buildingLabel}
+                                      </span>
                                       <span className="affected-distance-badge">
                                         Cách {formatNumber(b.distance_m)} m
                                       </span>
@@ -697,6 +717,7 @@ export default function AffectedAreaPanel({
                             {nearbyPois.map((p, idx) => {
                               const rowKey = `np-${p.source}-${p.id ?? 'x'}-${idx}`;
                               const geom = p.geom_geojson;
+                              const poiLabel = formatFclassLabel(p.fclass, { category: 'poi' });
                               return (
                                 <li key={rowKey}>
                                   <button
@@ -714,7 +735,7 @@ export default function AffectedAreaPanel({
                                       {p.name?.trim() || 'Không rõ tên'}
                                     </div>
                                     <div className="affected-item-meta">
-                                      <span>{p.fclass || '—'}</span>
+                                      <span title={p.fclass ? poiLabel : undefined}>{poiLabel}</span>
                                       <span className="affected-distance-badge">
                                         Cách {formatNumber(p.distance_m)} m
                                       </span>

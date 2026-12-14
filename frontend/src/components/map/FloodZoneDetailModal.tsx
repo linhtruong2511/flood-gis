@@ -43,6 +43,7 @@ import {
   formatPoiSource,
   formatPopulation,
   formatRoadMeta,
+  type FclassCategory,
 } from '../../utils/format';
 
 export interface FloodZoneDetailModalProps {
@@ -201,6 +202,7 @@ export default function FloodZoneDetailModal({
     ? [
         {
           key: 'roads',
+          category: 'road' as FclassCategory,
           title: 'Đường giao thông',
           icon: <Route size={14} />,
           rows: Object.entries(byFclass.roads).map(([fclassKey, stat]) => ({
@@ -211,6 +213,7 @@ export default function FloodZoneDetailModal({
         },
         {
           key: 'buildings',
+          category: 'building' as FclassCategory,
           title: 'Công trình',
           icon: <Building2 size={14} />,
           rows: Object.entries(byFclass.buildings).map(([fclassKey, stat]) => ({
@@ -221,6 +224,7 @@ export default function FloodZoneDetailModal({
         },
         {
           key: 'pois',
+          category: 'poi' as FclassCategory,
           title: 'Địa điểm (POI)',
           icon: <MapPin size={14} />,
           rows: Object.entries(byFclass.pois).map(([fclassKey, stat]) => ({
@@ -612,7 +616,7 @@ export default function FloodZoneDetailModal({
                 {fclassGroups.length > 0 && (
                   <div className="flood-fclass-section">
                     <div className="flood-fclass-heading">
-                      Phân nhóm đối tượng theo loại (fclass)
+                      Phân nhóm đối tượng theo loại
                     </div>
                     <div className="flood-fclass-grid">
                       {fclassGroups.map((group) => (
@@ -627,20 +631,22 @@ export default function FloodZoneDetailModal({
                             </p>
                           ) : (
                             <ul className="flood-fclass-list">
-                              {group.rows.map((row) => (
-                                <li key={row.fclassKey} className="flood-fclass-row">
-                                  <span
-                                    className="flood-fclass-tag"
-                                    title={row.fclassKey}
-                                  >
-                                    {formatFclassLabel(row.fclassKey)}
-                                  </span>
-                                  <span className="flood-fclass-metric">
-                                    <strong>{row.countText}</strong>
-                                    {row.metricText ? ` · ${row.metricText}` : ''}
-                                  </span>
-                                </li>
-                              ))}
+                              {group.rows.map((row) => {
+                                const label = formatFclassLabel(row.fclassKey, {
+                                  category: group.category,
+                                });
+                                return (
+                                  <li key={row.fclassKey} className="flood-fclass-row">
+                                    <span className="flood-fclass-tag" title={label}>
+                                      {label}
+                                    </span>
+                                    <span className="flood-fclass-metric">
+                                      <strong>{row.countText}</strong>
+                                      {row.metricText ? ` · ${row.metricText}` : ''}
+                                    </span>
+                                  </li>
+                                );
+                              })}
                             </ul>
                           )}
                         </div>
@@ -776,7 +782,7 @@ export default function FloodZoneDetailModal({
                               <thead>
                                 <tr>
                                   <th>Tên đường</th>
-                                  <th>Loại (fclass)</th>
+                                  <th>Loại đường</th>
                                   <th>Chiều dài ngập</th>
                                   <th>Thông tin khác</th>
                                 </tr>
@@ -784,6 +790,9 @@ export default function FloodZoneDetailModal({
                               <tbody>
                                 {roads.map((road, idx) => {
                                   const elevatedWarning = isElevatedRoadWarning(road);
+                                  const roadLabel = formatFclassLabel(road.fclass, {
+                                    category: 'road',
+                                  });
                                   return (
                                     <tr
                                       key={`${road.id ?? 'road'}-${idx}`}
@@ -805,7 +814,9 @@ export default function FloodZoneDetailModal({
                                           )}
                                         </div>
                                       </td>
-                                      <td>{road.fclass || '—'}</td>
+                                      <td title={road.fclass ? roadLabel : undefined}>
+                                        {roadLabel}
+                                      </td>
                                       <td>{formatNumber(road.flooded_length_m)} m</td>
                                       <td>{formatRoadMeta(road)}</td>
                                     </tr>
@@ -831,20 +842,32 @@ export default function FloodZoneDetailModal({
                             <thead>
                               <tr>
                                 <th>Tên công trình</th>
-                                <th>Phân loại (fclass)</th>
-                                <th>Loại (type)</th>
+                                <th>Phân loại</th>
+                                <th>Loại công trình</th>
                                 <th>Diện tích ngập</th>
                               </tr>
                             </thead>
                             <tbody>
-                              {buildings.map((building, idx) => (
-                                <tr key={`${building.id ?? 'bldg'}-${idx}`}>
-                                  <td>{building.name?.trim() || 'Không rõ tên'}</td>
-                                  <td>{building.fclass || '—'}</td>
-                                  <td>{building.type || '—'}</td>
-                                  <td>{formatNumber(building.flooded_area_m2)} m²</td>
-                                </tr>
-                              ))}
+                              {buildings.map((building, idx) => {
+                                const fclassLabel = formatFclassLabel(building.fclass, {
+                                  category: 'building',
+                                });
+                                const typeLabel = formatFclassLabel(building.type, {
+                                  category: 'building',
+                                });
+                                return (
+                                  <tr key={`${building.id ?? 'bldg'}-${idx}`}>
+                                    <td>{building.name?.trim() || 'Không rõ tên'}</td>
+                                    <td title={building.fclass ? fclassLabel : undefined}>
+                                      {fclassLabel}
+                                    </td>
+                                    <td title={building.type ? typeLabel : undefined}>
+                                      {typeLabel}
+                                    </td>
+                                    <td>{formatNumber(building.flooded_area_m2)} m²</td>
+                                  </tr>
+                                );
+                              })}
                             </tbody>
                           </table>
                         </div>
@@ -864,18 +887,23 @@ export default function FloodZoneDetailModal({
                             <thead>
                               <tr>
                                 <th>Tên địa điểm</th>
-                                <th>Phân loại (fclass)</th>
+                                <th>Phân loại</th>
                                 <th>Nguồn dữ liệu</th>
                               </tr>
                             </thead>
                             <tbody>
-                              {pois.map((poi, idx) => (
-                                <tr key={`${poi.source}-${poi.id ?? 'poi'}-${idx}`}>
-                                  <td>{poi.name?.trim() || 'Không rõ tên'}</td>
-                                  <td>{poi.fclass || '—'}</td>
-                                  <td>{formatPoiSource(poi.source)}</td>
-                                </tr>
-                              ))}
+                              {pois.map((poi, idx) => {
+                                const poiLabel = formatFclassLabel(poi.fclass, {
+                                  category: 'poi',
+                                });
+                                return (
+                                  <tr key={`${poi.source}-${poi.id ?? 'poi'}-${idx}`}>
+                                    <td>{poi.name?.trim() || 'Không rõ tên'}</td>
+                                    <td title={poi.fclass ? poiLabel : undefined}>{poiLabel}</td>
+                                    <td>{formatPoiSource(poi.source)}</td>
+                                  </tr>
+                                );
+                              })}
                             </tbody>
                           </table>
                         </div>

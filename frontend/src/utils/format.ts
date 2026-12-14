@@ -1,4 +1,11 @@
 import type { AffectedRoad } from '../types/gis';
+import {
+  lookupFclassVietnamese,
+  resolveBuildingClassKey,
+  type FclassCategory,
+} from './fclass';
+
+export type { FclassCategory };
 
 /**
  * Định dạng số theo chuẩn vi-VN, trả về '—' nếu giá trị rỗng hoặc không hợp lệ.
@@ -107,14 +114,50 @@ export function formatRoadMeta(
   );
 }
 
+export interface FormatFclassOptions {
+  category?: FclassCategory;
+  includeRaw?: boolean;
+}
+
 /**
- * Chuẩn hóa nhãn hiển thị cho phân loại OSM (fclass).
+ * Chuẩn hóa nhãn hiển thị tiếng Việt cho phân loại OSM (fclass hoặc building type).
+ * Mặc định hiển thị dạng "Tiếng Việt (mã gốc)".
  */
-export function formatFclassLabel(fclassKey: string): string {
-  if (!fclassKey || fclassKey === 'unknown') {
-    return 'Không rõ (unknown)';
+export function formatFclassLabel(
+  fclassKey: string | null | undefined,
+  options: FormatFclassOptions = {}
+): string {
+  const raw = fclassKey?.trim();
+  if (!raw) {
+    return '—';
   }
-  return fclassKey;
+
+  const normalized = raw.toLowerCase();
+  const { category, includeRaw = true } = options;
+
+  if (normalized === 'unknown') {
+    return includeRaw ? 'Không rõ (unknown)' : 'Không rõ';
+  }
+
+  const viLabel = lookupFclassVietnamese(normalized, category);
+  if (!viLabel) {
+    return raw;
+  }
+
+  return includeRaw ? `${viLabel} (${normalized})` : viLabel;
+}
+
+/**
+ * Chuẩn hóa nhãn hiển thị cho công trình: ưu tiên `type` chi tiết (nếu có và khác 'yes'),
+ * fallback sang `fclass` với ngữ cảnh 'building'.
+ */
+export function formatBuildingClassLabel(
+  fclass: string | null | undefined,
+  buildingType?: string | null | undefined,
+  options: Omit<FormatFclassOptions, 'category'> = {}
+): string {
+  const resolved = resolveBuildingClassKey(fclass, buildingType);
+  return formatFclassLabel(resolved, { ...options, category: 'building' });
 }
 
 /**

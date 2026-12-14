@@ -45,7 +45,13 @@ import type {
   NearbyPoi,
 } from '../../types/gis';
 import { normalizeFloodZoneCollection } from '../../utils/flood';
-import { formatMetric, formatPoiSource, formatRoadMeta } from '../../utils/format';
+import {
+  formatBuildingClassLabel,
+  formatFclassLabel,
+  formatMetric,
+  formatPoiSource,
+  formatRoadMeta,
+} from '../../utils/format';
 import {
   buildImpactPopupElement,
   fitMapToGeoJson,
@@ -402,8 +408,12 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
           onEachFeature={(feature: Feature<Geometry, GeoJsonProperties>, layer: Layer) => {
             const p = (feature.properties ?? {}) as Record<string, unknown>;
             const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'Không rõ tên';
-            const fclass = typeof p.fclass === 'string' && p.fclass ? p.fclass : '—';
-            const bType = typeof p.type === 'string' && p.type ? p.type : '—';
+            const fclassLabel = formatFclassLabel(typeof p.fclass === 'string' ? p.fclass : null, {
+              category: 'building',
+            });
+            const bTypeLabel = formatFclassLabel(typeof p.type === 'string' ? p.type : null, {
+              category: 'building',
+            });
             const area = formatMetric(
               typeof p.flooded_area_m2 === 'number' ? p.flooded_area_m2 : null,
               'm²'
@@ -414,8 +424,8 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
               () =>
                 buildImpactPopupElement(`Công trình ngập: ${name}`, [
                   ['Vùng lũ', zoneCode],
-                  ['Phân loại (fclass)', fclass],
-                  ['Loại (type)', bType],
+                  ['Phân loại', fclassLabel],
+                  ['Loại công trình', bTypeLabel],
                   ['Diện tích ngập', area],
                 ]),
               { minWidth: 210, maxWidth: 300 }
@@ -435,7 +445,9 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
           onEachFeature={(feature: Feature<Geometry, GeoJsonProperties>, layer: Layer) => {
             const p = (feature.properties ?? {}) as Record<string, unknown>;
             const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'Không rõ tên';
-            const fclass = typeof p.fclass === 'string' && p.fclass ? p.fclass : '—';
+            const fclassLabel = formatFclassLabel(typeof p.fclass === 'string' ? p.fclass : null, {
+              category: 'road',
+            });
             const length = formatMetric(
               typeof p.flooded_length_m === 'number' ? p.flooded_length_m : null,
               'm'
@@ -447,7 +459,7 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
               () =>
                 buildImpactPopupElement(`Đường ngập: ${name}`, [
                   ['Vùng lũ', zoneCode],
-                  ['Loại (fclass)', fclass],
+                  ['Loại đường', fclassLabel],
                   ['Chiều dài ngập', length],
                   ['Thông tin', meta],
                 ]),
@@ -468,14 +480,16 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
           onEachFeature={(feature: Feature<Geometry, GeoJsonProperties>, layer: Layer) => {
             const p = (feature.properties ?? {}) as Record<string, unknown>;
             const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'Không rõ tên';
-            const fclass = typeof p.fclass === 'string' && p.fclass ? p.fclass : '—';
+            const fclassLabel = formatFclassLabel(typeof p.fclass === 'string' ? p.fclass : null, {
+              category: 'poi',
+            });
             const zoneCode = typeof p.zoneCode === 'string' ? p.zoneCode : '—';
 
             layer.bindPopup(
               () =>
                 buildImpactPopupElement(`Địa điểm ngập: ${name}`, [
                   ['Vùng lũ', zoneCode],
-                  ['Phân loại (fclass)', fclass],
+                  ['Phân loại', fclassLabel],
                   ['Nguồn', formatPoiSource(p.source)],
                 ]),
               { minWidth: 210, maxWidth: 300 }
@@ -495,7 +509,12 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
           onEachFeature={(feature: Feature<Geometry, GeoJsonProperties>, layer: Layer) => {
             const p = (feature.properties ?? {}) as Record<string, unknown>;
             const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'Không rõ tên';
-            const fclass = typeof p.fclass === 'string' && p.fclass ? p.fclass : '—';
+            const rawFclass = typeof p.fclass === 'string' ? p.fclass : null;
+            const rawBType = typeof p.bType === 'string' ? p.bType : null;
+            const fclassLabel =
+              p.kind === 'building'
+                ? formatBuildingClassLabel(rawFclass, rawBType)
+                : formatFclassLabel(rawFclass, { category: 'poi' });
             const dist = formatMetric(
               typeof p.distance_m === 'number' ? p.distance_m : null,
               'm'
@@ -507,7 +526,7 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
               () =>
                 buildImpactPopupElement(`${titlePrefix}: ${name}`, [
                   ['Vùng lũ', zoneCode],
-                  ['Phân loại (fclass)', fclass],
+                  ['Phân loại', fclassLabel],
                   ['Cách ranh giới ngập', dist],
                 ]),
               { minWidth: 210, maxWidth: 300 }

@@ -3,7 +3,15 @@ import L, { type LatLng, type Layer } from 'leaflet';
 import { useMemo } from 'react';
 import { GeoJSON } from 'react-leaflet';
 import type { BasemapLayerConfig, GeoJsonData } from '../../types/gis';
-import { escapeHtml } from '../../utils/format';
+import { escapeHtml, formatFclassLabel, type FclassCategory } from '../../utils/format';
+
+const LAYER_KEY_TO_FCLASS_CATEGORY: Record<string, FclassCategory | undefined> = {
+  water: 'water',
+  roads: 'road',
+  buildings: 'building',
+  points: 'poi',
+  'points-polygon': 'poi',
+};
 
 interface GeoJsonLayerProps {
   layerConfig: BasemapLayerConfig;
@@ -16,11 +24,17 @@ function buildPopupHtml(
   properties: GeoJsonProperties | null | undefined
 ): string {
   const props = properties ?? {};
+  const category = LAYER_KEY_TO_FCLASS_CATEGORY[layerConfig.key];
   const rows = layerConfig.popupFields
     .map(({ key, label }) => {
       const val = props[key];
       if (val === null || val === undefined || val === '') return null;
-      return `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(val)}</td></tr>`;
+      const shouldFormatFclass =
+        key === 'fclass' || (layerConfig.key === 'buildings' && key === 'type');
+      const displayVal = shouldFormatFclass
+        ? formatFclassLabel(String(val), { category })
+        : String(val);
+      return `<tr><th>${escapeHtml(label)}</th><td title="${escapeHtml(displayVal)}">${escapeHtml(displayVal)}</td></tr>`;
     })
     .filter((row): row is string => row !== null);
 
