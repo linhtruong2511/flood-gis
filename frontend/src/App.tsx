@@ -45,6 +45,7 @@ export default function App() {
           </ProtectedRoute>
         }
       />
+      <Route path="/users" element={<Navigate to="/admin-users" replace />} />
       <Route
         path="/audit-logs"
         element={

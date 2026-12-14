@@ -34,7 +34,7 @@ const ADMIN_NAV_ITEMS = [
   },
   {
     to: '/admin-users',
-    label: 'Phân quyền đơn vị',
+    label: 'Quản lý người dùng',
     icon: Users,
   },
   {

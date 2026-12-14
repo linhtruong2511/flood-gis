@@ -107,3 +107,9 @@
   - Quy trình lưu/sửa dùng cơ chế xác nhận 2 bước `HTTP 409` cho `ZONE_OUT_OF_EVENT_RANGE` (BR-01) và `DUPLICATE_FLOOD_ZONE` (trùng `>= 50%` diện tích giao thời gian theo BR-07, cho phép chọn lưu vùng mới hoặc cập nhật thẳng vào một vùng cũ).
   - Hủy vùng ngập thực hiện hủy mềm qua `POST /api/v1/flood/zone/<id>/cancel/` (chặn `DELETE` vật lý với `405`), chỉ `ADMIN` được khôi phục qua `POST /api/v1/flood/zone/<id>/restore/`. Mọi thao tác ghi `AuditLog` kèm GeoJSON ranh giới cũ/mới; `FloodZone.updated_at` tự động vô hiệu hóa cache `get_flood_zone_spatial_impact`.
   - Thông báo `FloodNotification` (`notifications`) được ghi nguyên tử khi `OFFICER` tạo vùng mới lấn sang xã ngoài phạm vi hoặc sửa ranh giới làm lấn sang thêm xã mới.
+
+## 2026-12-14: Quản lý tài khoản Admin hợp nhất (`backend/app/users/` & `/admin-users`)
+- **Đồng bộ vai trò & bảo vệ tài khoản (`users/services.py`, `users/views.py`)**:
+  - Khi Admin tạo hoặc đổi vai trò user qua `UserViewSet`, `apply_role_flags` đồng bộ đồng thời `role`, `is_staff`, `is_superuser` để khớp với `get_effective_role`. Nếu hạ vai trò khỏi `OFFICER`, các bản ghi `UserAdministrativeUnit` cũ của user đó được xóa sạch.
+  - Chặn xóa cứng (`DELETE` trả `405`, chỉ cho phép `lock`/`unlock`), chặn Admin tự khóa hoặc tự hạ quyền chính mình, và xóa ngay DRF `Token` khi khóa tài khoản hoặc đặt lại mật khẩu. Toàn bộ thao tác ghi `AuditLog` (`CREATE`, `UPDATE`, `LOCK`, `UNLOCK`).
+- **Giao diện hợp nhất**: Trang `/admin-users` ([`AdminUsersPage.tsx`](../frontend/src/pages/AdminUsersPage.tsx)) gộp chung Quản lý người dùng và Phân quyền đơn vị hành chính trên cùng một bảng.

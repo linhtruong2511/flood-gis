@@ -4257,3 +4257,46 @@ body,
   font-weight: 400 !important;
   cursor: pointer;
 }
+
+.status-badge.status-locked {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.text-warn-inline {
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.user-initial-units-box {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #f8fafc;
+}
+
+.user-initial-units-box .assign-units-modal-body {
+  max-height: 260px;
+}
+
+.event-form-body .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+
+.event-form-body .form-group label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.event-form-body .form-group input,
+.event-form-body .form-group select {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 13.5px;
+  background: var(--surface);
+}

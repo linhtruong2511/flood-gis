@@ -1,6 +1,8 @@
 import api from './api';
 import type {
+  AdminUserCreatePayload,
   AdminUserItem,
+  AdminUserUpdatePayload,
   AssignedAdminUnitItem,
   AuthUser,
   LoginPayload,
@@ -46,6 +48,41 @@ export async function logoutApi(): Promise<string> {
  */
 export async function fetchAdminUsers(signal?: AbortSignal): Promise<AdminUserItem[]> {
   const { data } = await api.get<AdminUserItem[]>('/users/', { signal });
+  return data;
+}
+
+/**
+ * Tạo tài khoản người dùng mới (chỉ Admin, FR-11).
+ */
+export async function createAdminUser(payload: AdminUserCreatePayload): Promise<AdminUserItem> {
+  const { data } = await api.post<AdminUserItem>('/users/', payload);
+  return data;
+}
+
+/**
+ * Cập nhật thông tin, vai trò hoặc đặt lại mật khẩu tài khoản (chỉ Admin, FR-11).
+ */
+export async function updateAdminUser(
+  userId: number,
+  payload: AdminUserUpdatePayload
+): Promise<AdminUserItem> {
+  const { data } = await api.patch<AdminUserItem>(`/users/${userId}/`, payload);
+  return data;
+}
+
+/**
+ * Khóa tài khoản (chỉ Admin, FR-11).
+ */
+export async function lockAdminUser(userId: number): Promise<AdminUserItem> {
+  const { data } = await api.post<AdminUserItem>(`/users/${userId}/lock/`);
+  return data;
+}
+
+/**
+ * Mở khóa tài khoản (chỉ Admin, FR-11).
+ */
+export async function unlockAdminUser(userId: number): Promise<AdminUserItem> {
+  const { data } = await api.post<AdminUserItem>(`/users/${userId}/unlock/`);
   return data;
 }
 

@@ -47,6 +47,27 @@ export interface AdminUserItem {
   assigned_admin_units: AssignedAdminUnitItem[];
 }
 
+export interface AdminUserCreatePayload {
+  username: string;
+  email: string;
+  first_name?: string;
+  last_name?: string;
+  role: UserRole;
+  password: string;
+  password2: string;
+  province_codes?: string[];
+  commune_ids?: number[];
+}
+
+export interface AdminUserUpdatePayload {
+  email?: string;
+  first_name?: string;
+  last_name?: string;
+  role?: UserRole;
+  password?: string;
+  password2?: string;
+}
+
 export interface LoginPayload {
   username: string;
   password: string;
