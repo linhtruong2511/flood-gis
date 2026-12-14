@@ -35,11 +35,11 @@ import FloodZonesLayer, {
 const noopOpenZoneDetail = () => {};
 
 const ADMIN_UNFLOODED_STYLE: PathOptions = {
-  color: '#64748b',
-  weight: 1.5,
-  dashArray: '4 4',
-  opacity: 0.45,
-  fillColor: '#94a3b8',
+  color: '#334155',
+  weight: 2.2,
+  dashArray: '6 4',
+  opacity: 0.7,
+  fillColor: '#475569',
   fillOpacity: 0.08,
 };
 
