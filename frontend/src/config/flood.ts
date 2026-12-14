@@ -96,6 +96,16 @@ export const EVENT_TYPE_LABELS: Record<FloodEventType, string> = {
   FLOOD: 'Lũ lụt',
 };
 
+export const EVENT_TYPE_OPTIONS: ReadonlyArray<{
+  value: FloodEventType;
+  label: string;
+}> = [
+  { value: 'RAIN', label: 'Mưa' },
+  { value: 'STORM', label: 'Bão' },
+  { value: 'HIGH_TIDE', label: 'Triều cường' },
+  { value: 'FLOOD', label: 'Lũ' },
+];
+
 export const BOUNDARY_TYPE_LABELS: Record<FloodZoneBoundaryType, string> = {
   SURVEYED: 'Khảo sát thực địa',
   ESTIMATED: 'Ước lượng bán kính',

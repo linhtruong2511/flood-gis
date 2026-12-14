@@ -1,5 +1,6 @@
 import api from './api';
 import type {
+  AuthUser,
   LoginPayload,
   LoginResponse,
   RegisterPayload,
@@ -11,6 +12,14 @@ import type {
  */
 export async function loginApi(payload: LoginPayload): Promise<LoginResponse> {
   const { data } = await api.post<LoginResponse>('/users/login', payload);
+  return data;
+}
+
+/**
+ * Lấy thông tin tài khoản hiện tại kèm vai trò: GET /api/v1/users/me
+ */
+export async function fetchMeApi(signal?: AbortSignal): Promise<AuthUser> {
+  const { data } = await api.get<AuthUser>('/users/me', { signal });
   return data;
 }
 

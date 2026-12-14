@@ -3,10 +3,26 @@ from rest_framework import serializers
 from .models import User
 from django.contrib.auth.password_validation import validate_password
 
+from core.permissions import get_effective_role
+
+
 class UserSerializer(ModelSerializer):
-    class Meta: 
-        model=User
-        fields="__all__"
+    class Meta:
+        model = User
+        fields = "__all__"
+
+
+class UserProfileSerializer(ModelSerializer):
+    """Thông tin tài khoản an toàn trả về sau đăng nhập hoặc /users/me."""
+
+    role = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = ("id", "username", "email", "role", "status", "is_staff", "is_superuser")
+
+    def get_role(self, obj: User) -> str:
+        return get_effective_role(obj) or User.Role.CITIZEN
         
 class RegisterSerializer(ModelSerializer):
     email = serializers.EmailField(required=True)

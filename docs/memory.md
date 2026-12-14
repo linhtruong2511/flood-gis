@@ -80,3 +80,16 @@
   - Quy ước bảng thống kê (Luồng 1b UC007): các mục `target="events"`, `target="admin_units"` (từ `SearchResultsBottomPanel`) và `scope="summary_by_fclass"` (từ chi tiết vùng ngập) chỉ cho phép xuất `CSV`.
 - **Frontend (`ExportDataModal.tsx`, `useZoneDetailExport.ts`, `utils/export.ts`, `MapPage.tsx`)**:
   - Lưu snapshot bộ lọc & ngữ cảnh (`PendingExportSnapshot`) vào `sessionStorage` trước khi xuất / khi chưa đăng nhập để phục vụ luồng 1a (chuyển `/login` rồi khôi phục bộ lọc và mở lại modal xuất khi đăng nhập xong).
+
+## 2026-12-14: Quy ước vai trò Django, Ẩn đợt ngập & `audit_logs` (UC009–UC012)
+- **Ánh xạ vai trò (`backend/app/core/permissions.py`)**:
+  - Kết hợp đồng thời cờ chuẩn của Django (`is_superuser`, `is_staff`) với `User.role`: `is_superuser=True` hoặc `role='ADMIN'` tương đương `ADMIN` (Quản lý); `is_staff=True` hoặc `role='OFFICER'` tương đương `OFFICER` (Cán bộ); còn lại là `CITIZEN` (Người dân).
+  - `POST /api/v1/users/login` trả thêm `user` (bao gồm `role` đã quy đổi) và `GET /api/v1/users/me` cung cấp thông tin user cho Frontend (`AuthContext.isAdmin`).
+- **Quy tắc ẩn đợt ngập (`FloodEvent.Status.HIDDEN`)**:
+  - Khi đợt ngập bị ẩn (`HIDDEN`), chỉ `ADMIN` xem được đợt ngập qua `?include_hidden=true` và xem/tìm kiếm được các vùng ngập thuộc đợt đó; các vai trò khác (`OFFICER`, `CITIZEN`, khách chưa đăng nhập) không tìm kiếm hay xem được vùng ngập thuộc đợt đã ẩn (`FloodZoneView`, `search.py`, `export.py`).
+- **Mã đợt ngập & Thời gian (`BR-01`)**:
+  - `FloodEvent.code` được tự động sinh duy nhất (`<TYPE>-<YYYYMMDD>-<SEQ>`) nếu không truyền từ client.
+  - Cả `started_at` và `ended_at` (nếu có) đều không được ở tương lai; `ended_at` phải lớn hơn `started_at`.
+  - Khi sửa thời gian đợt ngập làm vùng ngập chưa hủy (`is_cancelled=False`) nằm ngoài khoảng mới, API trả HTTP `409` (`ZONES_OUT_OF_EVENT_RANGE`) kèm danh sách vùng lệch để người dùng chọn quay lại sửa hoặc xác nhận `confirm_out_of_range=true`.
+- **Bảng nhật ký `audit_logs` (`FR-11`)**:
+  - Model `flood.AuditLog` (`db_table='audit_logs'`, migration `flood/migrations/0003_auditlog.py`) ghi lại `CREATE`, `UPDATE`, `HIDE`, `UNHIDE`, `DELETE` kèm `old_values`, `new_values` trong cùng transaction.

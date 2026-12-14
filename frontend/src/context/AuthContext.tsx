@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { TOKEN_STORAGE_KEY, USER_STORAGE_KEY } from '../services/api';
-import { loginApi, logoutApi, registerApi } from '../services/authService';
+import { fetchMeApi, loginApi, logoutApi, registerApi } from '../services/authService';
 import type {
   AuthUser,
   LoginPayload,
@@ -21,6 +21,7 @@ interface AuthContextValue {
   token: string | null;
   user: AuthUser | null;
   isAuthenticated: boolean;
+  isAdmin: boolean;
   login: (payload: LoginPayload) => Promise<LoginResponse>;
   register: (payload: RegisterPayload) => Promise<RegisterResponse>;
   logout: () => Promise<void>;
@@ -58,9 +59,24 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
   }, [clearAuth]);
 
+  useEffect(() => {
+    if (!token) return;
+    const controller = new AbortController();
+    fetchMeApi(controller.signal)
+      .then((me) => {
+        if (controller.signal.aborted) return;
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(me));
+        setUser(me);
+      })
+      .catch(() => {
+        // 401 đã được interceptor xử lý; bỏ qua lỗi hủy request hoặc mạng tạm thời
+      });
+    return () => controller.abort();
+  }, [token]);
+
   const login = useCallback(async ({ username, password }: LoginPayload) => {
     const data = await loginApi({ username, password });
-    const nextUser: AuthUser = { username };
+    const nextUser: AuthUser = data.user ?? { username };
     localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
     localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(nextUser));
     setToken(data.token);
@@ -82,16 +98,21 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   }, [clearAuth]);
 
+  const isAdmin = Boolean(
+    user && (user.role === 'ADMIN' || user.is_superuser === true)
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       token,
       user,
       isAuthenticated: Boolean(token),
+      isAdmin,
       login,
       register,
       logout,
     }),
-    [token, user, login, register, logout]
+    [token, user, isAdmin, login, register, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

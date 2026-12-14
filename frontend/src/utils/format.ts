@@ -65,6 +65,29 @@ export function formatDateTime(value: string | null | undefined): string {
 }
 
 /**
+ * Chuyển chuỗi ISO sang giá trị `YYYY-MM-DDTHH:mm` theo múi giờ local cho input datetime-local.
+ */
+export function toLocalDateTimeInputValue(value: string | null | undefined): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}`
+  );
+}
+
+/**
+ * Chuyển giá trị từ input datetime-local (`YYYY-MM-DDTHH:mm`) sang chuỗi ISO UTC.
+ */
+export function localDateTimeInputToIso(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toISOString();
+}
+
+/**
  * Định dạng tọa độ tâm GeoJSON [lng, lat] sang chuỗi "lat, lng".
  */
 export function formatCenterPoint(coordinates: number[] | undefined): string {

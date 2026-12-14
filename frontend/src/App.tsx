@@ -1,8 +1,9 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute';
+import FloodEventsPage from './pages/FloodEventsPage';
 import LoginPage from './pages/LoginPage';
-import RegisterPage from './pages/RegisterPage';
 import MapPage from './pages/MapPage';
+import RegisterPage from './pages/RegisterPage';
 
 export default function App() {
   return (
@@ -14,6 +15,14 @@ export default function App() {
         element={
           <ProtectedRoute>
             <MapPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/flood-events"
+        element={
+          <ProtectedRoute>
+            <FloodEventsPage />
           </ProtectedRoute>
         }
       />

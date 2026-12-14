@@ -25,7 +25,7 @@ from basemap.models import (
     PoisA,
     Roads,
 )
-from flood.models import FloodEvent, FloodZone
+from flood.models import AuditLog, FloodEvent, FloodZone
 from flood.services import _build_impact_cache_key, get_flood_zone_spatial_impact
 from users.models import User
 
@@ -1974,3 +1974,296 @@ class FloodZoneExportTests(APITestCase):
         )
         self.assertEqual(empty_nearby.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("Không có dữ liệu để xuất", str(empty_nearby.json()))
+
+
+class FloodEventManagementTests(APITestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        ensure_basemap_tables()
+
+    def setUp(self):
+        self.citizen = User.objects.create_user(
+            username="ev_citizen", password="Password123!", role=User.Role.CITIZEN
+        )
+        self.officer = User.objects.create_user(
+            username="ev_officer", password="Password123!", is_staff=True
+        )
+        self.admin = User.objects.create_superuser(
+            username="ev_admin", email="ev_admin@example.com", password="Password123!"
+        )
+        self.geom = MultiPolygon(
+            Polygon.from_bbox((105.80, 21.00, 105.81, 21.01)), srid=4326
+        )
+
+    def test_permissions_and_include_hidden(self):
+        now = timezone.now()
+        visible = FloodEvent.objects.create(
+            code="EV-VIS-1",
+            name="Đợt hiển thị",
+            event_type=FloodEvent.EventType.RAIN,
+            started_at=now - timedelta(days=3),
+            status=FloodEvent.Status.VISIBLE,
+            created_by=self.admin,
+        )
+        hidden = FloodEvent.objects.create(
+            code="EV-HID-1",
+            name="Đợt đã ẩn",
+            event_type=FloodEvent.EventType.STORM,
+            started_at=now - timedelta(days=2),
+            status=FloodEvent.Status.HIDDEN,
+            created_by=self.admin,
+        )
+        _create_test_zone(
+            self.admin,
+            "FZ-HID-CHECK",
+            self.geom,
+            now - timedelta(days=2),
+            flood_event=hidden,
+        )
+
+        list_url = reverse("floodevent-list")
+        payload = {
+            "name": "Đợt mới",
+            "event_type": FloodEvent.EventType.RAIN,
+            "started_at": (now - timedelta(hours=5)).isoformat(),
+        }
+
+        # Anonymous, Citizen, Officer không được tạo hoặc xem đợt ẩn
+        self.assertEqual(
+            self.client.post(list_url, payload, format="json").status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+        for non_admin in (self.citizen, self.officer):
+            self.client.force_authenticate(user=non_admin)
+            self.assertEqual(
+                self.client.post(list_url, payload, format="json").status_code,
+                status.HTTP_403_FORBIDDEN,
+            )
+            resp_list = self.client.get(f"{list_url}?include_hidden=true")
+            self.assertEqual([e["id"] for e in resp_list.json()], [visible.id])
+            # Người dùng khác admin không thể tìm kiếm hay xem vùng của đợt ẩn
+            search_resp = self.client.post(
+                reverse("floodzone-search"), {"q": "FZ-HID-CHECK"}, format="json"
+            )
+            self.assertEqual(search_resp.json()["count"], 0)
+            zone_list_resp = self.client.get(reverse("floodzone-list"))
+            self.assertEqual(zone_list_resp.json()["features"], [])
+
+        # Admin (superuser) xem được cả đợt ẩn và tìm được vùng của đợt ẩn
+        self.client.force_authenticate(user=self.admin)
+        admin_list = self.client.get(f"{list_url}?include_hidden=true")
+        self.assertEqual(
+            {e["id"] for e in admin_list.json()}, {visible.id, hidden.id}
+        )
+        admin_search = self.client.post(
+            reverse("floodzone-search"), {"q": "FZ-HID-CHECK"}, format="json"
+        )
+        self.assertEqual(admin_search.json()["count"], 1)
+
+    def test_create_flood_event_validations_auto_code_and_audit(self):
+        self.client.force_authenticate(user=self.admin)
+        url = reverse("floodevent-list")
+        now = timezone.now()
+
+        # Thiếu trường bắt buộc (UC010 3a)
+        bad_empty = self.client.post(url, {"name": "   "}, format="json")
+        self.assertEqual(bad_empty.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Thời điểm bắt đầu ở tương lai (UC010 3b)
+        bad_future_start = self.client.post(
+            url,
+            {
+                "name": "Bão tương lai",
+                "event_type": FloodEvent.EventType.STORM,
+                "started_at": (now + timedelta(hours=2)).isoformat(),
+            },
+            format="json",
+        )
+        self.assertEqual(bad_future_start.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("started_at", bad_future_start.json())
+
+        # Kết thúc <= bắt đầu (UC010 3c)
+        bad_end_before = self.client.post(
+            url,
+            {
+                "name": "Mưa sai giờ",
+                "event_type": FloodEvent.EventType.RAIN,
+                "started_at": (now - timedelta(hours=2)).isoformat(),
+                "ended_at": (now - timedelta(hours=3)).isoformat(),
+            },
+            format="json",
+        )
+        self.assertEqual(bad_end_before.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("ended_at", bad_end_before.json())
+
+        # Kết thúc ở tương lai
+        bad_future_end = self.client.post(
+            url,
+            {
+                "name": "Mưa kết thúc tương lai",
+                "event_type": FloodEvent.EventType.RAIN,
+                "started_at": (now - timedelta(hours=2)).isoformat(),
+                "ended_at": (now + timedelta(hours=2)).isoformat(),
+            },
+            format="json",
+        )
+        self.assertEqual(bad_future_end.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("ended_at", bad_future_end.json())
+
+        # Tạo thành công không cần truyền code -> tự sinh code và ghi audit_logs
+        ok_resp = self.client.post(
+            url,
+            {
+                "name": "Bão số 5",
+                "event_type": FloodEvent.EventType.STORM,
+                "started_at": (now - timedelta(days=1)).isoformat(),
+                "ended_at": (now - timedelta(hours=4)).isoformat(),
+                "description": "Mưa lớn kéo dài",
+            },
+            format="json",
+        )
+        self.assertEqual(ok_resp.status_code, status.HTTP_201_CREATED)
+        data = ok_resp.json()
+        self.assertTrue(data["code"].startswith("STORM-"))
+        self.assertEqual(data["status"], FloodEvent.Status.VISIBLE)
+        self.assertEqual(data["zone_count"], 0)
+        self.assertFalse(data["has_zones"])
+
+        log = AuditLog.objects.filter(
+            entity_type=AuditLog.EntityType.FLOOD_EVENT,
+            entity_id=data["id"],
+            action=AuditLog.Action.CREATE,
+        ).first()
+        self.assertIsNotNone(log)
+        self.assertEqual(log.performed_by_id, self.admin.id)
+        self.assertEqual(log.new_values["name"], "Bão số 5")
+
+    def test_update_warns_out_of_range_zones_and_allows_confirm(self):
+        self.client.force_authenticate(user=self.admin)
+        now = timezone.now()
+        event = FloodEvent.objects.create(
+            code="EV-UPD-1",
+            name="Đợt sửa thời gian",
+            event_type=FloodEvent.EventType.FLOOD,
+            started_at=now - timedelta(days=5),
+            ended_at=now - timedelta(days=1),
+            created_by=self.admin,
+        )
+        zone = _create_test_zone(
+            self.admin,
+            "FZ-OUT-01",
+            self.geom,
+            now - timedelta(days=4),
+            ended_at=now - timedelta(days=2),
+            flood_event=event,
+        )
+
+        detail_url = reverse("floodevent-detail", kwargs={"pk": event.pk})
+        narrow_payload = {
+            "name": "Đợt sửa thời gian (thu hẹp)",
+            "event_type": FloodEvent.EventType.FLOOD,
+            "started_at": (now - timedelta(days=3)).isoformat(),
+            "ended_at": (now - timedelta(days=2, hours=12)).isoformat(),
+        }
+
+        warn_resp = self.client.put(detail_url, narrow_payload, format="json")
+        self.assertEqual(warn_resp.status_code, status.HTTP_409_CONFLICT)
+        warn_data = warn_resp.json()
+        self.assertEqual(warn_data["code"], "ZONES_OUT_OF_EVENT_RANGE")
+        self.assertEqual([z["code"] for z in warn_data["out_of_range_zones"]], [zone.code])
+
+        # Xác nhận vẫn lưu (UC011 3b)
+        confirm_resp = self.client.put(
+            detail_url,
+            {**narrow_payload, "confirm_out_of_range": True},
+            format="json",
+        )
+        self.assertEqual(confirm_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            confirm_resp.json()["name"], "Đợt sửa thời gian (thu hẹp)"
+        )
+        log = AuditLog.objects.filter(
+            entity_type=AuditLog.EntityType.FLOOD_EVENT,
+            entity_id=event.id,
+            action=AuditLog.Action.UPDATE,
+        ).first()
+        self.assertIsNotNone(log)
+        self.assertEqual(log.old_values["name"], "Đợt sửa thời gian")
+        self.assertEqual(log.new_values["name"], "Đợt sửa thời gian (thu hẹp)")
+
+    def test_delete_hide_and_unhide_flood_event(self):
+        self.client.force_authenticate(user=self.admin)
+        now = timezone.now()
+
+        empty_event = FloodEvent.objects.create(
+            code="EV-EMPTY",
+            name="Đợt rỗng",
+            event_type=FloodEvent.EventType.RAIN,
+            started_at=now - timedelta(days=2),
+            created_by=self.admin,
+        )
+        occupied_event = FloodEvent.objects.create(
+            code="EV-OCCUPIED",
+            name="Đợt có vùng",
+            event_type=FloodEvent.EventType.HIGH_TIDE,
+            started_at=now - timedelta(days=2),
+            created_by=self.admin,
+        )
+        _create_test_zone(
+            self.admin,
+            "FZ-OCC-01",
+            self.geom,
+            now - timedelta(days=1),
+            flood_event=occupied_event,
+        )
+
+        # Xóa đợt chưa có vùng ngập -> xóa hẳn + ghi audit DELETE
+        del_empty = self.client.delete(
+            reverse("floodevent-detail", kwargs={"pk": empty_event.pk})
+        )
+        self.assertEqual(del_empty.status_code, status.HTTP_200_OK)
+        self.assertFalse(FloodEvent.objects.filter(pk=empty_event.pk).exists())
+        self.assertTrue(
+            AuditLog.objects.filter(
+                entity_type=AuditLog.EntityType.FLOOD_EVENT,
+                entity_id=empty_event.pk,
+                action=AuditLog.Action.DELETE,
+            ).exists()
+        )
+
+        # Xóa đợt đã có vùng ngập -> 409 yêu cầu ẩn (UC012 2a)
+        del_occ = self.client.delete(
+            reverse("floodevent-detail", kwargs={"pk": occupied_event.pk})
+        )
+        self.assertEqual(del_occ.status_code, status.HTTP_409_CONFLICT)
+        self.assertTrue(del_occ.json()["can_hide"])
+        self.assertIn("chỉ có thể ẩn", del_occ.json()["detail"])
+
+        # Đồng ý ẩn (UC012 3a)
+        hide_resp = self.client.post(
+            reverse("floodevent-hide", kwargs={"pk": occupied_event.pk})
+        )
+        self.assertEqual(hide_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(hide_resp.json()["status"], FloodEvent.Status.HIDDEN)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                entity_type=AuditLog.EntityType.FLOOD_EVENT,
+                entity_id=occupied_event.pk,
+                action=AuditLog.Action.HIDE,
+            ).exists()
+        )
+
+        # Hiện lại (UC012 1a)
+        unhide_resp = self.client.post(
+            reverse("floodevent-unhide", kwargs={"pk": occupied_event.pk})
+        )
+        self.assertEqual(unhide_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(unhide_resp.json()["status"], FloodEvent.Status.VISIBLE)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                entity_type=AuditLog.EntityType.FLOOD_EVENT,
+                entity_id=occupied_event.pk,
+                action=AuditLog.Action.UNHIDE,
+            ).exists()
+        )

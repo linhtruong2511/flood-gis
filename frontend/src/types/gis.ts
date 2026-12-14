@@ -8,8 +8,17 @@ import type {
 } from 'geojson';
 import type { CircleMarkerOptions, PathOptions } from 'leaflet';
 
+export type UserRole = 'ADMIN' | 'OFFICER' | 'CITIZEN';
+export type UserStatus = 'ACTIVE' | 'LOCKED';
+
 export interface AuthUser {
+  id?: number;
   username: string;
+  email?: string;
+  role?: UserRole;
+  status?: UserStatus;
+  is_staff?: boolean;
+  is_superuser?: boolean;
 }
 
 export interface LoginPayload {
@@ -19,6 +28,7 @@ export interface LoginPayload {
 
 export interface LoginResponse {
   token: string;
+  user?: AuthUser;
 }
 
 export interface RegisterPayload {
@@ -97,7 +107,39 @@ export interface FloodEvent extends FloodEventSummary {
   created_by: number;
   created_at: string;
   zone_count: number;
+  has_zones?: boolean;
   total_area_ha?: string | number;
+}
+
+export interface FloodEventWritePayload {
+  name: string;
+  event_type: FloodEventType;
+  started_at: string;
+  ended_at?: string | null;
+  description?: string | null;
+  confirm_out_of_range?: boolean;
+}
+
+export interface OutOfRangeFloodZoneItem {
+  id: number;
+  code: string;
+  started_at: string;
+  ended_at: string | null;
+  reasons: string[];
+}
+
+export interface FloodEventOutOfRangeError {
+  code: 'ZONES_OUT_OF_EVENT_RANGE';
+  detail: string;
+  out_of_range_zones: OutOfRangeFloodZoneItem[];
+}
+
+export interface FloodEventDeleteBlockedError {
+  code: 'EVENT_HAS_ZONES';
+  detail: string;
+  can_hide: boolean;
+  zone_count: number;
+  total_zone_records: number;
 }
 
 export type FloodEventLookupValue =

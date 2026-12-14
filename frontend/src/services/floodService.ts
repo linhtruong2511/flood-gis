@@ -1,6 +1,7 @@
 import api from './api';
 import type {
   FloodEvent,
+  FloodEventWritePayload,
   FloodZoneCollection,
   FloodZoneDetail,
   FloodZoneDetailExportPayload,
@@ -19,6 +20,60 @@ export type { FloodZoneImpactOptions };
  */
 export async function fetchFloodEvents(signal?: AbortSignal): Promise<FloodEvent[]> {
   const { data } = await api.get<FloodEvent[]>('/flood/event/', { signal });
+  return data;
+}
+
+/**
+ * Tải toàn bộ danh sách đợt ngập (bao gồm đã ẩn) cho trang Quản lý đợt ngập (UC009).
+ */
+export async function fetchAdminFloodEvents(signal?: AbortSignal): Promise<FloodEvent[]> {
+  const { data } = await api.get<FloodEvent[]>('/flood/event/', {
+    params: { include_hidden: true },
+    signal,
+  });
+  return data;
+}
+
+/**
+ * Thêm mới đợt ngập (UC010).
+ */
+export async function createFloodEvent(payload: FloodEventWritePayload): Promise<FloodEvent> {
+  const { data } = await api.post<FloodEvent>('/flood/event/', payload);
+  return data;
+}
+
+/**
+ * Cập nhật thông tin đợt ngập (UC011).
+ */
+export async function updateFloodEvent(
+  eventId: number,
+  payload: FloodEventWritePayload
+): Promise<FloodEvent> {
+  const { data } = await api.put<FloodEvent>(`/flood/event/${eventId}/`, payload);
+  return data;
+}
+
+/**
+ * Xóa đợt ngập chưa có vùng ngập (UC012).
+ */
+export async function deleteFloodEvent(eventId: number): Promise<{ detail?: string }> {
+  const { data } = await api.delete<{ detail?: string }>(`/flood/event/${eventId}/`);
+  return data;
+}
+
+/**
+ * Ẩn đợt ngập đã có vùng ngập (UC012).
+ */
+export async function hideFloodEvent(eventId: number): Promise<FloodEvent> {
+  const { data } = await api.post<FloodEvent>(`/flood/event/${eventId}/hide/`);
+  return data;
+}
+
+/**
+ * Hiện lại đợt ngập đã ẩn (UC012).
+ */
+export async function unhideFloodEvent(eventId: number): Promise<FloodEvent> {
+  const { data } = await api.post<FloodEvent>(`/flood/event/${eventId}/unhide/`);
   return data;
 }
 

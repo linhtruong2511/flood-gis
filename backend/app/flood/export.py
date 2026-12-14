@@ -449,7 +449,11 @@ def _communes_text_from_list(communes: list[dict[str, Any]]) -> str:
     return ", ".join(names)
 
 
-def export_search_results(payload: dict[str, Any] | None) -> tuple[bytes, str, str]:
+def export_search_results(
+    payload: dict[str, Any] | None,
+    *,
+    include_hidden_events: bool = False,
+) -> tuple[bytes, str, str]:
     """Xuất kết quả tra cứu / danh sách vùng ngập theo UC007 (giữ nguyên toàn bộ bộ lọc)."""
     if payload is None:
         payload = {}
@@ -479,7 +483,10 @@ def export_search_results(payload: dict[str, Any] | None) -> tuple[bytes, str, s
             }
         )
 
-    collected = collect_flood_zone_search_data(payload)
+    collected = collect_flood_zone_search_data(
+        payload,
+        include_hidden_events=include_hidden_events,
+    )
     all_matched_zones: list[FloodZone] = collected["all_matched_zones"]
     communes_by_zone: dict[int, list[dict]] = collected["communes_by_zone"]
     events_summary: list[dict[str, Any]] = collected["events_summary"]

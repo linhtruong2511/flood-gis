@@ -1,17 +1,46 @@
-Mã Use case	UC007	Tên Usecase	Xuất dữ liệu
-Tác nhân	Người dân, Cán bộ, Quản trị viên (theo use case gốc UC005, UC006, UC008)
-Mô tả	Tác nhân xuất kết quả tra cứu, kết quả khu vực bị ảnh hưởng hoặc bảng thống kê (kể cả phiên bản báo cáo đã chốt) ra file, giữ nguyên bộ lọc đang dùng (FR-09). Use case mở rộng (extend) của UC005, UC006 và UC008.
-Sự kiện kích hoạt	Kích vào nút “Xuất dữ liệu” trên màn hình kết quả của UC005, UC006 hoặc UC008.
-Tiền điều kiện	Tác nhân đang có kết quả hiển thị ở một trong các use case gốc và đã đăng nhập thành công (Người dân chưa đăng nhập xử lý theo luồng 1a).
+i. Quản lý đợt ngập
+Mã Use case	UC009 – UC012	Tên Usecase	Quản lý đợt ngập
+Tác nhân	Quản trị viên
+Mô tả	Thêm, sửa, ẩn hoặc xóa đợt ngập để gom các vùng ngập cùng nguyên nhân (mưa, bão, triều cường, lũ) và thống kê theo từng đợt (FR-01).
+Sự kiện kích hoạt	Kích vào chức năng “Quản lý đợt ngập” trên giao diện.
+Tiền điều kiện	Tác nhân đã đăng nhập với vai trò Quản trị viên.
+	Xem danh sách đợt ngập (UC009)
 Luồng sự kiện chính (Thành công)	STT	Tác nhân	Hệ thống
-	1	Kích nút “Xuất dữ liệu”	Hiển thị hộp chọn định dạng file: GeoJSON, Shapefile (.zip), KML, CSV.
-	2	Chọn định dạng (*), kích nút “Xuất”	Tạo file từ kết quả hiện tại, giữ nguyên bộ lọc đang dùng. File CSV được mã hóa để mở bằng Excel không lỗi font tiếng Việt.
-	3		Tải file về máy của tác nhân.
+	1	Chọn chức năng “Quản lý đợt ngập”	Hiển thị danh sách đợt ngập: tên, loại, thời điểm bắt đầu, thời điểm kết thúc, số vùng ngập, trạng thái (hiển thị / đã ẩn).
 Luồng sự kiện thay thế	STT	Tác nhân	Hệ thống
-	1a	Kích nút “Xuất dữ liệu” khi chưa đăng nhập (Người dân)	Hiển thị màn hình đăng nhập (UC001); đăng nhập thành công thì quay lại màn hình kết quả với bộ lọc cũ và tiếp tục bước 1.
-	1b		Kết quả là bảng thống kê (không có dữ liệu không gian): chỉ cho phép chọn định dạng CSV.
-	1c		Kết quả rỗng: thông báo “Không có dữ liệu để xuất”.
-Hậu điều kiện	File được tải về máy tác nhân. Dữ liệu trên hệ thống không thay đổi.
+	1a		Chưa có đợt ngập nào: thông báo “Chưa có đợt ngập”.
+	Thêm đợt ngập (UC010)
+Luồng sự kiện chính (Thành công)	STT	Tác nhân	Hệ thống
+	1	Kích nút “Thêm đợt ngập”	Hiển thị giao diện nhập thông tin đợt ngập.
+	2	Nhập các trường dữ liệu (*)	Giao diện thay đổi theo dữ liệu tác nhân nhập.
+	3	Kích nút “Lưu”	Kiểm tra thời gian theo BR-01, lưu đợt ngập và thông báo thêm thành công. Đợt mới có trong danh sách để chọn khi tạo vùng ngập và khi lọc.
+Luồng sự kiện thay thế	STT	Tác nhân	Hệ thống
+	3a		Thiếu tên, loại hoặc thời điểm bắt đầu: thông báo không được để trống.
+	3b		Thời điểm bắt đầu ở tương lai: thông báo lỗi.
+	3c		Thời điểm kết thúc không sau thời điểm bắt đầu: thông báo lỗi.
+	Sửa đợt ngập (UC011)
+Luồng sự kiện chính (Thành công)	STT	Tác nhân	Hệ thống
+	1	Kích nút “Sửa” ở dòng đợt ngập cần sửa	Hiển thị giao diện chứa thông tin hiện tại của đợt ngập.
+	2	Chỉnh sửa các trường dữ liệu (*)	Giao diện thay đổi theo thông tin sửa đổi.
+	3	Kích nút “Lưu”	Kiểm tra theo BR-01, lưu thay đổi và thông báo sửa thành công.
+Luồng sự kiện thay thế	STT	Tác nhân	Hệ thống
+	3a		Dữ liệu không hợp lệ: thông báo như các bước 3a – 3c của UC010.
+	3b		Có vùng ngập thuộc đợt mà thời gian nằm ngoài thời gian mới của đợt: cảnh báo, liệt kê các vùng đó (BR-01); tác nhân chọn vẫn lưu hoặc quay lại sửa.
+	Ẩn, xóa đợt ngập (UC012)
+Luồng sự kiện chính (Thành công)	STT	Tác nhân	Hệ thống
+	1	Kích nút “Xóa” ở dòng đợt ngập	Kiểm tra đợt ngập đã có vùng ngập hay chưa (BR-08).
+	2		Đợt chưa có vùng ngập: hiển thị thông báo xác nhận xóa.
+	3	Xác nhận đồng ý xóa	Xóa đợt ngập và thông báo xóa thành công.
+Luồng sự kiện thay thế	STT	Tác nhân	Hệ thống
+	1a	Kích nút “Hiện lại” ở đợt đã ẩn	Đợt ngập được hiển thị lại trong danh sách chọn.
+	2a		Đợt đã có vùng ngập: thông báo “Đợt ngập đã có vùng ngập, chỉ có thể ẩn” và hỏi tác nhân có muốn ẩn không.
+	3a	Đồng ý ẩn	Ẩn đợt ngập: không còn trong danh sách chọn khi tạo vùng ngập; các vùng ngập thuộc đợt vẫn giữ nguyên.
+	3b	Không xác nhận đồng ý	Không xóa, không ẩn. Đợt ngập giữ nguyên như trước.
+Hậu điều kiện	Dữ liệu đợt ngập được cập nhật trên hệ thống. Thao tác được ghi nhật ký (FR-11).
 *Dữ liệu đầu vào gồm các trường dữ liệu sau:
 STT	Trường dữ liệu	Mô tả	Bắt buộc	Điều kiện hợp lệ	Ví dụ
-1	Định dạng file	Radio button	Có	GeoJSON, Shapefile (.zip), KML, CSV.	CSV
+1	Tên đợt	Input text field	Có	Không để trống.	Mưa lớn 14/10/2026
+2	Loại	Combobox	Có	Mưa / Bão / Triều cường / Lũ.	Bão
+3	Thời điểm bắt đầu	Date-time picker	Có	Không ở tương lai (BR-01).	14/10/2026 16:00
+4	Thời điểm kết thúc	Date-time picker	Không	Sau thời điểm bắt đầu; để trống nếu đợt chưa kết thúc.	15/10/2026 06:00
+5	Mô tả	Input textarea	Không		Mưa lớn kéo dài do bão số 5

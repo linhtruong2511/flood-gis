@@ -1,13 +1,40 @@
+from datetime import datetime
 from decimal import Decimal
+import uuid
+
+from django.utils import timezone
 from rest_framework import serializers
 from rest_framework_gis.serializers import GeoFeatureModelSerializer
 
 from users.models import User
 from .models import FloodEvent, FloodZone
 
+EVENT_CODE_PREFIXES = {
+    FloodEvent.EventType.RAIN: "RAIN",
+    FloodEvent.EventType.STORM: "STORM",
+    FloodEvent.EventType.HIGH_TIDE: "TIDE",
+    FloodEvent.EventType.FLOOD: "FLOOD",
+}
+
+
+def generate_unique_flood_event_code(event_type: str, started_at: datetime) -> str:
+    """Tự động sinh mã đợt ngập duy nhất (<= 30 ký tự) khi người dùng không nhập mã."""
+    prefix = EVENT_CODE_PREFIXES.get(event_type, "EVT")
+    date_part = timezone.localtime(started_at).strftime("%Y%m%d")
+    base = f"{prefix}-{date_part}"
+    for seq in range(1, 1000):
+        candidate = f"{base}-{seq:02d}"
+        if len(candidate) <= 30 and not FloodEvent.objects.filter(code=candidate).exists():
+            return candidate
+    while True:
+        candidate = f"{base}-{uuid.uuid4().hex[:6].upper()}"[:30]
+        if not FloodEvent.objects.filter(code=candidate).exists():
+            return candidate
+
 
 class FloodEventSerializer(serializers.ModelSerializer):
     zone_count = serializers.IntegerField(read_only=True, default=0)
+    has_zones = serializers.BooleanField(read_only=True, default=False)
     total_area_ha = serializers.DecimalField(
         max_digits=14,
         decimal_places=4,
@@ -18,6 +45,129 @@ class FloodEventSerializer(serializers.ModelSerializer):
     class Meta:
         model = FloodEvent
         fields = "__all__"
+
+
+class FloodEventWriteSerializer(serializers.ModelSerializer):
+    """Serializer tạo/cập nhật đợt ngập (UC010, UC011) theo BR-01."""
+
+    code = serializers.CharField(max_length=30, required=False, allow_blank=True, allow_null=True)
+    name = serializers.CharField(
+        max_length=200,
+        required=True,
+        allow_blank=False,
+        error_messages={
+            "blank": "Tên đợt ngập không được để trống.",
+            "required": "Tên đợt ngập không được để trống.",
+            "null": "Tên đợt ngập không được để trống.",
+        },
+    )
+    event_type = serializers.ChoiceField(
+        choices=FloodEvent.EventType.choices,
+        required=True,
+        error_messages={
+            "invalid_choice": "Loại đợt ngập không hợp lệ (Mưa / Bão / Triều cường / Lũ).",
+            "required": "Loại đợt ngập không được để trống.",
+            "null": "Loại đợt ngập không được để trống.",
+        },
+    )
+    started_at = serializers.DateTimeField(
+        required=True,
+        error_messages={
+            "required": "Thời điểm bắt đầu không được để trống.",
+            "null": "Thời điểm bắt đầu không được để trống.",
+            "invalid": "Thời điểm bắt đầu không hợp lệ.",
+        },
+    )
+    ended_at = serializers.DateTimeField(
+        required=False,
+        allow_null=True,
+        error_messages={
+            "invalid": "Thời điểm kết thúc không hợp lệ.",
+        },
+    )
+    description = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+
+    class Meta:
+        model = FloodEvent
+        fields = (
+            "id",
+            "code",
+            "name",
+            "event_type",
+            "started_at",
+            "ended_at",
+            "description",
+        )
+
+    def validate_name(self, value: str) -> str:
+        cleaned = (value or "").strip()
+        if not cleaned:
+            raise serializers.ValidationError("Tên đợt ngập không được để trống.")
+        return cleaned
+
+    def validate_code(self, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        qs = FloodEvent.objects.filter(code=cleaned)
+        if self.instance is not None:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError("Mã đợt ngập đã tồn tại.")
+        return cleaned
+
+    def validate_description(self, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned if cleaned else None
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        started_at = attrs.get(
+            "started_at",
+            self.instance.started_at if self.instance is not None else None,
+        )
+        ended_at = attrs.get(
+            "ended_at",
+            self.instance.ended_at if self.instance is not None else None,
+        )
+
+        errors: dict[str, str] = {}
+        now = timezone.now()
+
+        if started_at is None:
+            errors["started_at"] = "Thời điểm bắt đầu không được để trống."
+        elif started_at > now:
+            errors["started_at"] = "Thời điểm bắt đầu không được ở tương lai."
+
+        if ended_at is not None:
+            if started_at is not None and ended_at <= started_at:
+                errors["ended_at"] = "Thời điểm kết thúc phải sau thời điểm bắt đầu."
+            elif ended_at > now:
+                errors["ended_at"] = (
+                    "Thời điểm kết thúc không được ở tương lai (để trống nếu đợt chưa kết thúc)."
+                )
+
+        if errors:
+            raise serializers.ValidationError(errors)
+
+        return attrs
+
+    def create(self, validated_data):
+        if not validated_data.get("code"):
+            validated_data["code"] = generate_unique_flood_event_code(
+                validated_data["event_type"],
+                validated_data["started_at"],
+            )
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        if not validated_data.get("code"):
+            validated_data.pop("code", None)
+        return super().update(instance, validated_data)
 
 
 class FloodEventSummarySerializer(serializers.ModelSerializer):

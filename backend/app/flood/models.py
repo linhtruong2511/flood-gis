@@ -209,3 +209,81 @@ class FloodZone(models.Model):
 
     def __str__(self):
         return f"{self.code} ({self.severity_level})"
+
+
+class AuditLog(models.Model):
+    class EntityType(models.TextChoices):
+        FLOOD_EVENT = 'FLOOD_EVENT', 'Flood Event'
+        FLOOD_ZONE = 'FLOOD_ZONE', 'Flood Zone'
+        USER = 'USER', 'User'
+        BASE_LAYER = 'BASE_LAYER', 'Base Layer'
+        FINALIZED_REPORT = 'FINALIZED_REPORT', 'Finalized Report'
+
+    class Action(models.TextChoices):
+        CREATE = 'CREATE', 'Create'
+        UPDATE = 'UPDATE', 'Update'
+        CANCEL = 'CANCEL', 'Cancel'
+        RESTORE = 'RESTORE', 'Restore'
+        HIDE = 'HIDE', 'Hide'
+        UNHIDE = 'UNHIDE', 'Unhide'
+        DELETE = 'DELETE', 'Delete'
+        LOCK = 'LOCK', 'Lock'
+        UNLOCK = 'UNLOCK', 'Unlock'
+        FINALIZE = 'FINALIZE', 'Finalize'
+
+    id = models.BigAutoField(primary_key=True)
+    entity_type = models.CharField(max_length=30, choices=EntityType.choices)
+    entity_id = models.BigIntegerField()
+    action = models.CharField(max_length=20, choices=Action.choices)
+    old_values = models.JSONField(null=True, blank=True)
+    new_values = models.JSONField(null=True, blank=True)
+    performed_by = models.ForeignKey(
+        User,
+        on_delete=models.RESTRICT,
+        db_column='performed_by',
+        related_name='audit_logs',
+    )
+    performed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'audit_logs'
+        indexes = [
+            models.Index(
+                fields=['entity_type', 'entity_id', '-performed_at'],
+                name='idx_audit_logs_entity',
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(
+                    entity_type__in=[
+                        'FLOOD_EVENT',
+                        'FLOOD_ZONE',
+                        'USER',
+                        'BASE_LAYER',
+                        'FINALIZED_REPORT',
+                    ]
+                ),
+                name='chk_audit_entity_type',
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    action__in=[
+                        'CREATE',
+                        'UPDATE',
+                        'CANCEL',
+                        'RESTORE',
+                        'HIDE',
+                        'UNHIDE',
+                        'DELETE',
+                        'LOCK',
+                        'UNLOCK',
+                        'FINALIZE',
+                    ]
+                ),
+                name='chk_audit_action',
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.entity_type}#{self.entity_id} {self.action} by {self.performed_by_id}"

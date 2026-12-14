@@ -201,7 +201,11 @@ def _merge_bbox(
     ]
 
 
-def collect_flood_zone_search_data(payload: dict[str, Any]) -> dict[str, Any]:
+def collect_flood_zone_search_data(
+    payload: dict[str, Any],
+    *,
+    include_hidden_events: bool = False,
+) -> dict[str, Any]:
     """Xác thực bộ lọc UC006, truy vấn toàn bộ vùng ngập khớp và tổng hợp bảng tóm tắt."""
     if payload is None:
         payload = {}
@@ -315,13 +319,12 @@ def collect_flood_zone_search_data(payload: dict[str, Any]) -> dict[str, Any]:
     page_size = min(page_size, MAX_PAGE_SIZE)
     include_matched_geojson = bool(payload.get("include_matched_geojson", True))
 
-    qs = FloodZone.objects.select_related("flood_event").filter(
-        Q(is_cancelled=False)
-        & (
+    qs = FloodZone.objects.select_related("flood_event").filter(is_cancelled=False)
+    if not include_hidden_events:
+        qs = qs.filter(
             Q(flood_event__isnull=True)
             | Q(flood_event__status=FloodEvent.Status.VISIBLE)
         )
-    )
 
     if q:
         # Các xã phường khớp với query
@@ -551,9 +554,16 @@ def collect_flood_zone_search_data(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def search_flood_zones(payload: dict[str, Any]) -> dict[str, Any]:
+def search_flood_zones(
+    payload: dict[str, Any],
+    *,
+    include_hidden_events: bool = False,
+) -> dict[str, Any]:
     """Thực hiện tra cứu vùng ngập đa tiêu chí theo UC006."""
-    collected = collect_flood_zone_search_data(payload)
+    collected = collect_flood_zone_search_data(
+        payload,
+        include_hidden_events=include_hidden_events,
+    )
     all_matched_zones = collected["all_matched_zones"]
     communes_by_zone = collected["communes_by_zone"]
     page = collected["page"]

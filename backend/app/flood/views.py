@@ -1,23 +1,28 @@
 from decimal import Decimal
 
-from django.db.models import Count, DecimalField, Q, Sum
+from django.db import transaction
+from django.db.models import Count, DecimalField, Exists, OuterRef, Q, Sum
 from django.db.models.functions import Coalesce
 from django.http import HttpResponse
+from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
+from core.permissions import IsAdminRole, is_admin_user
 from core.utils import (
     parse_bool_query_param,
     parse_non_negative_float_param,
     parse_non_negative_int_param,
 )
+from .audit import record_audit_log, serialize_flood_event_snapshot
 from .export import export_flood_zone_detail, export_search_results
-from .models import FloodEvent, FloodZone
+from .models import AuditLog, FloodEvent, FloodZone
 from .search import search_flood_zones
 from .serializers import (
     FloodEventSerializer,
+    FloodEventWriteSerializer,
     FloodZoneDetailSerializer,
     FloodZoneListGeoSerializer,
     FloodZoneSerializer,
@@ -25,19 +30,57 @@ from .serializers import (
 from .services import MAX_BUFFER_M, get_flood_zone_spatial_impact
 
 
+def _parse_confirm_flag(raw_value) -> bool:
+    if isinstance(raw_value, bool):
+        return raw_value
+    if raw_value is None or raw_value == "":
+        return False
+    return parse_bool_query_param(str(raw_value), field_name="confirm_out_of_range", default=False)
+
+
+def _find_out_of_range_zones(event: FloodEvent, new_started_at, new_ended_at) -> list[dict]:
+    """Liệt kê các vùng ngập thuộc đợt có thời gian nằm ngoài khoảng thời gian mới của đợt (BR-01)."""
+    out_of_range: list[dict] = []
+    zones = event.flood_zones.filter(is_cancelled=False).order_by("started_at", "code")
+    for zone in zones:
+        reasons: list[str] = []
+        if zone.started_at < new_started_at:
+            reasons.append("Bắt đầu trước thời điểm bắt đầu mới của đợt")
+        if new_ended_at is not None:
+            if zone.started_at > new_ended_at:
+                reasons.append("Bắt đầu sau thời điểm kết thúc mới của đợt")
+            if zone.ended_at is None:
+                reasons.append("Vùng vẫn đang ngập trong khi đợt đã có thời điểm kết thúc")
+            elif zone.ended_at > new_ended_at:
+                reasons.append("Kết thúc sau thời điểm kết thúc mới của đợt")
+        if reasons:
+            out_of_range.append(
+                {
+                    "id": zone.id,
+                    "code": zone.code,
+                    "started_at": zone.started_at.isoformat(),
+                    "ended_at": zone.ended_at.isoformat() if zone.ended_at else None,
+                    "reasons": reasons,
+                }
+            )
+    return out_of_range
+
+
 class FloodEventView(ModelViewSet):
     queryset = FloodEvent.objects.all()
     serializer_class = FloodEventSerializer
 
-    def get_queryset(self):
+    def _annotated_queryset(self):
         return (
             super()
             .get_queryset()
-            .filter(status=FloodEvent.Status.VISIBLE)
             .annotate(
                 zone_count=Count(
                     "flood_zones",
                     filter=Q(flood_zones__is_cancelled=False),
+                ),
+                has_zones=Exists(
+                    FloodZone.objects.filter(flood_event_id=OuterRef("pk"))
                 ),
                 total_area_ha=Coalesce(
                     Sum(
@@ -51,10 +94,154 @@ class FloodEventView(ModelViewSet):
             .order_by("-started_at")
         )
 
+    def get_queryset(self):
+        qs = self._annotated_queryset()
+        if self.action in ("update", "partial_update", "destroy", "hide", "unhide"):
+            return qs
+
+        request = getattr(self, "request", None)
+        include_hidden = False
+        if request is not None:
+            include_hidden = parse_bool_query_param(
+                request.query_params.get("include_hidden"),
+                field_name="include_hidden",
+                default=False,
+            )
+        if include_hidden and request is not None and is_admin_user(request.user):
+            return qs
+        return qs.filter(status=FloodEvent.Status.VISIBLE)
+
+    def get_serializer_class(self):
+        if self.action in ("create", "update", "partial_update"):
+            return FloodEventWriteSerializer
+        return FloodEventSerializer
+
     def get_permissions(self):
         if self.action in ("list", "retrieve"):
             return [AllowAny()]
-        return super().get_permissions()
+        return [IsAdminRole()]
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            event = serializer.save(created_by=request.user)
+            record_audit_log(
+                entity_type=AuditLog.EntityType.FLOOD_EVENT,
+                entity_id=event.id,
+                action=AuditLog.Action.CREATE,
+                performed_by=request.user,
+                old_values=None,
+                new_values=serialize_flood_event_snapshot(event),
+            )
+        annotated = self._annotated_queryset().get(pk=event.pk)
+        return Response(
+            FloodEventSerializer(annotated).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+
+        new_started_at = serializer.validated_data.get("started_at", instance.started_at)
+        new_ended_at = serializer.validated_data.get("ended_at", instance.ended_at)
+        confirm_out_of_range = _parse_confirm_flag(request.data.get("confirm_out_of_range"))
+
+        out_of_range_zones = _find_out_of_range_zones(instance, new_started_at, new_ended_at)
+        if out_of_range_zones and not confirm_out_of_range:
+            return Response(
+                {
+                    "code": "ZONES_OUT_OF_EVENT_RANGE",
+                    "detail": "Có vùng ngập thuộc đợt có thời gian nằm ngoài thời gian mới của đợt.",
+                    "out_of_range_zones": out_of_range_zones,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        with transaction.atomic():
+            old_values = serialize_flood_event_snapshot(instance)
+            updated = serializer.save()
+            record_audit_log(
+                entity_type=AuditLog.EntityType.FLOOD_EVENT,
+                entity_id=updated.id,
+                action=AuditLog.Action.UPDATE,
+                performed_by=request.user,
+                old_values=old_values,
+                new_values=serialize_flood_event_snapshot(updated),
+            )
+        annotated = self._annotated_queryset().get(pk=updated.pk)
+        return Response(FloodEventSerializer(annotated).data, status=status.HTTP_200_OK)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.flood_zones.exists():
+            return Response(
+                {
+                    "code": "EVENT_HAS_ZONES",
+                    "detail": "Đợt ngập đã có vùng ngập, chỉ có thể ẩn.",
+                    "can_hide": True,
+                    "zone_count": instance.flood_zones.filter(is_cancelled=False).count(),
+                    "total_zone_records": instance.flood_zones.count(),
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        with transaction.atomic():
+            old_values = serialize_flood_event_snapshot(instance)
+            event_id = instance.id
+            instance.delete()
+            record_audit_log(
+                entity_type=AuditLog.EntityType.FLOOD_EVENT,
+                entity_id=event_id,
+                action=AuditLog.Action.DELETE,
+                performed_by=request.user,
+                old_values=old_values,
+                new_values=None,
+            )
+        return Response({"detail": "Xóa đợt ngập thành công."}, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="hide")
+    def hide(self, request, pk=None):
+        """Ẩn đợt ngập (UC012)."""
+        instance = self.get_object()
+        with transaction.atomic():
+            if instance.status != FloodEvent.Status.HIDDEN:
+                old_values = serialize_flood_event_snapshot(instance)
+                instance.status = FloodEvent.Status.HIDDEN
+                instance.save(update_fields=["status"])
+                record_audit_log(
+                    entity_type=AuditLog.EntityType.FLOOD_EVENT,
+                    entity_id=instance.id,
+                    action=AuditLog.Action.HIDE,
+                    performed_by=request.user,
+                    old_values=old_values,
+                    new_values=serialize_flood_event_snapshot(instance),
+                )
+        annotated = self._annotated_queryset().get(pk=instance.pk)
+        return Response(FloodEventSerializer(annotated).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="unhide")
+    def unhide(self, request, pk=None):
+        """Hiện lại đợt ngập đã ẩn (UC012)."""
+        instance = self.get_object()
+        with transaction.atomic():
+            if instance.status != FloodEvent.Status.VISIBLE:
+                old_values = serialize_flood_event_snapshot(instance)
+                instance.status = FloodEvent.Status.VISIBLE
+                instance.save(update_fields=["status"])
+                record_audit_log(
+                    entity_type=AuditLog.EntityType.FLOOD_EVENT,
+                    entity_id=instance.id,
+                    action=AuditLog.Action.UNHIDE,
+                    performed_by=request.user,
+                    old_values=old_values,
+                    new_values=serialize_flood_event_snapshot(instance),
+                )
+        annotated = self._annotated_queryset().get(pk=instance.pk)
+        return Response(FloodEventSerializer(annotated).data, status=status.HTTP_200_OK)
 
 
 class FloodZoneView(ModelViewSet):
@@ -66,15 +253,15 @@ class FloodZoneView(ModelViewSet):
             super()
             .get_queryset()
             .select_related("flood_event", "created_by")
-            .filter(
-                Q(is_cancelled=False)
-                & (
-                    Q(flood_event__isnull=True)
-                    | Q(flood_event__status=FloodEvent.Status.VISIBLE)
-                )
-            )
+            .filter(is_cancelled=False)
         )
         request = getattr(self, "request", None)
+        user = getattr(request, "user", None) if request is not None else None
+        if not is_admin_user(user):
+            queryset = queryset.filter(
+                Q(flood_event__isnull=True)
+                | Q(flood_event__status=FloodEvent.Status.VISIBLE)
+            )
         if request is not None:
             standalone_param = request.query_params.get("standalone")
             if standalone_param is not None and standalone_param != "":
@@ -109,13 +296,19 @@ class FloodZoneView(ModelViewSet):
     @action(detail=False, methods=["post"], url_path="search")
     def search(self, request):
         """Tra cứu vùng ngập đa tiêu chí kết hợp không gian và thuộc tính (UC006)."""
-        result = search_flood_zones(request.data)
+        result = search_flood_zones(
+            request.data,
+            include_hidden_events=is_admin_user(request.user),
+        )
         return Response(result)
 
     @action(detail=False, methods=["post"], url_path="export")
     def export_search(self, request):
         """Xuất kết quả tra cứu/danh sách vùng ngập (UC007, yêu cầu đăng nhập)."""
-        data_bytes, content_type, filename = export_search_results(request.data)
+        data_bytes, content_type, filename = export_search_results(
+            request.data,
+            include_hidden_events=is_admin_user(request.user),
+        )
         response = HttpResponse(data_bytes, content_type=content_type)
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
         return response
