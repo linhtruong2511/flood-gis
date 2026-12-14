@@ -1872,6 +1872,31 @@ body,
   gap: 4px;
 }
 
+.affected-item-btn {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.affected-item-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+.affected-item-btn.active {
+  border-color: var(--primary);
+  background: #f0f9ff;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.14);
+}
+
+.affected-item-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
 .affected-item-title {
   font-size: 13px;
   font-weight: 600;

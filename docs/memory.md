@@ -37,6 +37,9 @@
 - **Luồng tương tác UC004 → UC005**:
   - `FloodZoneDetailModal.tsx` (UC004) chỉ giữ thông tin chi tiết vùng lũ và bảng thống kê/danh sách tác động; gắn nút **"Khu vực bị ảnh hưởng"** lên header modal.
   - Khi bấm **"Khu vực bị ảnh hưởng"**, `MapPage.tsx` chuyển `zoneWorkflowMode` sang `'affected'` để ẩn modal chi tiết (giữ nguyên `zoneId`) và mở `AffectedAreaPanel.tsx` bên phải `.map-layout` cạnh `MapView`.
-  - `AffectedAreaPanel.tsx` đảm nhiệm toàn bộ điều khiển lớp overlay bản đồ (`Đường ngập`, `Công trình ngập`, `Địa điểm POI`, `Lân cận`) và ô nhập khoảng lân cận `buffer_m` (m, tối đa 5000 m), đồng bộ dữ liệu sang `FloodImpactOverlayLayer` của `MapView.tsx`.
+  - Khi `AffectedAreaPanel` active, `MapPage.tsx` truyền `isolatedZoneId` sang `MapView.tsx` để ẩn các vùng lũ khác và chỉ hiển thị vùng lũ đang phân tích.
+  - `AffectedAreaPanel.tsx` đảm nhiệm toàn bộ điều khiển lớp overlay bản đồ (`Đường ngập`, `Công trình ngập`, `Địa điểm POI`, `Lân cận`), ô nhập khoảng lân cận `buffer_m` (m, tối đa 5000 m), và cho phép click từng dòng đối tượng (từng feature đơn lẻ) để phóng to/căn khung bản đồ (`fitBounds` / `setView` cho `Point`) vào đúng feature đó.
+- **Tách tiện ích parse query params (`backend/app/core/utils.py`)**:
+  - Các hàm parse/validate query parameter (`parse_bool_query_param`, `parse_non_negative_int_param`, `parse_non_negative_float_param`) được đặt tập trung trong `backend/app/core/utils.py` thay vì viết trực tiếp trong `views.py`.
 - **Mở rộng API `/api/v1/flood/zone/<id>/impact/`**:
   - Hỗ trợ query param tùy chọn `buffer_m` (`>= 0`, `<= 5000`), tính `nearby_buildings` và `nearby_pois` bằng PostGIS `Distance(..., zone_geo_3405)` (loại trừ đối tượng đã giao cắt vùng ngập), đồng thời trả thêm `geom_geojson` cho `affected_pois` và `buffer_geojson` khi `include_geom=true`.

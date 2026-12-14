@@ -1,4 +1,5 @@
 import axios from 'axios';
+import type { Geometry } from 'geojson';
 import {
   AlertCircle,
   ArrowLeft,
@@ -19,6 +20,7 @@ import type {
   FloodImpactOverlayData,
   FloodImpactOverlayVisibility,
   FloodZoneImpact,
+  FocusedImpactFeature,
 } from '../../types/gis';
 
 export interface AffectedAreaPanelProps {
@@ -27,6 +29,7 @@ export interface AffectedAreaPanelProps {
   onBackToDetail: () => void;
   onClose: () => void;
   onImpactOverlayChange: (overlay: FloodImpactOverlayData | null) => void;
+  onFocusFeature?: (target: FocusedImpactFeature) => void;
 }
 
 type PanelTabKey = 'roads' | 'buildings' | 'pois' | 'nearby';
@@ -67,6 +70,7 @@ export default function AffectedAreaPanel({
   onBackToDetail,
   onClose,
   onImpactOverlayChange,
+  onFocusFeature,
 }: AffectedAreaPanelProps) {
   const [bufferInput, setBufferInput] = useState('');
   const [bufferError, setBufferError] = useState<string | null>(null);
@@ -83,10 +87,13 @@ export default function AffectedAreaPanel({
     nearby: false,
   });
   const [activeTab, setActiveTab] = useState<PanelTabKey>('roads');
+  const [selectedFeatureKey, setSelectedFeatureKey] = useState<string | null>(null);
 
   const controllerRef = useRef<AbortController | null>(null);
   const onImpactOverlayChangeRef = useRef(onImpactOverlayChange);
   onImpactOverlayChangeRef.current = onImpactOverlayChange;
+  const onFocusFeatureRef = useRef(onFocusFeature);
+  onFocusFeatureRef.current = onFocusFeature;
 
   const loadAffectedArea = useCallback(async (targetZoneId: number, bufferM: number) => {
     controllerRef.current?.abort();
@@ -126,6 +133,7 @@ export default function AffectedAreaPanel({
       setAppliedBufferM(0);
       setOverlayVisible({ roads: true, buildings: true, pois: false, nearby: false });
       setActiveTab('roads');
+      setSelectedFeatureKey(null);
       onImpactOverlayChangeRef.current(null);
       return;
     }
@@ -135,6 +143,7 @@ export default function AffectedAreaPanel({
     setAppliedBufferM(0);
     setOverlayVisible({ roads: true, buildings: true, pois: false, nearby: false });
     setActiveTab('roads');
+    setSelectedFeatureKey(null);
     void loadAffectedArea(zoneId, 0);
 
     return () => {
@@ -175,6 +184,24 @@ export default function AffectedAreaPanel({
       [layerKey]: !prev[layerKey],
     }));
   }, []);
+
+  const handleSelectFeatureRow = useCallback(
+    (
+      rowKey: string,
+      layerKey: keyof FloodImpactOverlayVisibility,
+      geometry: Geometry | null | undefined
+    ) => {
+      if (!geometry) return;
+      setSelectedFeatureKey(rowKey);
+      setOverlayVisible((prev) => (prev[layerKey] ? prev : { ...prev, [layerKey]: true }));
+      onFocusFeatureRef.current?.({
+        key: rowKey,
+        geometry,
+        ts: Date.now(),
+      });
+    },
+    []
+  );
 
   const handleSubmitDetermine = useCallback(
     (event: FormEvent) => {
@@ -461,17 +488,31 @@ export default function AffectedAreaPanel({
                     <p className="text-muted flood-empty-text">Không có.</p>
                   ) : (
                     <ul className="affected-item-list">
-                      {roads.map((road, idx) => (
-                        <li key={`${road.id ?? 'road'}-${idx}`} className="affected-item-card">
-                          <div className="affected-item-title">
-                            {road.name?.trim() || 'Không rõ tên'}
-                          </div>
-                          <div className="affected-item-meta">
-                            <span>{road.fclass || '—'}</span>
-                            <span>{formatNumber(road.flooded_length_m)} m</span>
-                          </div>
-                        </li>
-                      ))}
+                      {roads.map((road, idx) => {
+                        const rowKey = `road-${road.id ?? 'x'}-${idx}`;
+                        const geom = road.flooded_segment_geojson;
+                        return (
+                          <li key={rowKey}>
+                            <button
+                              type="button"
+                              className={`affected-item-card affected-item-btn ${
+                                selectedFeatureKey === rowKey ? 'active' : ''
+                              }`}
+                              disabled={!geom}
+                              onClick={() => handleSelectFeatureRow(rowKey, 'roads', geom)}
+                              title={geom ? 'Nhấn để phóng to tới đoạn đường này' : undefined}
+                            >
+                              <div className="affected-item-title">
+                                {road.name?.trim() || 'Không rõ tên'}
+                              </div>
+                              <div className="affected-item-meta">
+                                <span>{road.fclass || '—'}</span>
+                                <span>{formatNumber(road.flooded_length_m)} m</span>
+                              </div>
+                            </button>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </>
@@ -483,20 +524,31 @@ export default function AffectedAreaPanel({
                     <p className="text-muted flood-empty-text">Không có.</p>
                   ) : (
                     <ul className="affected-item-list">
-                      {buildings.map((building, idx) => (
-                        <li
-                          key={`${building.id ?? 'bldg'}-${idx}`}
-                          className="affected-item-card"
-                        >
-                          <div className="affected-item-title">
-                            {building.name?.trim() || 'Không rõ tên'}
-                          </div>
-                          <div className="affected-item-meta">
-                            <span>{building.fclass || building.type || '—'}</span>
-                            <span>{formatNumber(building.flooded_area_m2)} m²</span>
-                          </div>
-                        </li>
-                      ))}
+                      {buildings.map((building, idx) => {
+                        const rowKey = `building-${building.id ?? 'x'}-${idx}`;
+                        const geom = building.flooded_part_geojson;
+                        return (
+                          <li key={rowKey}>
+                            <button
+                              type="button"
+                              className={`affected-item-card affected-item-btn ${
+                                selectedFeatureKey === rowKey ? 'active' : ''
+                              }`}
+                              disabled={!geom}
+                              onClick={() => handleSelectFeatureRow(rowKey, 'buildings', geom)}
+                              title={geom ? 'Nhấn để phóng to tới công trình này' : undefined}
+                            >
+                              <div className="affected-item-title">
+                                {building.name?.trim() || 'Không rõ tên'}
+                              </div>
+                              <div className="affected-item-meta">
+                                <span>{building.fclass || building.type || '—'}</span>
+                                <span>{formatNumber(building.flooded_area_m2)} m²</span>
+                              </div>
+                            </button>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </>
@@ -508,20 +560,31 @@ export default function AffectedAreaPanel({
                     <p className="text-muted flood-empty-text">Không có.</p>
                   ) : (
                     <ul className="affected-item-list">
-                      {pois.map((poi, idx) => (
-                        <li
-                          key={`${poi.source}-${poi.id ?? 'poi'}-${idx}`}
-                          className="affected-item-card"
-                        >
-                          <div className="affected-item-title">
-                            {poi.name?.trim() || 'Không rõ tên'}
-                          </div>
-                          <div className="affected-item-meta">
-                            <span>{poi.fclass || '—'}</span>
-                            <span>{formatPoiSource(poi.source)}</span>
-                          </div>
-                        </li>
-                      ))}
+                      {pois.map((poi, idx) => {
+                        const rowKey = `poi-${poi.source}-${poi.id ?? 'x'}-${idx}`;
+                        const geom = poi.geom_geojson;
+                        return (
+                          <li key={rowKey}>
+                            <button
+                              type="button"
+                              className={`affected-item-card affected-item-btn ${
+                                selectedFeatureKey === rowKey ? 'active' : ''
+                              }`}
+                              disabled={!geom}
+                              onClick={() => handleSelectFeatureRow(rowKey, 'pois', geom)}
+                              title={geom ? 'Nhấn để phóng to tới địa điểm này' : undefined}
+                            >
+                              <div className="affected-item-title">
+                                {poi.name?.trim() || 'Không rõ tên'}
+                              </div>
+                              <div className="affected-item-meta">
+                                <span>{poi.fclass || '—'}</span>
+                                <span>{formatPoiSource(poi.source)}</span>
+                              </div>
+                            </button>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </>
@@ -544,22 +607,35 @@ export default function AffectedAreaPanel({
                             Công trình gần vùng ngập ({nearbyBuildings.length})
                           </div>
                           <ul className="affected-item-list">
-                            {nearbyBuildings.map((b, idx) => (
-                              <li
-                                key={`nb-${b.id ?? 'bldg'}-${idx}`}
-                                className="affected-item-card"
-                              >
-                                <div className="affected-item-title">
-                                  {b.name?.trim() || 'Không rõ tên'}
-                                </div>
-                                <div className="affected-item-meta">
-                                  <span>{b.fclass || b.type || '—'}</span>
-                                  <span className="affected-distance-badge">
-                                    Cách {formatNumber(b.distance_m)} m
-                                  </span>
-                                </div>
-                              </li>
-                            ))}
+                            {nearbyBuildings.map((b, idx) => {
+                              const rowKey = `nb-${b.id ?? 'x'}-${idx}`;
+                              const geom = b.geom_geojson;
+                              return (
+                                <li key={rowKey}>
+                                  <button
+                                    type="button"
+                                    className={`affected-item-card affected-item-btn ${
+                                      selectedFeatureKey === rowKey ? 'active' : ''
+                                    }`}
+                                    disabled={!geom}
+                                    onClick={() => handleSelectFeatureRow(rowKey, 'nearby', geom)}
+                                    title={
+                                      geom ? 'Nhấn để phóng to tới công trình lân cận này' : undefined
+                                    }
+                                  >
+                                    <div className="affected-item-title">
+                                      {b.name?.trim() || 'Không rõ tên'}
+                                    </div>
+                                    <div className="affected-item-meta">
+                                      <span>{b.fclass || b.type || '—'}</span>
+                                      <span className="affected-distance-badge">
+                                        Cách {formatNumber(b.distance_m)} m
+                                      </span>
+                                    </div>
+                                  </button>
+                                </li>
+                              );
+                            })}
                           </ul>
                         </div>
                       )}
@@ -570,22 +646,35 @@ export default function AffectedAreaPanel({
                             Địa điểm (POI) gần vùng ngập ({nearbyPois.length})
                           </div>
                           <ul className="affected-item-list">
-                            {nearbyPois.map((p, idx) => (
-                              <li
-                                key={`np-${p.source}-${p.id ?? 'poi'}-${idx}`}
-                                className="affected-item-card"
-                              >
-                                <div className="affected-item-title">
-                                  {p.name?.trim() || 'Không rõ tên'}
-                                </div>
-                                <div className="affected-item-meta">
-                                  <span>{p.fclass || '—'}</span>
-                                  <span className="affected-distance-badge">
-                                    Cách {formatNumber(p.distance_m)} m
-                                  </span>
-                                </div>
-                              </li>
-                            ))}
+                            {nearbyPois.map((p, idx) => {
+                              const rowKey = `np-${p.source}-${p.id ?? 'x'}-${idx}`;
+                              const geom = p.geom_geojson;
+                              return (
+                                <li key={rowKey}>
+                                  <button
+                                    type="button"
+                                    className={`affected-item-card affected-item-btn ${
+                                      selectedFeatureKey === rowKey ? 'active' : ''
+                                    }`}
+                                    disabled={!geom}
+                                    onClick={() => handleSelectFeatureRow(rowKey, 'nearby', geom)}
+                                    title={
+                                      geom ? 'Nhấn để phóng to tới địa điểm lân cận này' : undefined
+                                    }
+                                  >
+                                    <div className="affected-item-title">
+                                      {p.name?.trim() || 'Không rõ tên'}
+                                    </div>
+                                    <div className="affected-item-meta">
+                                      <span>{p.fclass || '—'}</span>
+                                      <span className="affected-distance-badge">
+                                        Cách {formatNumber(p.distance_m)} m
+                                      </span>
+                                    </div>
+                                  </button>
+                                </li>
+                              );
+                            })}
                           </ul>
                         </div>
                       )}

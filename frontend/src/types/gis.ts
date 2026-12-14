@@ -73,6 +73,12 @@ export interface FocusGeoJsonTarget {
   ts: number;
 }
 
+export interface FocusedImpactFeature {
+  key: string;
+  geometry: Geometry;
+  ts: number;
+}
+
 export type FloodEventType = 'RAIN' | 'STORM' | 'HIGH_TIDE' | 'FLOOD';
 export type FloodEventStatus = 'VISIBLE' | 'HIDDEN';
 

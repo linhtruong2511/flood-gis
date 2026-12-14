@@ -314,7 +314,8 @@ export default function FloodZonesLayer({
 
   const geoJsonKey = useMemo(() => {
     if (!data || !collection) return 'flood-zones-empty';
-    return `flood-zones-${getDataObjectKey(data)}-${collection.features.length}`;
+    const singleId = collection.features.length === 1 ? collection.features[0]?.id ?? 'one' : 'many';
+    return `flood-zones-${getDataObjectKey(data)}-${collection.features.length}-${singleId}`;
   }, [data, collection]);
 
   const styleFeature = useCallback(

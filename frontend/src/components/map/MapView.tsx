@@ -22,6 +22,7 @@ import type {
   FloodImpactOverlayData,
   FloodZoneCollection,
   FloodZoneFeature,
+  FocusedImpactFeature,
   NearbyBuilding,
   NearbyPoi,
 } from '../../types/gis';
@@ -439,6 +440,7 @@ interface BoundsControllerProps {
   floodZones: FloodZoneCollection | null;
   selectedEventId?: number | null;
   focusedZone?: FloodZoneFeature | null;
+  focusedImpactFeature?: FocusedImpactFeature | null;
 }
 
 const LEGEND_SEVERITY_ITEMS = [
@@ -502,13 +504,38 @@ function fitMapToGeoJson(map: L.Map, geoJson: GeoJSON.GeoJsonObject): void {
   }
 }
 
+function fitMapToImpactGeometry(map: L.Map, geometry: Geometry): void {
+  try {
+    if (geometry.type === 'Point') {
+      const [lng, lat] = geometry.coordinates;
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        map.setView([lat, lng], Math.max(map.getZoom(), 17), { animate: true });
+      }
+      return;
+    }
+    const bounds = L.geoJSON(geometry).getBounds();
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [48, 48], maxZoom: 18 });
+    }
+  } catch {
+    // Bỏ qua nếu geometry không hợp lệ
+  }
+}
+
 function BoundsController({
   floodZones,
   selectedEventId = null,
   focusedZone = null,
+  focusedImpactFeature = null,
 }: BoundsControllerProps) {
   const map = useMap();
   const hasAutoFittedRef = useRef(false);
+
+  useEffect(() => {
+    if (!focusedImpactFeature?.geometry) return;
+    hasAutoFittedRef.current = true;
+    fitMapToImpactGeometry(map, focusedImpactFeature.geometry);
+  }, [focusedImpactFeature, map]);
 
   useEffect(() => {
     if (!focusedZone?.geometry) return;
@@ -546,6 +573,8 @@ export interface MapViewProps {
   selectedEventId?: number | null;
   focusedZone?: FloodZoneFeature | null;
   focusedZoneId?: number | null;
+  isolatedZoneId?: number | null;
+  focusedImpactFeature?: FocusedImpactFeature | null;
   eventsById?: FloodEventLookup;
   impactOverlay?: FloodImpactOverlayData | null;
   layoutSignal?: unknown;
@@ -557,6 +586,8 @@ export default function MapView({
   selectedEventId = null,
   focusedZone = null,
   focusedZoneId = null,
+  isolatedZoneId = null,
+  focusedImpactFeature = null,
   eventsById,
   impactOverlay = null,
   layoutSignal,
@@ -572,6 +603,17 @@ export default function MapView({
     }
     return floodZones;
   }, [floodZones]);
+
+  const visibleFloodZoneCollection = useMemo<FloodZoneCollection | null>(() => {
+    if (!floodZoneCollection) return null;
+    if (isolatedZoneId === null || isolatedZoneId === undefined) {
+      return floodZoneCollection;
+    }
+    return {
+      type: 'FeatureCollection',
+      features: floodZoneCollection.features.filter((feature) => feature.id === isolatedZoneId),
+    };
+  }, [floodZoneCollection, isolatedZoneId]);
 
   return (
     <div className="map-wrapper">
@@ -598,10 +640,11 @@ export default function MapView({
           floodZones={floodZoneCollection}
           selectedEventId={selectedEventId}
           focusedZone={focusedZone}
+          focusedImpactFeature={focusedImpactFeature}
         />
 
         <FloodZonesLayer
-          data={floodZoneCollection}
+          data={visibleFloodZoneCollection}
           selectedEventId={selectedEventId}
           focusedZoneId={focusedZoneId ?? focusedZone?.id ?? null}
           focusedZone={focusedZone}

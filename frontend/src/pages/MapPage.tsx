@@ -12,6 +12,7 @@ import type {
   FloodImpactOverlayData,
   FloodZoneCollection,
   FloodZoneFeature,
+  FocusedImpactFeature,
 } from '../types/gis';
 
 function extractErrorMessage(err: unknown, fallback: string): string {
@@ -36,6 +37,9 @@ export default function MapPage() {
   const [detailZoneCode, setDetailZoneCode] = useState<string | undefined>(undefined);
   const [zoneWorkflowMode, setZoneWorkflowMode] = useState<'detail' | 'affected'>('detail');
   const [impactOverlay, setImpactOverlay] = useState<FloodImpactOverlayData | null>(null);
+  const [focusedImpactFeature, setFocusedImpactFeature] = useState<FocusedImpactFeature | null>(
+    null
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSeverity, setSelectedSeverity] = useState<FloodSeverityFilter>('ALL');
 
@@ -108,6 +112,7 @@ export default function MapPage() {
     setDetailZoneCode(undefined);
     setZoneWorkflowMode('detail');
     setImpactOverlay(null);
+    setFocusedImpactFeature(null);
   }, []);
 
   const handleFocusZone = useCallback(
@@ -122,6 +127,7 @@ export default function MapPage() {
         setDetailZoneCode(undefined);
         setZoneWorkflowMode('detail');
         setImpactOverlay(null);
+        setFocusedImpactFeature(null);
       }
     },
     [selectedEventId, detailZoneId]
@@ -131,6 +137,7 @@ export default function MapPage() {
     (zoneId: number) => {
       if (detailZoneId !== zoneId) {
         setImpactOverlay(null);
+        setFocusedImpactFeature(null);
         const matchedZone = floodZones?.features?.find((f) => f.id === zoneId);
         setDetailZoneCode(matchedZone?.properties?.code);
       }
@@ -145,12 +152,14 @@ export default function MapPage() {
     if (zoneCode) {
       setDetailZoneCode(zoneCode);
     }
+    setFocusedImpactFeature(null);
     setZoneWorkflowMode('affected');
   }, []);
 
   const handleBackToZoneDetail = useCallback(() => {
     setZoneWorkflowMode('detail');
     setImpactOverlay(null);
+    setFocusedImpactFeature(null);
   }, []);
 
   const handleCloseZoneDetail = useCallback(() => {
@@ -158,6 +167,7 @@ export default function MapPage() {
     setDetailZoneCode(undefined);
     setZoneWorkflowMode('detail');
     setImpactOverlay(null);
+    setFocusedImpactFeature(null);
   }, []);
 
   const handleImpactOverlayChange = useCallback((overlay: FloodImpactOverlayData | null) => {
@@ -196,6 +206,8 @@ export default function MapPage() {
           floodZones={floodZones}
           selectedEventId={selectedEventId}
           focusedZone={focusedZone}
+          isolatedZoneId={affectedPanelZoneId}
+          focusedImpactFeature={focusedImpactFeature}
           eventsById={eventsById}
           impactOverlay={impactOverlay}
           layoutSignal={`${sidebarOpen}-${affectedPanelZoneId ?? 'closed'}`}
@@ -209,6 +221,7 @@ export default function MapPage() {
             onBackToDetail={handleBackToZoneDetail}
             onClose={handleCloseZoneDetail}
             onImpactOverlayChange={handleImpactOverlayChange}
+            onFocusFeature={setFocusedImpactFeature}
           />
         )}
       </main>
