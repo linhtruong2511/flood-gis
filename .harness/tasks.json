@@ -595,7 +595,7 @@
         "Click chọn một Đợt lũ vừa highlight vừa fitBounds bao trọn các vùng lũ trực thuộc trên bản đồ.",
         "MapView hiển thị Legend rõ ràng cho 4 mức độ ngập và `npm --prefix frontend run build` thoát với mã 0."
       ],
-      "status": "pending",
+      "status": "done",
       "context_files": [
         "frontend/src/components/map/LayerControlPanel.tsx",
         "frontend/src/components/map/MapView.tsx",
@@ -609,7 +609,24 @@
       ],
       "effort": "medium",
       "base_commit": "dd010ba5ed70824ef2525bff45e4f072ff918cfc",
-      "attempts": 1
+      "attempts": 2,
+      "completed_at": "2026-12-13T16:52:39.597Z",
+      "blocked_reason": null,
+      "result": {
+        "commands_run": [],
+        "error": null,
+        "files_created": [],
+        "files_modified": [
+          "frontend/src/components/map/LayerControlPanel.tsx",
+          "frontend/src/components/map/MapView.tsx",
+          "frontend/src/pages/MapPage.tsx",
+          "frontend/src/index.css"
+        ],
+        "needs_human": false,
+        "status": "done",
+        "summary": "Fixed TypeScript excess property check error TS2353 in MapView.tsx by typing the event feature collection as FloodZoneCollection before passing it to fitMapToGeoJson, while keeping sidebar search/severity filtering, event fitBounds, and the 4-level flood severity Legend."
+      },
+      "commit": "4339de9a42d94badb8236d534088f20fa76016da"
     }
   ]
 }
