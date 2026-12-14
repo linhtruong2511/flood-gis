@@ -581,7 +581,9 @@ export default function AdminUsersPage() {
                             </div>
                           )}
                         </td>
-                        <td className="zone-time-cell">{formatDateTime(u.date_joined)}</td>
+                        <td>
+                          <div className="zone-time-cell">{formatDateTime(u.date_joined)}</div>
+                        </td>
                         <td>
                           <div className="admin-row-actions">
                             <button

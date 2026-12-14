@@ -7,7 +7,7 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from core.permissions import get_effective_role
-from core.utils import parse_datetime_bound
+from core.utils import paginate_items, parse_datetime_bound, parse_pagination_params
 from flood.models import AuditLog, FloodEvent, FloodZone
 from users.models import User
 
@@ -135,6 +135,13 @@ def filter_audit_logs_queryset(params) -> Any:
         qs = qs.filter(q_filter)
 
     return qs
+
+
+def list_audit_logs(params) -> dict[str, Any]:
+    """Lọc và phân trang danh sách nhật ký thao tác hệ thống (FR-11)."""
+    qs = filter_audit_logs_queryset(params)
+    page, page_size = parse_pagination_params(params)
+    return paginate_items(qs, page=page, page_size=page_size)
 
 
 def extract_audit_entity_label(log: AuditLog) -> str:

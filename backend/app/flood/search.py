@@ -3,13 +3,13 @@ import json
 from typing import Any
 
 from django.contrib.gis.geos import GEOSException, GEOSGeometry, MultiPolygon, Point  # type: ignore
-from django.core.paginator import Paginator
 from django.db import connection
 from django.db.models import Case, F, IntegerField, Q, Value, When
 from rest_framework.exceptions import ValidationError
 
 from basemap.models import AdministrativeBoundary
 from core.utils import (
+    paginate_items,
     parse_datetime_bound,
     parse_optional_float,
     parse_optional_int,
@@ -573,12 +573,11 @@ def search_flood_zones(
     admin_area_geojson = collected["admin_area_geojson"]
 
     # Phân trang bảng Vùng lũ
-    paginator = Paginator(all_matched_zones, page_size)
-    safe_page = min(page, paginator.num_pages) if paginator.num_pages > 0 else 1
-    page_obj = paginator.get_page(safe_page)
+    paged = paginate_items(all_matched_zones, page=page, page_size=page_size)
+    safe_page = paged["page"]
 
     results = []
-    for zone in page_obj.object_list:
+    for zone in paged["items"]:
         ev = zone.flood_event
         results.append(
             {
@@ -623,10 +622,10 @@ def search_flood_zones(
         search_area_geojson = admin_area_geojson
 
     return {
-        "count": len(all_matched_zones),
+        "count": paged["count"],
         "page": safe_page,
         "page_size": page_size,
-        "total_pages": paginator.num_pages if len(all_matched_zones) > 0 else 0,
+        "total_pages": paged["total_pages"],
         "applied_radius_m": collected["applied_radius_m"],
         "search_area_geojson": search_area_geojson,
         "matched_zone_ids": collected["matched_zone_ids"],

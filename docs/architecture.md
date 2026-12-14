@@ -13,7 +13,7 @@
   - `config/`: `settings.py`, `urls.py`, `wsgi.py`, `asgi.py` (prefix `/api/v1/`).
   - `users/`: custom user (`AUTH_USER_MODEL = 'users.User'`), DRF `TokenAuthentication` (`/api/v1/users/login`, `register`, `logout`).
   - `basemap/`: dữ liệu nền OSM/GIS (`buildings`, `points`, `points-polygon`, `roads`, `water`; các route `administrative-boundaries`, `areas-of-interest`, `floods` hiện đang comment trong `basemap/urls.py`).
-  - `flood/`: domain cốt lõi — `FloodEvent`, `FloodZone` (PostGIS `MultiPolygonField` SRID 4326, `severity_level` generated column), `services.py` (tính toán tác động không gian PostGIS `Intersection`), `views.py`, `serializers.py`, `tests.py`, management command `import_floods_shp`.
+  - `flood/`: domain cốt lõi — `FloodEvent`, `FloodZone` (PostGIS `MultiPolygonField` SRID 4326, `severity_level` generated column), `services/` (`zone_impact_service.py`, `zone_service.py`, `event_service.py`, `notification_service.py`), `audit.py`, `search.py`, `export.py`, `views.py`, `serializers.py`, `tests.py`, management command `import_floods_shp`.
 - `frontend/src/`:
   - `pages/`: `LoginPage.tsx`, `RegisterPage.tsx`, `MapPage.tsx`.
   - `components/`: `Navbar.tsx`, `ProtectedRoute.tsx`, `map/` (`MapView.tsx`, `LayerControlPanel.tsx`, `FloodZonesLayer.tsx`, `FloodZoneDetailModal.tsx`, `AffectedAreaPanel.tsx`, `GeoJsonLayer.tsx`).

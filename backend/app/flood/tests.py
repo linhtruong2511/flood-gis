@@ -217,10 +217,10 @@ class FloodZoneImpactTest(TestCase):
             )
 
         with (
-            patch("flood.services._get_affected_roads") as mock_roads,
-            patch("flood.services._get_affected_buildings") as mock_buildings,
-            patch("flood.services._get_affected_pois") as mock_pois,
-            patch("flood.services._get_affected_admin_units") as mock_admin_units,
+            patch("flood.services.zone_impact_service._get_affected_roads") as mock_roads,
+            patch("flood.services.zone_impact_service._get_affected_buildings") as mock_buildings,
+            patch("flood.services.zone_impact_service._get_affected_pois") as mock_pois,
+            patch("flood.services.zone_impact_service._get_affected_admin_units") as mock_admin_units,
             self.assertNumQueries(0),
         ):
             second = get_flood_zone_spatial_impact(
@@ -1274,9 +1274,9 @@ class FloodZoneImpactAPITest(APITestCase):
         self.assertEqual(first_resp.status_code, status.HTTP_200_OK)
 
         with (
-            patch("flood.services._get_affected_roads") as mock_roads,
-            patch("flood.services._get_affected_buildings") as mock_buildings,
-            patch("flood.services._get_affected_pois") as mock_pois,
+            patch("flood.services.zone_impact_service._get_affected_roads") as mock_roads,
+            patch("flood.services.zone_impact_service._get_affected_buildings") as mock_buildings,
+            patch("flood.services.zone_impact_service._get_affected_pois") as mock_pois,
         ):
             second_resp = self.client.get(url, params)
 

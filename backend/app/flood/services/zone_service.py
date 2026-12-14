@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 import json
 from pathlib import Path
 from typing import Any
@@ -14,13 +14,20 @@ from django.core.files.storage import default_storage
 from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
-from django.utils.dateparse import parse_datetime
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from basemap.models import AdministrativeBoundary
 from core.permissions import is_admin_user, is_officer_or_admin_user
-from core.utils import parse_bool_flag
+from core.utils import (
+    generate_unique_dated_code,
+    paginate_items,
+    parse_bool_flag,
+    parse_iso_datetime,
+    parse_optional_float,
+    parse_optional_int,
+    parse_pagination_params,
+)
 from flood.audit import record_audit_log, serialize_flood_zone_snapshot
 from flood.models import AuditLog, FloodEvent, FloodNotification, FloodZone
 from users.models import User
@@ -94,62 +101,6 @@ def upload_flood_zone_photo(uploaded_file) -> dict[str, Any]:
     }
 
 
-def _parse_required_datetime(raw_value: Any, field_name: str, label: str) -> datetime:
-    if raw_value is None or str(raw_value).strip() == "":
-        raise ValidationError({field_name: f"{label} không được để trống."})
-    parsed = parse_datetime(str(raw_value).strip())
-    if parsed is None:
-        raise ValidationError({field_name: f"{label} không đúng định dạng ngày giờ."})
-    if timezone.is_naive(parsed):
-        parsed = timezone.make_aware(parsed, timezone.get_current_timezone())
-    return parsed
-
-
-def _parse_optional_datetime(raw_value: Any, field_name: str, label: str) -> datetime | None:
-    if raw_value is None or str(raw_value).strip() == "":
-        return None
-    parsed = parse_datetime(str(raw_value).strip())
-    if parsed is None:
-        raise ValidationError({field_name: f"{label} không đúng định dạng ngày giờ."})
-    if timezone.is_naive(parsed):
-        parsed = timezone.make_aware(parsed, timezone.get_current_timezone())
-    return parsed
-
-
-def _parse_int_field(
-    raw_value: Any,
-    field_name: str,
-    label: str,
-    *,
-    required: bool,
-    min_value: int,
-    max_value: int,
-) -> int | None:
-    if raw_value is None or str(raw_value).strip() == "":
-        if required:
-            raise ValidationError({field_name: f"{label} không được để trống."})
-        return None
-    if isinstance(raw_value, bool):
-        raise ValidationError({field_name: f"{label} phải là số nguyên hợp lệ."})
-    try:
-        if isinstance(raw_value, float):
-            if not raw_value.is_integer():
-                raise ValueError("not integer")
-            value = int(raw_value)
-        elif isinstance(raw_value, str) and "." in raw_value.strip():
-            raise ValueError("not integer")
-        else:
-            value = int(raw_value)
-    except (TypeError, ValueError) as exc:
-        raise ValidationError({field_name: f"{label} phải là số nguyên."}) from exc
-
-    if value < min_value or value > max_value:
-        raise ValidationError(
-            {field_name: f"{label} phải nằm trong khoảng từ {min_value} đến {max_value}."}
-        )
-    return value
-
-
 def _parse_photos(raw_photos: Any) -> list[str]:
     if raw_photos is None or raw_photos == "":
         return []
@@ -206,20 +157,18 @@ def _parse_estimated_radius(raw_radius: Any) -> Decimal:
         raise ValidationError(
             {"estimated_radius_m": "Vui lòng nhập bán kính ước tính (mét)."}
         )
-    try:
-        radius_dec = Decimal(str(raw_radius).strip())
-    except (InvalidOperation, ValueError) as exc:
-        raise ValidationError({"estimated_radius_m": "Bán kính ước tính không hợp lệ."}) from exc
-
-    if radius_dec <= 0 or radius_dec > Decimal(str(MAX_ESTIMATED_RADIUS_M)):
-        raise ValidationError(
-            {
-                "estimated_radius_m": (
-                    f"Bán kính ước tính phải lớn hơn 0 và tối đa {int(MAX_ESTIMATED_RADIUS_M)} m."
-                )
-            }
-        )
-    return radius_dec.quantize(Decimal("0.01"))
+    radius_float = parse_optional_float(
+        raw_radius,
+        "estimated_radius_m",
+        min_value=0.0,
+        min_exclusive=True,
+        max_value=MAX_ESTIMATED_RADIUS_M,
+        max_error_message=(
+            f"Bán kính ước tính phải lớn hơn 0 và tối đa {int(MAX_ESTIMATED_RADIUS_M)} m."
+        ),
+    )
+    assert radius_float is not None
+    return Decimal(str(radius_float)).quantize(Decimal("0.01"))
 
 
 def _ensure_multipolygon(geom: GEOSGeometry) -> MultiPolygon:
@@ -419,16 +368,164 @@ def compute_affected_communes_for_geom(geom_4326: MultiPolygon) -> list[dict[str
 
 def generate_unique_flood_zone_code(started_at: datetime) -> str:
     """Tự động sinh mã vùng ngập duy nhất (<= 30 ký tự) khi không truyền mã."""
-    date_part = timezone.localtime(started_at).strftime("%Y%m%d")
-    base = f"FZ-{date_part}"
-    for seq in range(1, 1000):
-        candidate = f"{base}-{seq:03d}"
-        if len(candidate) <= 30 and not FloodZone.objects.filter(code=candidate).exists():
-            return candidate
-    while True:
-        candidate = f"{base}-{uuid.uuid4().hex[:6].upper()}"[:30]
-        if not FloodZone.objects.filter(code=candidate).exists():
-            return candidate
+    return generate_unique_dated_code(
+        "FZ",
+        started_at,
+        lambda candidate: FloodZone.objects.filter(code=candidate).exists(),
+        seq_width=3,
+    )
+
+
+def get_flood_zones_queryset(
+    *,
+    user=None,
+    include_cancelled: bool = False,
+    standalone: bool = False,
+    flood_event_id: int | None = None,
+):
+    """Lấy queryset vùng ngập kèm lọc trạng thái hủy, quyền xem đợt ẩn và bộ lọc cơ bản."""
+    queryset = FloodZone.objects.select_related("flood_event", "created_by")
+    if not include_cancelled:
+        queryset = queryset.filter(is_cancelled=False)
+
+    if not is_admin_user(user):
+        queryset = queryset.filter(
+            Q(flood_event__isnull=True)
+            | Q(flood_event__status=FloodEvent.Status.VISIBLE)
+        )
+
+    if standalone:
+        queryset = queryset.filter(flood_event__isnull=True)
+    if flood_event_id is not None and flood_event_id > 0:
+        queryset = queryset.filter(flood_event_id=flood_event_id)
+    return queryset
+
+
+def list_managed_flood_zones(user: User, params) -> dict[str, Any]:
+    """Lấy danh sách quản lý vùng ngập (lọc quyền BR-09, bộ lọc thuộc tính và phân trang)."""
+    qs = FloodZone.objects.select_related("flood_event", "created_by").order_by(
+        "-updated_at", "-id"
+    )
+    is_admin = is_admin_user(user)
+    allowed_gids = get_user_allowed_commune_gids(user)
+
+    if not is_admin:
+        qs = qs.filter(
+            Q(flood_event__isnull=True)
+            | Q(flood_event__status=FloodEvent.Status.VISIBLE)
+        )
+        if not allowed_gids:
+            return {
+                "count": 0,
+                "page": 1,
+                "page_size": 20,
+                "total_pages": 0,
+                "results": [],
+            }
+        if len(allowed_gids) == 1:
+            qs = qs.filter(
+                geom__intersects=AdministrativeBoundary.objects.filter(
+                    gid__in=allowed_gids
+                ).values("geom")[:1]
+            )
+
+    status_filter = (params.get("status") or "ALL").strip().upper()
+    if status_filter == "CANCELLED":
+        qs = qs.filter(is_cancelled=True)
+    elif status_filter == "ACTIVE":
+        qs = qs.filter(is_cancelled=False, ended_at__isnull=True)
+    elif status_filter == "RECEDED":
+        qs = qs.filter(is_cancelled=False, ended_at__isnull=False)
+    elif status_filter == "NOT_CANCELLED":
+        qs = qs.filter(is_cancelled=False)
+
+    severity = (params.get("severity") or "").strip().upper()
+    if severity in FloodZone.SeverityLevel.values:
+        qs = qs.filter(severity_level=severity)
+
+    event_id = parse_optional_int(params.get("flood_event"), "flood_event", min_value=1)
+    if event_id is not None:
+        qs = qs.filter(flood_event_id=event_id)
+
+    q = (params.get("q") or "").strip()
+    if q:
+        qs = qs.filter(
+            Q(code__icontains=q)
+            | Q(note__icontains=q)
+            | Q(flood_event__name__icontains=q)
+            | Q(flood_event__code__icontains=q)
+        )
+
+    zones_list = list(qs)
+    if not is_admin and allowed_gids is not None:
+        # Lọc chính xác các vùng có phần nằm trong các xã được giao (BR-09)
+        filtered_zones: list[tuple[FloodZone, list[dict]]] = []
+        for z in zones_list:
+            communes = compute_affected_communes_for_geom(z.geom)
+            if any(c["id"] in allowed_gids for c in communes):
+                filtered_zones.append((z, communes))
+    else:
+        filtered_zones = [
+            (z, compute_affected_communes_for_geom(z.geom)) for z in zones_list
+        ]
+
+    page, page_size = parse_pagination_params(params)
+    paged = paginate_items(filtered_zones, page=page, page_size=page_size)
+
+    results = []
+    for zone, communes in paged["items"]:
+        results.append(
+            {
+                "id": zone.id,
+                "code": zone.code,
+                "flood_event": (
+                    {
+                        "id": zone.flood_event.id,
+                        "code": zone.flood_event.code,
+                        "name": zone.flood_event.name,
+                        "status": zone.flood_event.status,
+                    }
+                    if zone.flood_event
+                    else None
+                ),
+                "boundary_type": zone.boundary_type,
+                "severity_level": zone.severity_level,
+                "max_depth_cm": zone.max_depth_cm,
+                "avg_depth_cm": zone.avg_depth_cm,
+                "area_ha": float(zone.area_ha),
+                "started_at": zone.started_at.isoformat(),
+                "ended_at": zone.ended_at.isoformat() if zone.ended_at else None,
+                "is_active": zone.ended_at is None,
+                "is_cancelled": zone.is_cancelled,
+                "data_source": zone.data_source,
+                "photos_count": len(zone.photos) if isinstance(zone.photos, list) else 0,
+                "created_by": {
+                    "id": zone.created_by_id,
+                    "username": zone.created_by.username,
+                },
+                "communes": [
+                    {
+                        "id": c["id"],
+                        "commune_name": c["commune_name"],
+                        "province_name": c["province_name"],
+                        "flooded_area_ha": c["flooded_area_ha"],
+                        "flooded_ratio_pct": c["flooded_ratio_pct"],
+                    }
+                    for c in communes
+                ],
+                "bbox": list(zone.geom.extent) if zone.geom else None,
+                "created_at": zone.created_at.isoformat(),
+                "updated_at": zone.updated_at.isoformat(),
+            }
+        )
+
+    return {
+        "count": paged["count"],
+        "page": paged["page"],
+        "page_size": paged["page_size"],
+        "total_pages": paged["total_pages"],
+        "results": results,
+    }
 
 
 def _check_event_time_range(
@@ -590,13 +687,18 @@ def save_or_update_flood_zone(
     if boundary_type not in ALLOWED_BOUNDARY_TYPES:
         raise ValidationError({"boundary_type": "Loại ranh giới không hợp lệ (SURVEYED / ESTIMATED)."})
 
-    started_at = _parse_required_datetime(
+    started_at = parse_iso_datetime(
         data.get("started_at", instance.started_at.isoformat() if instance else None),
         "started_at",
         "Thời điểm bắt đầu",
+        required=True,
     )
+    assert started_at is not None
+
     if "ended_at" in data:
-        ended_at = _parse_optional_datetime(data.get("ended_at"), "ended_at", "Thời điểm kết thúc")
+        ended_at = parse_iso_datetime(
+            data.get("ended_at"), "ended_at", "Thời điểm kết thúc", required=False
+        )
     elif instance is not None:
         ended_at = instance.ended_at
     else:
@@ -613,24 +715,26 @@ def save_or_update_flood_zone(
                 {"ended_at": "Thời điểm kết thúc không được ở tương lai (để trống nếu đang ngập)."}
             )
 
-    max_depth_cm = _parse_int_field(
+    max_depth_cm = parse_optional_int(
         data.get("max_depth_cm", instance.max_depth_cm if instance else None),
         "max_depth_cm",
-        "Độ sâu lớn nhất (cm)",
+        label="Độ sâu lớn nhất (cm)",
         required=True,
         min_value=1,
         max_value=300,
+        allow_integer_float=True,
     )
     assert max_depth_cm is not None
 
     if "avg_depth_cm" in data:
-        avg_depth_cm = _parse_int_field(
+        avg_depth_cm = parse_optional_int(
             data.get("avg_depth_cm"),
             "avg_depth_cm",
-            "Độ sâu trung bình (cm)",
+            label="Độ sâu trung bình (cm)",
             required=False,
             min_value=1,
             max_value=300,
+            allow_integer_float=True,
         )
     elif instance is not None:
         avg_depth_cm = instance.avg_depth_cm
@@ -707,14 +811,18 @@ def save_or_update_flood_zone(
         code = None
 
     # Kiểm tra & cắt ranh giới theo khu vực quản lý
-    source_srid = _parse_int_field(
-        data.get("source_srid", 4326),
-        "source_srid",
-        "Hệ tọa độ",
-        required=False,
-        min_value=1000,
-        max_value=999999,
-    ) or 4326
+    source_srid = (
+        parse_optional_int(
+            data.get("source_srid", 4326),
+            "source_srid",
+            label="Hệ tọa độ",
+            required=False,
+            min_value=1000,
+            max_value=999999,
+            allow_integer_float=True,
+        )
+        or 4326
+    )
 
     has_geometry_payload = (
         instance is None

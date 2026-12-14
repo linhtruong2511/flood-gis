@@ -113,3 +113,11 @@
   - Khi Admin tạo hoặc đổi vai trò user qua `UserViewSet`, `apply_role_flags` đồng bộ đồng thời `role`, `is_staff`, `is_superuser` để khớp với `get_effective_role`. Nếu hạ vai trò khỏi `OFFICER`, các bản ghi `UserAdministrativeUnit` cũ của user đó được xóa sạch.
   - Chặn xóa cứng (`DELETE` trả `405`, chỉ cho phép `lock`/`unlock`), chặn Admin tự khóa hoặc tự hạ quyền chính mình, và xóa ngay DRF `Token` khi khóa tài khoản hoặc đặt lại mật khẩu. Toàn bộ thao tác ghi `AuditLog` (`CREATE`, `UPDATE`, `LOCK`, `UNLOCK`).
 - **Giao diện hợp nhất**: Trang `/admin-users` ([`AdminUsersPage.tsx`](../frontend/src/pages/AdminUsersPage.tsx)) gộp chung Quản lý người dùng và Phân quyền đơn vị hành chính trên cùng một bảng.
+
+## 2026-12-15: Tổ chức `backend/app/flood/services/` thành package & chuẩn hóa `core/utils.py`
+- **Package `backend/app/flood/services/`**:
+  - Chuyển `flood/services.py` và `flood/zone_management.py` thành package `flood/services/` gồm 4 module theo domain: `zone_impact_service.py` (tính toán tác động không gian PostGIS + cache `flood_zone_impact:v4:`), `zone_service.py` (CRUD, cắt ranh giới, upload ảnh, hủy/khôi phục, `manage_list`), `event_service.py` (CRUD, ẩn/hiện, kiểm tra BR-01 `find_out_of_range_zones`), và `notification_service.py` (danh sách & đánh dấu đã đọc thông báo).
+  - Re-export public API qua `flood/services/__init__.py` để giữ đường dẫn import `flood.services` thống nhất cho `views.py`, `search.py`, `export.py`.
+  - `flood/views.py` chỉ xử lý HTTP request/response, phân quyền, serializer và ánh xạ ngoại lệ nghiệp vụ (`ZoneWorkflowConflict`, `EventWorkflowConflict`) sang HTTP `409`; phần `audit` tiếp tục dùng `flood/audit.py` (`list_audit_logs`, `filter_audit_logs_queryset`, `export_audit_logs_csv`).
+- **Tiện ích dùng chung (`backend/app/core/utils.py`)**:
+  - Tập trung `parse_bool_flag`, `parse_optional_int` (hỗ trợ `required`, `max_value`, `allow_integer_float`), `parse_optional_float`, `parse_iso_datetime`, `parse_pagination_params`, `paginate_items` (dùng `Paginator.count`) và `generate_unique_dated_code` để tránh viết trùng lặp giữa các app/service.

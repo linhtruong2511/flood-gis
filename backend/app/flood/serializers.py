@@ -1,12 +1,12 @@
 from datetime import datetime
 from decimal import Decimal
-import uuid
 
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework_gis.serializers import GeoFeatureModelSerializer
 
 from core.permissions import get_effective_role
+from core.utils import generate_unique_dated_code
 from users.models import User
 from .audit import compute_changed_fields, extract_audit_entity_label
 from .models import AuditLog, FloodEvent, FloodNotification, FloodZone
@@ -22,16 +22,12 @@ EVENT_CODE_PREFIXES = {
 def generate_unique_flood_event_code(event_type: str, started_at: datetime) -> str:
     """Tự động sinh mã đợt ngập duy nhất (<= 30 ký tự) khi người dùng không nhập mã."""
     prefix = EVENT_CODE_PREFIXES.get(event_type, "EVT")
-    date_part = timezone.localtime(started_at).strftime("%Y%m%d")
-    base = f"{prefix}-{date_part}"
-    for seq in range(1, 1000):
-        candidate = f"{base}-{seq:02d}"
-        if len(candidate) <= 30 and not FloodEvent.objects.filter(code=candidate).exists():
-            return candidate
-    while True:
-        candidate = f"{base}-{uuid.uuid4().hex[:6].upper()}"[:30]
-        if not FloodEvent.objects.filter(code=candidate).exists():
-            return candidate
+    return generate_unique_dated_code(
+        prefix,
+        started_at,
+        lambda candidate: FloodEvent.objects.filter(code=candidate).exists(),
+        seq_width=2,
+    )
 
 
 class FloodEventSerializer(serializers.ModelSerializer):
