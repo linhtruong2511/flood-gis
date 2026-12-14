@@ -12,7 +12,7 @@
   - **Frontend ([`AffectedAreaPanel.tsx`](frontend/src/components/map/AffectedAreaPanel.tsx), [`FloodZoneDetailModal.tsx`](frontend/src/components/map/FloodZoneDetailModal.tsx), [`FloodZonesLayer.tsx`](frontend/src/components/map/FloodZonesLayer.tsx), [`MapPage.tsx`](frontend/src/pages/MapPage.tsx), [`MapView.tsx`](frontend/src/components/map/MapView.tsx), [`floodService.ts`](frontend/src/services/floodService.ts), [`gis.ts`](frontend/src/types/gis.ts), [`index.css`](frontend/src/index.css))**:
     - Gắn nút **"Khu vực bị ảnh hưởng"** lên header của `FloodZoneDetailModal.tsx` và gỡ bỏ khối `.flood-impact-map-controls` / chế độ `isMinimized` khỏi modal.
     - Khi bấm **"Khu vực bị ảnh hưởng"**, modal chi tiết ẩn đi, mở `AffectedAreaPanel` bên phải bản đồ và ẩn toàn bộ các vùng lũ khác trên `MapView` (chỉ giữ vùng lũ đang xem chi tiết qua `isolatedZoneId`).
-    - Cho phép click từng row (từng feature đơn lẻ) ở cả 4 tab trong `AffectedAreaPanel` để `fitBounds` (hoặc `setView` cho `Point`) vào đúng feature được chọn và tự bật checkbox lớp tương ứng nếu đang tắt.
+    - Cho phép click từng row (từng feature đơn lẻ) ở cả 4 tab trong `AffectedAreaPanel` để `fitBounds` (hoặc `setView` cho `Point`) vào đúng feature được chọn, tự bật checkbox lớp tương ứng nếu đang tắt, và nhấp nháy nổi bật feature trong ~560 ms (`FocusedFeatureFlashLayer` trên `Pane` `zIndex: 470`).
     - Kiểm tra `npm --prefix frontend run build` (`tsc --noEmit && vite build`).
 
 ## Lưu ý cho phiên tiếp theo

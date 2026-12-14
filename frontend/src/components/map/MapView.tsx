@@ -1,6 +1,6 @@
 import type { Feature, FeatureCollection, GeoJsonProperties, Geometry } from 'geojson';
-import L, { type LatLng, type Layer, type PathOptions } from 'leaflet';
-import { useEffect, useMemo, useRef } from 'react';
+import L, { type GeoJSON as LeafletGeoJSON, type LatLng, type Layer, type Path, type PathOptions } from 'leaflet';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   GeoJSON,
   LayersControl,
@@ -436,6 +436,103 @@ function MapResizeObserver({ layoutSignal }: { layoutSignal: unknown }) {
   return null;
 }
 
+const FLASH_PEAK_STYLE: PathOptions = {
+  color: '#ef4444',
+  weight: 7,
+  opacity: 1,
+  fillColor: '#fde047',
+  fillOpacity: 0.78,
+};
+
+const FLASH_DIM_STYLE: PathOptions = {
+  color: '#facc15',
+  weight: 4,
+  opacity: 0.45,
+  fillColor: '#fef08a',
+  fillOpacity: 0.25,
+};
+
+function FocusedFeatureFlashLayer({
+  focusedImpactFeature,
+}: {
+  focusedImpactFeature: FocusedImpactFeature | null | undefined;
+}) {
+  const [flashPhase, setFlashPhase] = useState<'hidden' | 'peak' | 'dim'>('hidden');
+  const geoJsonRef = useRef<LeafletGeoJSON | null>(null);
+
+  useEffect(() => {
+    if (!focusedImpactFeature?.geometry) {
+      setFlashPhase('hidden');
+      return;
+    }
+
+    setFlashPhase('peak');
+    const dimTimer = window.setTimeout(() => setFlashPhase('dim'), 170);
+    const secondPeakTimer = window.setTimeout(() => setFlashPhase('peak'), 320);
+    const hideTimer = window.setTimeout(() => setFlashPhase('hidden'), 560);
+
+    return () => {
+      window.clearTimeout(dimTimer);
+      window.clearTimeout(secondPeakTimer);
+      window.clearTimeout(hideTimer);
+    };
+  }, [focusedImpactFeature]);
+
+  useEffect(() => {
+    const layerGroup = geoJsonRef.current;
+    if (!layerGroup || flashPhase === 'hidden') return;
+
+    const nextStyle = flashPhase === 'peak' ? FLASH_PEAK_STYLE : FLASH_DIM_STYLE;
+    const nextRadius = flashPhase === 'peak' ? 12 : 8;
+
+    layerGroup.eachLayer((layer) => {
+      if (typeof (layer as L.CircleMarker).setRadius === 'function') {
+        (layer as L.CircleMarker).setRadius(nextRadius);
+      }
+      if (typeof (layer as Path).setStyle === 'function') {
+        (layer as Path).setStyle(nextStyle);
+      }
+    });
+  }, [flashPhase]);
+
+  const flashCollection = useMemo<FeatureCollection<Geometry, GeoJsonProperties> | null>(() => {
+    if (!focusedImpactFeature?.geometry || flashPhase === 'hidden') return null;
+    return {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          id: `flash-${focusedImpactFeature.key}-${focusedImpactFeature.ts}`,
+          geometry: focusedImpactFeature.geometry,
+          properties: {},
+        },
+      ],
+    };
+  }, [focusedImpactFeature, flashPhase]);
+
+  if (!flashCollection || !focusedImpactFeature) {
+    return null;
+  }
+
+  return (
+    <Pane name="focused-feature-flash" style={{ zIndex: 470, pointerEvents: 'none' }}>
+      <GeoJSON
+        ref={geoJsonRef}
+        key={`flash-${focusedImpactFeature.key}-${focusedImpactFeature.ts}`}
+        data={flashCollection}
+        interactive={false}
+        style={() => FLASH_PEAK_STYLE}
+        pointToLayer={(_feature: Feature<Geometry, GeoJsonProperties>, latlng: LatLng) =>
+          L.circleMarker(latlng, {
+            radius: 12,
+            ...FLASH_PEAK_STYLE,
+          })
+        }
+      />
+    </Pane>
+  );
+}
+
 interface BoundsControllerProps {
   floodZones: FloodZoneCollection | null;
   selectedEventId?: number | null;
@@ -653,6 +750,7 @@ export default function MapView({
         />
 
         <FloodImpactOverlayLayer impactOverlay={impactOverlay} />
+        <FocusedFeatureFlashLayer focusedImpactFeature={focusedImpactFeature} />
         <MapResizeObserver layoutSignal={layoutSignal} />
       </MapContainer>
 
