@@ -1,15 +1,25 @@
-import { LogOut, Map as MapIcon, PanelLeft, ShieldCheck, User } from 'lucide-react';
+import { FolderKanban, LogOut, Map as MapIcon, PanelLeft, Plus, ShieldCheck, User } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import NotificationBell from './common/NotificationBell';
 
 interface NavbarProps {
-  onToggleSidebar: () => void;
-  sidebarOpen: boolean;
+  onToggleSidebar?: () => void;
+  sidebarOpen?: boolean;
+  onStartCreateZone?: () => void;
+  onSelectNotificationZone?: (zoneId: number) => void;
+  showSidebarToggle?: boolean;
 }
 
-export default function Navbar({ onToggleSidebar, sidebarOpen }: NavbarProps) {
-  const { user, isAdmin, logout } = useAuth();
+export default function Navbar({
+  onToggleSidebar,
+  sidebarOpen = false,
+  onStartCreateZone,
+  onSelectNotificationZone,
+  showSidebarToggle = true,
+}: NavbarProps) {
+  const { user, isAdmin, canManageZones, logout } = useAuth();
   const navigate = useNavigate();
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -23,15 +33,17 @@ export default function Navbar({ onToggleSidebar, sidebarOpen }: NavbarProps) {
   return (
     <header className="navbar">
       <div className="navbar-left">
-        <button
-          type="button"
-          className={`icon-btn ${sidebarOpen ? 'active' : ''}`}
-          onClick={onToggleSidebar}
-          title="Ẩn/hiện bảng lớp bản đồ"
-          aria-label="Ẩn/hiện bảng lớp bản đồ"
-        >
-          <PanelLeft size={18} />
-        </button>
+        {showSidebarToggle && onToggleSidebar && (
+          <button
+            type="button"
+            className={`icon-btn ${sidebarOpen ? 'active' : ''}`}
+            onClick={onToggleSidebar}
+            title="Ẩn/hiện bảng lớp bản đồ"
+            aria-label="Ẩn/hiện bảng lớp bản đồ"
+          >
+            <PanelLeft size={18} />
+          </button>
+        )}
         <Link to="/" className="navbar-brand navbar-brand-link">
           <MapIcon size={20} className="brand-icon" />
           <span>Flood Map GIS</span>
@@ -39,6 +51,23 @@ export default function Navbar({ onToggleSidebar, sidebarOpen }: NavbarProps) {
       </div>
 
       <div className="navbar-right">
+        {canManageZones && onStartCreateZone && (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={onStartCreateZone}
+          >
+            <Plus size={15} />
+            <span>Thêm vùng ngập</span>
+          </button>
+        )}
+        {canManageZones && (
+          <Link to="/flood-zones" className="btn btn-outline btn-sm">
+            <FolderKanban size={15} />
+            <span>Quản lý vùng ngập</span>
+          </Link>
+        )}
+        {canManageZones && <NotificationBell onSelectZone={onSelectNotificationZone} />}
         {isAdmin && (
           <Link to="/flood-events" className="btn btn-outline btn-sm">
             <ShieldCheck size={15} />

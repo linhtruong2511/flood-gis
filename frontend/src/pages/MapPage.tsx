@@ -6,6 +6,9 @@ import Navbar from '../components/Navbar';
 import AffectedAreaPanel from '../components/map/AffectedAreaPanel';
 import ExportDataModal from '../components/map/ExportDataModal';
 import FloodZoneDetailModal from '../components/map/FloodZoneDetailModal';
+import FloodZoneEditorDrawer, {
+  type ZoneEditorDraftState,
+} from '../components/map/FloodZoneEditorDrawer';
 import LayerControlPanel from '../components/map/LayerControlPanel';
 import MapView from '../components/map/MapView';
 import SearchResultsBottomPanel from '../components/map/SearchResultsBottomPanel';
@@ -15,6 +18,7 @@ import { fetchAdminUnits } from '../services/basemapService';
 import {
   exportSearchResults,
   fetchFloodEvents,
+  fetchFloodZoneDetail,
   fetchFloodZones,
   searchFloodZones,
 } from '../services/floodService';
@@ -28,12 +32,14 @@ import type {
   FloodSearchFormState,
   FloodSearchSortBy,
   FloodZoneCollection,
+  FloodZoneDetail,
   FloodZoneFeature,
   FloodZoneSearchAdminSummary,
   FloodZoneSearchEventSummary,
   FloodZoneSearchItem,
   FloodZoneSearchPayload,
   FloodZoneSearchResponse,
+  FloodZoneWriteResponse,
   FocusedImpactFeature,
   LatLngPoint,
   MapFitBboxTarget,
@@ -68,8 +74,17 @@ const INITIAL_SEARCH_FORM: FloodSearchFormState = {
   radiusM: '',
 };
 
+const INITIAL_ZONE_EDITOR_DRAFT: ZoneEditorDraftState = {
+  boundaryType: 'SURVEYED',
+  vertices: [],
+  isPolygonClosed: false,
+  centerPoint: null,
+  radiusM: '200',
+  isPickingCenter: false,
+};
+
 export default function MapPage() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, canManageZones } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -123,6 +138,13 @@ export default function MapPage() {
   const [restoredAffectedBufferM, setRestoredAffectedBufferM] = useState(0);
   const [restoredExportScope, setRestoredExportScope] = useState<ZoneDetailExportScope>('all');
   const [autoOpenZoneExportSignal, setAutoOpenZoneExportSignal] = useState(0);
+
+  // FR-02 Quản lý vùng ngập trên bản đồ
+  const [zoneEditorOpen, setZoneEditorOpen] = useState(false);
+  const [editingZoneDetail, setEditingZoneDetail] = useState<FloodZoneDetail | null>(null);
+  const [zoneEditorDraft, setZoneEditorDraft] = useState<ZoneEditorDraftState>(
+    INITIAL_ZONE_EDITOR_DRAFT
+  );
 
   const initControllerRef = useRef<AbortController | null>(null);
   const queryControllerRef = useRef<AbortController | null>(null);
@@ -580,25 +602,53 @@ export default function MapPage() {
     }
   }, []);
 
-  const handleAddPolygonVertex = useCallback((point: LatLngPoint) => {
-    setSearchForm((prev) => {
-      if (prev.spatialMode !== 'POLYGON') return prev;
-      if (!prev.isPolygonClosed && prev.drawnVertices.length > 0) {
-        const last = prev.drawnVertices[prev.drawnVertices.length - 1];
-        if (Math.abs(last.lat - point.lat) < 1e-6 && Math.abs(last.lng - point.lng) < 1e-6) {
-          return prev;
-        }
+  const handleAddPolygonVertex = useCallback(
+    (point: LatLngPoint) => {
+      if (zoneEditorOpen) {
+        setZoneEditorDraft((prev) => {
+          if (prev.boundaryType !== 'SURVEYED' || prev.isPolygonClosed) return prev;
+          if (prev.vertices.length > 0) {
+            const last = prev.vertices[prev.vertices.length - 1];
+            if (Math.abs(last.lat - point.lat) < 1e-6 && Math.abs(last.lng - point.lng) < 1e-6) {
+              return prev;
+            }
+          }
+          return {
+            ...prev,
+            vertices: [...prev.vertices, point],
+          };
+        });
+        return;
       }
-      const nextVertices = prev.isPolygonClosed ? [point] : [...prev.drawnVertices, point];
-      return {
-        ...prev,
-        drawnVertices: nextVertices,
-        isPolygonClosed: false,
-      };
-    });
-  }, []);
+
+      setSearchForm((prev) => {
+        if (prev.spatialMode !== 'POLYGON') return prev;
+        if (!prev.isPolygonClosed && prev.drawnVertices.length > 0) {
+          const last = prev.drawnVertices[prev.drawnVertices.length - 1];
+          if (Math.abs(last.lat - point.lat) < 1e-6 && Math.abs(last.lng - point.lng) < 1e-6) {
+            return prev;
+          }
+        }
+        const nextVertices = prev.isPolygonClosed ? [point] : [...prev.drawnVertices, point];
+        return {
+          ...prev,
+          drawnVertices: nextVertices,
+          isPolygonClosed: false,
+        };
+      });
+    },
+    [zoneEditorOpen]
+  );
 
   const handleFinishPolygon = useCallback(() => {
+    if (zoneEditorOpen) {
+      setZoneEditorDraft((prev) => {
+        if (prev.boundaryType !== 'SURVEYED' || prev.vertices.length < 3) return prev;
+        return { ...prev, isPolygonClosed: true };
+      });
+      return;
+    }
+
     setSearchForm((prev) => {
       if (prev.spatialMode !== 'POLYGON' || prev.drawnVertices.length < 3) return prev;
       if (hasPolygonSelfIntersection(prev.drawnVertices)) {
@@ -608,16 +658,203 @@ export default function MapPage() {
       setBottomPanelError(null);
       return { ...prev, isPolygonClosed: true };
     });
+  }, [zoneEditorOpen]);
+
+  const handlePickPoint = useCallback(
+    (point: LatLngPoint) => {
+      if (zoneEditorOpen) {
+        setZoneEditorDraft((prev) => ({
+          ...prev,
+          centerPoint: point,
+          isPickingCenter: false,
+        }));
+        return;
+      }
+
+      setSearchForm((prev) => ({
+        ...prev,
+        spatialMode: 'POINT_RADIUS',
+        selectedPoint: point,
+      }));
+      setPickingPointOnMap(false);
+    },
+    [zoneEditorOpen]
+  );
+
+  const handleMoveEditorVertex = useCallback((index: number, point: LatLngPoint) => {
+    setZoneEditorDraft((prev) => ({
+      ...prev,
+      vertices: prev.vertices.map((v, idx) => (idx === index ? point : v)),
+    }));
   }, []);
 
-  const handlePickPoint = useCallback((point: LatLngPoint) => {
-    setSearchForm((prev) => ({
-      ...prev,
-      spatialMode: 'POINT_RADIUS',
-      selectedPoint: point,
-    }));
-    setPickingPointOnMap(false);
+  const handleRemoveEditorVertex = useCallback((index: number) => {
+    setZoneEditorDraft((prev) => {
+      if (prev.vertices.length <= 3 && prev.isPolygonClosed) return prev;
+      const next = prev.vertices.filter((_, idx) => idx !== index);
+      return {
+        ...prev,
+        vertices: next,
+        isPolygonClosed: next.length >= 3 ? prev.isPolygonClosed : false,
+      };
+    });
   }, []);
+
+  const handleInsertEditorVertex = useCallback((index: number, point: LatLngPoint) => {
+    setZoneEditorDraft((prev) => {
+      const next = [...prev.vertices];
+      next.splice(index, 0, point);
+      return { ...prev, vertices: next };
+    });
+  }, []);
+
+  const handleMoveEditorCenter = useCallback((point: LatLngPoint) => {
+    setZoneEditorDraft((prev) => ({
+      ...prev,
+      centerPoint: point,
+      isPickingCenter: false,
+    }));
+  }, []);
+
+  const handleStartCreateZone = useCallback(() => {
+    setDetailZoneId(null);
+    setZoneWorkflowMode('detail');
+    setImpactOverlay(null);
+    setFocusedImpactFeature(null);
+    setEditingZoneDetail(null);
+    setZoneEditorDraft(INITIAL_ZONE_EDITOR_DRAFT);
+    setZoneEditorOpen(true);
+  }, []);
+
+  const handleOpenEditZone = useCallback((zoneDetail: FloodZoneDetail) => {
+    setDetailZoneId(null);
+    setZoneWorkflowMode('detail');
+    setImpactOverlay(null);
+    setFocusedImpactFeature(null);
+    setEditingZoneDetail(zoneDetail);
+    setZoneEditorOpen(true);
+  }, []);
+
+  const handleOpenZoneByIdOnMap = useCallback(
+    async (zoneId: number, mode: 'detail' | 'edit' = 'detail') => {
+      try {
+        const detail = await fetchFloodZoneDetail(zoneId);
+        const feature: FloodZoneFeature = {
+          type: 'Feature',
+          id: detail.id,
+          geometry: detail.geometry,
+          properties: {
+            code: detail.properties.code,
+            flood_event: detail.properties.flood_event?.id ?? null,
+            boundary_type: detail.properties.boundary_type,
+            severity_level: detail.properties.severity_level,
+            max_depth_cm: detail.properties.max_depth_cm,
+            avg_depth_cm: detail.properties.avg_depth_cm,
+            area_ha: detail.properties.area_ha,
+            started_at: detail.properties.started_at,
+            ended_at: detail.properties.ended_at,
+            is_active: detail.properties.is_active,
+          },
+        };
+        setDisplayedFloodZones((prev) => {
+          const existing = prev?.features ?? [];
+          const hasFeature = existing.some((f) => f.id === feature.id);
+          return {
+            type: 'FeatureCollection',
+            features: hasFeature
+              ? existing.map((f) => (f.id === feature.id ? feature : f))
+              : [feature, ...existing],
+          };
+        });
+        setFocusedZone(feature);
+        if (mode === 'edit' && canManageZones) {
+          handleOpenEditZone(detail);
+        } else {
+          setDetailZoneCode(detail.properties.code);
+          setDetailZoneId(detail.id);
+          setZoneWorkflowMode('detail');
+        }
+      } catch (err) {
+        setError(extractErrorMessage(err, 'Không thể tải thông tin vùng ngập.'));
+      }
+    },
+    [canManageZones, handleOpenEditZone]
+  );
+
+  useEffect(() => {
+    const searchParams = new URLSearchParams(location.search);
+    const editIdRaw = searchParams.get('editZone');
+    const zoneIdRaw = searchParams.get('zoneId');
+    if (editIdRaw) {
+      const parsed = Number(editIdRaw);
+      if (Number.isInteger(parsed) && parsed > 0) {
+        void handleOpenZoneByIdOnMap(parsed, 'edit');
+        navigate('/', { replace: true });
+      }
+    } else if (zoneIdRaw) {
+      const parsed = Number(zoneIdRaw);
+      if (Number.isInteger(parsed) && parsed > 0) {
+        void handleOpenZoneByIdOnMap(parsed, 'detail');
+        navigate('/', { replace: true });
+      }
+    }
+  }, [handleOpenZoneByIdOnMap, location.search, navigate]);
+
+  const handleZoneEditorSaved = useCallback(
+    (result: FloodZoneWriteResponse) => {
+      const saved = result.zone;
+      const savedFeature: FloodZoneFeature = {
+        type: 'Feature',
+        id: saved.id,
+        geometry: saved.geometry,
+        properties: {
+          code: saved.properties.code,
+          flood_event: saved.properties.flood_event?.id ?? null,
+          boundary_type: saved.properties.boundary_type,
+          severity_level: saved.properties.severity_level,
+          max_depth_cm: saved.properties.max_depth_cm,
+          avg_depth_cm: saved.properties.avg_depth_cm,
+          area_ha: saved.properties.area_ha,
+          started_at: saved.properties.started_at,
+          ended_at: saved.properties.ended_at,
+          is_active: saved.properties.is_active,
+        },
+      };
+      setEditingZoneDetail(saved);
+      setDisplayedFloodZones((prev) => {
+        const existing = prev?.features ?? [];
+        const hasFeature = existing.some((f) => f.id === savedFeature.id);
+        return {
+          type: 'FeatureCollection',
+          features: hasFeature
+            ? existing.map((f) => (f.id === savedFeature.id ? savedFeature : f))
+            : [savedFeature, ...existing],
+        };
+      });
+      setFocusedZone(savedFeature);
+      void loadInitialMetadata();
+    },
+    [loadInitialMetadata]
+  );
+
+  const handleZoneEditorCancelled = useCallback(
+    (cancelledZoneId: number) => {
+      setZoneEditorOpen(false);
+      setEditingZoneDetail(null);
+      setZoneEditorDraft(INITIAL_ZONE_EDITOR_DRAFT);
+      setFocusedZone((prev) => (prev?.id === cancelledZoneId ? null : prev));
+      setDisplayedFloodZones((prev) =>
+        prev
+          ? {
+              ...prev,
+              features: prev.features.filter((f) => f.id !== cancelledZoneId),
+            }
+          : prev
+      );
+      void loadInitialMetadata();
+    },
+    [loadInitialMetadata]
+  );
 
   const handleUseCurrentLocation = useCallback((point: LatLngPoint) => {
     setSearchForm((prev) => ({
@@ -754,6 +991,15 @@ export default function MapPage() {
   const affectedPanelZoneId = zoneWorkflowMode === 'affected' ? detailZoneId : null;
 
   const activeDrawMode: 'NONE' | 'POLYGON' | 'POINT' = useMemo(() => {
+    if (zoneEditorOpen) {
+      if (zoneEditorDraft.boundaryType === 'SURVEYED' && !zoneEditorDraft.isPolygonClosed) {
+        return 'POLYGON';
+      }
+      if (zoneEditorDraft.boundaryType === 'ESTIMATED' && zoneEditorDraft.isPickingCenter) {
+        return 'POINT';
+      }
+      return 'NONE';
+    }
     if (sidebarTab !== 'search') return 'NONE';
     if (searchForm.spatialMode === 'POLYGON' && !searchForm.isPolygonClosed) {
       return 'POLYGON';
@@ -762,7 +1008,16 @@ export default function MapPage() {
       return 'POINT';
     }
     return 'NONE';
-  }, [pickingPointOnMap, searchForm.isPolygonClosed, searchForm.spatialMode, sidebarTab]);
+  }, [
+    pickingPointOnMap,
+    searchForm.isPolygonClosed,
+    searchForm.spatialMode,
+    sidebarTab,
+    zoneEditorDraft.boundaryType,
+    zoneEditorDraft.isPickingCenter,
+    zoneEditorDraft.isPolygonClosed,
+    zoneEditorOpen,
+  ]);
 
   const bottomPanelTitle = useMemo(() => {
     if (bottomPanelSource === 'event') {
@@ -783,6 +1038,8 @@ export default function MapPage() {
       <Navbar
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
+        onStartCreateZone={canManageZones ? handleStartCreateZone : undefined}
+        onSelectNotificationZone={(zoneId) => void handleOpenZoneByIdOnMap(zoneId, 'detail')}
       />
 
       <main className="map-layout">
@@ -838,14 +1095,36 @@ export default function MapPage() {
               activeDrawMode={activeDrawMode}
               fitCollectionSignal={fitCollectionSignal}
               fitBboxTarget={fitBboxTarget}
-              layoutSignal={`${sidebarOpen}-${affectedPanelZoneId ?? 'closed'}-${bottomPanelOpen}-${bottomPanelCollapsed}`}
+              layoutSignal={`${sidebarOpen}-${affectedPanelZoneId ?? 'closed'}-${zoneEditorOpen}-${bottomPanelOpen}-${bottomPanelCollapsed}`}
               onAddPolygonVertex={handleAddPolygonVertex}
               onFinishPolygon={handleFinishPolygon}
               onPickPoint={handlePickPoint}
               onOpenZoneDetail={handleOpenZoneDetail}
+              zoneEditorDraft={zoneEditorOpen ? zoneEditorDraft : null}
+              onMoveEditorVertex={handleMoveEditorVertex}
+              onRemoveEditorVertex={handleRemoveEditorVertex}
+              onInsertEditorVertex={handleInsertEditorVertex}
+              onMoveEditorCenter={handleMoveEditorCenter}
             />
 
-            {affectedPanelZoneId !== null && (
+            {zoneEditorOpen && (
+              <FloodZoneEditorDrawer
+                open={zoneEditorOpen}
+                editingZone={editingZoneDetail}
+                floodEvents={floodEvents}
+                draft={zoneEditorDraft}
+                onChangeDraft={setZoneEditorDraft}
+                onClose={() => {
+                  setZoneEditorOpen(false);
+                  setEditingZoneDetail(null);
+                  setZoneEditorDraft(INITIAL_ZONE_EDITOR_DRAFT);
+                }}
+                onSaved={handleZoneEditorSaved}
+                onCancelled={handleZoneEditorCancelled}
+              />
+            )}
+
+            {affectedPanelZoneId !== null && !zoneEditorOpen && (
               <AffectedAreaPanel
                 zoneId={affectedPanelZoneId}
                 zoneCode={detailZoneCode}
@@ -906,6 +1185,7 @@ export default function MapPage() {
         isHidden={zoneWorkflowMode === 'affected'}
         onClose={handleCloseZoneDetail}
         onOpenAffectedArea={handleOpenAffectedArea}
+        onEditZone={canManageZones ? handleOpenEditZone : undefined}
         autoOpenExportSignal={autoOpenZoneExportSignal}
         initialExportScope={restoredExportScope}
         onBeforeExportRequest={(scope) =>

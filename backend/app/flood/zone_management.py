@@ -1,0 +1,985 @@
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+import json
+from pathlib import Path
+from typing import Any
+import uuid
+
+from django.conf import settings
+from django.contrib.gis.db.models.functions import Area, Intersection, MakeValid, Transform
+from django.contrib.gis.geos import GEOSException, GEOSGeometry, MultiPolygon, Point
+from django.core.files.storage import default_storage
+from django.db import connection, transaction
+from django.db.models import Q
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+from rest_framework import status
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from basemap.models import AdministrativeBoundary
+from core.permissions import is_admin_user, is_officer_or_admin_user
+from flood.audit import record_audit_log, serialize_flood_zone_snapshot
+from flood.models import AuditLog, FloodEvent, FloodNotification, FloodZone
+from users.models import User
+from users.services import get_officers_for_commune_gids, get_user_allowed_commune_gids
+
+MIN_ZONE_AREA_M2 = 100.0
+MIN_ZONE_AREA_HA = Decimal("0.0100")
+MAX_ESTIMATED_RADIUS_M = 1000.0
+DUPLICATE_OVERLAP_THRESHOLD = 0.50
+MAX_PHOTO_FILE_SIZE_BYTES = 5 * 1024 * 1024
+MAX_PHOTOS_PER_ZONE = 10
+ALLOWED_PHOTO_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+ALLOWED_DATA_SOURCES = {choice for choice, _ in FloodZone.DataSource.choices}
+ALLOWED_BOUNDARY_TYPES = {choice for choice, _ in FloodZone.BoundaryType.choices}
+
+
+class ZoneWorkflowConflict(Exception):
+    """Ngoại lệ mang payload HTTP 409 khi cần người dùng xác nhận cảnh báo BR-01 hoặc BR-07."""
+
+    def __init__(self, payload: dict[str, Any], http_status: int = status.HTTP_409_CONFLICT):
+        super().__init__(payload.get("detail") or "Cần xác nhận thao tác.")
+        self.payload = payload
+        self.http_status = http_status
+
+
+def _detect_image_format(header: bytes) -> str | None:
+    """Kiểm tra magic bytes đầu file ảnh để không phụ thuộc Pillow."""
+    if header.startswith(b"\xff\xd8\xff"):
+        return "jpeg"
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if header.startswith(b"GIF87a") or header.startswith(b"GIF89a"):
+        return "gif"
+    if len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+def upload_flood_zone_photo(uploaded_file) -> dict[str, Any]:
+    """Kiểm tra và lưu file ảnh hiện trường vào MEDIA_ROOT, trả về đường dẫn URL công khai."""
+    if uploaded_file is None:
+        raise ValidationError({"file": "Vui lòng chọn file ảnh để tải lên."})
+
+    if uploaded_file.size <= 0:
+        raise ValidationError({"file": "File ảnh rỗng."})
+    if uploaded_file.size > MAX_PHOTO_FILE_SIZE_BYTES:
+        raise ValidationError({"file": "Kích thước mỗi ảnh không được vượt quá 5 MB."})
+
+    original_name = getattr(uploaded_file, "name", "photo.jpg") or "photo.jpg"
+    ext = Path(original_name).suffix.lower()
+    if ext not in ALLOWED_PHOTO_EXTENSIONS:
+        raise ValidationError(
+            {"file": "Định dạng ảnh không hợp lệ. Chỉ hỗ trợ JPG, PNG, WebP hoặc GIF."}
+        )
+
+    header = uploaded_file.read(32)
+    uploaded_file.seek(0)
+    detected = _detect_image_format(header)
+    if detected is None:
+        raise ValidationError({"file": "Nội dung file không phải ảnh hợp lệ."})
+
+    now = timezone.localtime(timezone.now())
+    rel_path = f"flood_zones/photos/{now:%Y/%m}/{uuid.uuid4().hex}{ext}"
+    saved_path = default_storage.save(rel_path, uploaded_file)
+    media_url = (settings.MEDIA_URL or "/media/").rstrip("/")
+    url = f"{media_url}/{saved_path.lstrip('/')}"
+    return {
+        "url": url,
+        "name": original_name,
+        "size": uploaded_file.size,
+    }
+
+
+def _parse_bool_flag(raw_value: Any, field_name: str, default: bool = False) -> bool:
+    if raw_value is None or raw_value == "":
+        return default
+    if isinstance(raw_value, bool):
+        return raw_value
+    normalized = str(raw_value).strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    raise ValidationError({field_name: f"Giá trị cờ {field_name} không hợp lệ."})
+
+
+def _parse_required_datetime(raw_value: Any, field_name: str, label: str) -> datetime:
+    if raw_value is None or str(raw_value).strip() == "":
+        raise ValidationError({field_name: f"{label} không được để trống."})
+    parsed = parse_datetime(str(raw_value).strip())
+    if parsed is None:
+        raise ValidationError({field_name: f"{label} không đúng định dạng ngày giờ."})
+    if timezone.is_naive(parsed):
+        parsed = timezone.make_aware(parsed, timezone.get_current_timezone())
+    return parsed
+
+
+def _parse_optional_datetime(raw_value: Any, field_name: str, label: str) -> datetime | None:
+    if raw_value is None or str(raw_value).strip() == "":
+        return None
+    parsed = parse_datetime(str(raw_value).strip())
+    if parsed is None:
+        raise ValidationError({field_name: f"{label} không đúng định dạng ngày giờ."})
+    if timezone.is_naive(parsed):
+        parsed = timezone.make_aware(parsed, timezone.get_current_timezone())
+    return parsed
+
+
+def _parse_int_field(
+    raw_value: Any,
+    field_name: str,
+    label: str,
+    *,
+    required: bool,
+    min_value: int,
+    max_value: int,
+) -> int | None:
+    if raw_value is None or str(raw_value).strip() == "":
+        if required:
+            raise ValidationError({field_name: f"{label} không được để trống."})
+        return None
+    if isinstance(raw_value, bool):
+        raise ValidationError({field_name: f"{label} phải là số nguyên hợp lệ."})
+    try:
+        if isinstance(raw_value, float):
+            if not raw_value.is_integer():
+                raise ValueError("not integer")
+            value = int(raw_value)
+        elif isinstance(raw_value, str) and "." in raw_value.strip():
+            raise ValueError("not integer")
+        else:
+            value = int(raw_value)
+    except (TypeError, ValueError) as exc:
+        raise ValidationError({field_name: f"{label} phải là số nguyên."}) from exc
+
+    if value < min_value or value > max_value:
+        raise ValidationError(
+            {field_name: f"{label} phải nằm trong khoảng từ {min_value} đến {max_value}."}
+        )
+    return value
+
+
+def _parse_photos(raw_photos: Any) -> list[str]:
+    if raw_photos is None or raw_photos == "":
+        return []
+    if not isinstance(raw_photos, list):
+        raise ValidationError({"photos": "Danh sách ảnh hiện trường phải là một mảng URL."})
+    if len(raw_photos) > MAX_PHOTOS_PER_ZONE:
+        raise ValidationError(
+            {"photos": f"Tối đa {MAX_PHOTOS_PER_ZONE} ảnh hiện trường cho mỗi vùng ngập."}
+        )
+    cleaned: list[str] = []
+    for item in raw_photos:
+        if not isinstance(item, str) or not item.strip():
+            raise ValidationError({"photos": "Đường dẫn ảnh không hợp lệ."})
+        url = item.strip()
+        if not (
+            url.startswith("/media/")
+            or url.startswith("http://")
+            or url.startswith("https://")
+        ):
+            raise ValidationError({"photos": f"Đường dẫn ảnh không hợp lệ: {url}"})
+        if url not in cleaned:
+            cleaned.append(url)
+    return cleaned
+
+
+def _parse_center_point(raw_point: Any) -> Point:
+    if not isinstance(raw_point, dict):
+        raise ValidationError(
+            {"center_point": "Vui lòng chọn điểm tâm cho vùng ngập ước tính."}
+        )
+
+    if raw_point.get("type") == "Point":
+        coords = raw_point.get("coordinates")
+        if not isinstance(coords, (list, tuple)) or len(coords) < 2:
+            raise ValidationError({"center_point": "Tọa độ tâm GeoJSON Point không hợp lệ."})
+        lng_raw, lat_raw = coords[0], coords[1]
+    else:
+        lat_raw = raw_point.get("lat")
+        lng_raw = raw_point.get("lng")
+
+    try:
+        lat = float(lat_raw)
+        lng = float(lng_raw)
+    except (TypeError, ValueError) as exc:
+        raise ValidationError({"center_point": "Tọa độ vĩ độ/kinh độ của tâm không hợp lệ."}) from exc
+
+    if not (-90.0 <= lat <= 90.0) or not (-180.0 <= lng <= 180.0):
+        raise ValidationError({"center_point": "Tọa độ tâm nằm ngoài phạm vi hợp lệ."})
+    return Point(lng, lat, srid=4326)
+
+
+def _parse_estimated_radius(raw_radius: Any) -> Decimal:
+    if raw_radius is None or str(raw_radius).strip() == "":
+        raise ValidationError(
+            {"estimated_radius_m": "Vui lòng nhập bán kính ước tính (mét)."}
+        )
+    try:
+        radius_dec = Decimal(str(raw_radius).strip())
+    except (InvalidOperation, ValueError) as exc:
+        raise ValidationError({"estimated_radius_m": "Bán kính ước tính không hợp lệ."}) from exc
+
+    if radius_dec <= 0 or radius_dec > Decimal(str(MAX_ESTIMATED_RADIUS_M)):
+        raise ValidationError(
+            {
+                "estimated_radius_m": (
+                    f"Bán kính ước tính phải lớn hơn 0 và tối đa {int(MAX_ESTIMATED_RADIUS_M)} m."
+                )
+            }
+        )
+    return radius_dec.quantize(Decimal("0.01"))
+
+
+def _ensure_multipolygon(geom: GEOSGeometry) -> MultiPolygon:
+    if geom.geom_type == "Polygon":
+        return MultiPolygon(geom, srid=4326)
+    if geom.geom_type == "MultiPolygon":
+        return geom
+    raise ValidationError({"geom": "Ranh giới vùng ngập phải là Polygon hoặc MultiPolygon."})
+
+
+def _parse_surveyed_geometry(raw_geom: Any, source_srid: int = 4326) -> MultiPolygon:
+    if raw_geom is None:
+        raise ValidationError({"geom": "Vui lòng vẽ ranh giới vùng ngập trên bản đồ."})
+
+    geom_obj = raw_geom
+    if isinstance(raw_geom, str):
+        try:
+            geom_obj = json.loads(raw_geom)
+        except json.JSONDecodeError as exc:
+            raise ValidationError({"geom": "Dữ liệu GeoJSON ranh giới không hợp lệ."}) from exc
+
+    if isinstance(geom_obj, dict) and geom_obj.get("type") == "Feature":
+        geom_obj = geom_obj.get("geometry")
+
+    if not isinstance(geom_obj, dict) or geom_obj.get("type") not in {"Polygon", "MultiPolygon"}:
+        raise ValidationError(
+            {"geom": "Ranh giới đo đạc phải là GeoJSON Polygon hoặc MultiPolygon."}
+        )
+
+    try:
+        geom = GEOSGeometry(json.dumps(geom_obj), srid=source_srid)
+    except (GEOSException, TypeError, ValueError) as exc:
+        raise ValidationError({"geom": "Ranh giới đa giác không hợp lệ."}) from exc
+
+    if source_srid != 4326:
+        geom = geom.transform(4326, clone=True)
+
+    if not geom.valid or geom.empty or geom.area <= 0:
+        raise ValidationError(
+            {"geom": "Ranh giới đa giác không hợp lệ (tự cắt hoặc chưa khép kín)."}
+        )
+    return _ensure_multipolygon(geom)
+
+
+def _normalize_and_clip_geometry(
+    *,
+    boundary_type: str,
+    raw_geom: Any,
+    raw_center_point: Any,
+    raw_radius_m: Any,
+    source_srid: int = 4326,
+) -> tuple[MultiPolygon, Point | None, Decimal | None, Decimal, bool]:
+    """
+    Chuẩn hóa ranh giới (SURVEYED hoặc ESTIMATED), cắt phần vượt ngoài khu vực quản lý
+    (administrative_boundary) trên EPSG:3405 và kiểm tra diện tích tối thiểu 100 m² (BR-04, BR-06).
+    """
+    center_point: Point | None = None
+    estimated_radius: Decimal | None = None
+
+    if boundary_type == FloodZone.BoundaryType.ESTIMATED:
+        center_point = _parse_center_point(raw_center_point)
+        estimated_radius = _parse_estimated_radius(raw_radius_m)
+        center_3405 = center_point.transform(3405, clone=True)
+        circle_3405 = center_3405.buffer(float(estimated_radius), quadsegs=32)
+        raw_geom_4326 = _ensure_multipolygon(circle_3405.transform(4326, clone=True))
+    else:
+        raw_geom_4326 = _parse_surveyed_geometry(raw_geom, source_srid=source_srid)
+
+    if not AdministrativeBoundary.objects.filter(geom__intersects=raw_geom_4326).exists():
+        raise ValidationError(
+            {"geom": "Vùng ngập nằm hoàn toàn ngoài khu vực quản lý (BR-04)."}
+        )
+
+    raw_geojson = raw_geom_4326.geojson
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            WITH input_geom AS (
+                SELECT ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326), 3405) AS g3405
+            ),
+            admin_union AS (
+                SELECT ST_UnaryUnion(ST_Collect(ST_MakeValid(ST_Transform(geom, 3405)))) AS u3405
+                FROM administrative_boundary
+                WHERE ST_Intersects(geom, ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))
+            ),
+            clipped AS (
+                SELECT
+                    ST_Area(i.g3405) AS raw_area_m2,
+                    ST_Multi(
+                        ST_CollectionExtract(
+                            ST_MakeValid(ST_Intersection(i.g3405, a.u3405)),
+                            3
+                        )
+                    ) AS c3405
+                FROM input_geom i, admin_union a
+            )
+            SELECT
+                raw_area_m2,
+                COALESCE(ST_Area(c3405), 0) AS clipped_area_m2,
+                ST_AsGeoJSON(ST_Transform(c3405, 4326)) AS clipped_geojson
+            FROM clipped
+            """,
+            [raw_geojson, raw_geojson],
+        )
+        row = cursor.fetchone()
+
+    if not row or row[2] is None:
+        raise ValidationError({"geom": "Vùng ngập nằm hoàn toàn ngoài khu vực quản lý (BR-04)."})
+
+    raw_area_m2 = float(row[0] or 0.0)
+    clipped_area_m2 = float(row[1] or 0.0)
+    clipped_geojson = row[2]
+
+    if clipped_area_m2 <= 0:
+        raise ValidationError({"geom": "Vùng ngập nằm hoàn toàn ngoài khu vực quản lý (BR-04)."})
+
+    if clipped_area_m2 < MIN_ZONE_AREA_M2:
+        if raw_area_m2 >= MIN_ZONE_AREA_M2:
+            raise ValidationError(
+                {
+                    "geom": (
+                        "Phần diện tích vùng ngập nằm trong khu vực quản lý nhỏ hơn 100 m² "
+                        "(0,01 ha) sau khi cắt ranh giới (BR-04)."
+                    )
+                }
+            )
+        raise ValidationError(
+            {"geom": "Diện tích vùng ngập phải đạt tối thiểu 100 m² (0,01 ha) (BR-04)."}
+        )
+
+    clipped_geom = GEOSGeometry(clipped_geojson, srid=4326)
+    if not clipped_geom.valid:
+        clipped_geom = clipped_geom.buffer(0)
+        clipped_geom.srid = 4326
+    clipped_multipolygon = _ensure_multipolygon(clipped_geom)
+    if not clipped_multipolygon.valid or clipped_multipolygon.empty:
+        raise ValidationError({"geom": "Không thể chuẩn hóa ranh giới hợp lệ trong khu vực quản lý."})
+
+    was_clipped = (raw_area_m2 - clipped_area_m2) > 1.0
+    area_ha = max(
+        MIN_ZONE_AREA_HA,
+        Decimal(str(round(clipped_area_m2 / 10000.0, 4))).quantize(Decimal("0.0001")),
+    )
+    return clipped_multipolygon, center_point, estimated_radius, area_ha, was_clipped
+
+
+def compute_affected_communes_for_geom(geom_4326: MultiPolygon) -> list[dict[str, Any]]:
+    """Tính các đơn vị hành chính giao với ranh giới vùng ngập trên EPSG:3405 (BR-05, BR-06)."""
+    geom_3405 = geom_4326.transform(3405, clone=True)
+    unit_geom_3405 = MakeValid(Transform("geom", 3405))
+    qs = (
+        AdministrativeBoundary.objects.filter(geom__intersects=geom_4326)
+        .defer("geom")
+        .annotate(
+            unit_area=Area(unit_geom_3405),
+            flooded_area=Area(Intersection(unit_geom_3405, geom_3405)),
+        )
+    )
+
+    items: list[dict[str, Any]] = []
+    for unit in qs:
+        flooded_area = getattr(unit, "flooded_area", None)
+        flooded_m2 = round(flooded_area.sq_m, 2) if flooded_area else 0.0
+        if flooded_m2 <= 0:
+            continue
+        unit_area = getattr(unit, "unit_area", None)
+        unit_m2 = round(unit_area.sq_m, 2) if unit_area else 0.0
+        ratio_pct = (
+            round(min(100.0, (flooded_m2 / unit_m2) * 100.0), 2)
+            if unit_m2 > 0
+            else 0.0
+        )
+        items.append(
+            {
+                "id": unit.gid,
+                "province_code": unit.province_code,
+                "province_name": unit.province_name,
+                "commune_code": unit.commune_code,
+                "commune_name": unit.commune_name,
+                "commune_area_ha": round(unit_m2 / 10000.0, 4),
+                "flooded_area_m2": flooded_m2,
+                "flooded_area_ha": round(flooded_m2 / 10000.0, 4),
+                "flooded_ratio_pct": ratio_pct,
+            }
+        )
+
+    items.sort(
+        key=lambda row: (
+            -row["flooded_area_m2"],
+            -row["flooded_ratio_pct"],
+            (row["commune_name"] or "").lower(),
+            row["id"],
+        )
+    )
+    return items
+
+
+def generate_unique_flood_zone_code(started_at: datetime) -> str:
+    """Tự động sinh mã vùng ngập duy nhất (<= 30 ký tự) khi không truyền mã."""
+    date_part = timezone.localtime(started_at).strftime("%Y%m%d")
+    base = f"FZ-{date_part}"
+    for seq in range(1, 1000):
+        candidate = f"{base}-{seq:03d}"
+        if len(candidate) <= 30 and not FloodZone.objects.filter(code=candidate).exists():
+            return candidate
+    while True:
+        candidate = f"{base}-{uuid.uuid4().hex[:6].upper()}"[:30]
+        if not FloodZone.objects.filter(code=candidate).exists():
+            return candidate
+
+
+def _check_event_time_range(
+    event: FloodEvent | None,
+    started_at: datetime,
+    ended_at: datetime | None,
+) -> list[str]:
+    """Kiểm tra vùng ngập có nằm ngoài khoảng thời gian của đợt ngập không (BR-01)."""
+    if event is None:
+        return []
+    reasons: list[str] = []
+    if started_at < event.started_at:
+        reasons.append("Thời điểm bắt đầu vùng ngập sớm hơn thời điểm bắt đầu của đợt ngập.")
+    if event.ended_at is not None:
+        if started_at > event.ended_at:
+            reasons.append("Thời điểm bắt đầu vùng ngập muộn hơn thời điểm kết thúc của đợt ngập.")
+        if ended_at is None:
+            reasons.append("Vùng vẫn đang ngập trong khi đợt ngập đã kết thúc.")
+        elif ended_at > event.ended_at:
+            reasons.append("Thời điểm kết thúc vùng ngập muộn hơn thời điểm kết thúc của đợt ngập.")
+    return reasons
+
+
+def _find_duplicate_zones(
+    *,
+    geom_4326: MultiPolygon,
+    started_at: datetime,
+    ended_at: datetime | None,
+    exclude_zone_id: int | None,
+    user: User,
+    allowed_gids: set[int] | None,
+) -> list[dict[str, Any]]:
+    """
+    Tìm các vùng ngập chưa hủy có thời gian giao nhau và chồng >= 50% diện tích vùng mới (BR-07).
+    """
+    geom_3405 = geom_4326.transform(3405, clone=True)
+    new_area_m2 = geom_3405.area
+    if new_area_m2 <= 0:
+        return []
+
+    qs = FloodZone.objects.select_related("flood_event").filter(
+        is_cancelled=False,
+        geom__intersects=geom_4326,
+    )
+    if exclude_zone_id is not None:
+        qs = qs.exclude(pk=exclude_zone_id)
+
+    if not is_admin_user(user):
+        qs = qs.filter(
+            Q(flood_event__isnull=True) | Q(flood_event__status=FloodEvent.Status.VISIBLE)
+        )
+
+    if ended_at is None:
+        qs = qs.filter(Q(ended_at__isnull=True) | Q(ended_at__gt=started_at))
+    else:
+        qs = qs.filter(
+            Q(started_at__lt=ended_at)
+            & (Q(ended_at__isnull=True) | Q(ended_at__gt=started_at))
+        )
+
+    qs = qs.annotate(overlap_area=Area(Intersection(Transform("geom", 3405), geom_3405)))
+
+    duplicates: list[dict[str, Any]] = []
+    for candidate in qs:
+        overlap_area = getattr(candidate, "overlap_area", None)
+        overlap_m2 = overlap_area.sq_m if overlap_area else 0.0
+        if overlap_m2 <= 0:
+            continue
+        ratio = overlap_m2 / new_area_m2
+        if ratio < DUPLICATE_OVERLAP_THRESHOLD:
+            continue
+
+        can_update = allowed_gids is None
+        if not can_update and allowed_gids:
+            can_update = AdministrativeBoundary.objects.filter(
+                gid__in=allowed_gids,
+                geom__intersects=candidate.geom,
+            ).exists()
+
+        duplicates.append(
+            {
+                "id": candidate.id,
+                "code": candidate.code,
+                "overlap_pct": round(min(100.0, ratio * 100.0), 2),
+                "started_at": candidate.started_at.isoformat(),
+                "ended_at": candidate.ended_at.isoformat() if candidate.ended_at else None,
+                "is_active": candidate.ended_at is None,
+                "max_depth_cm": candidate.max_depth_cm,
+                "avg_depth_cm": candidate.avg_depth_cm,
+                "severity_level": candidate.severity_level,
+                "area_ha": float(candidate.area_ha),
+                "boundary_type": candidate.boundary_type,
+                "flood_event_id": candidate.flood_event_id,
+                "flood_event_name": (
+                    candidate.flood_event.name if candidate.flood_event else None
+                ),
+                "can_update": can_update,
+            }
+        )
+
+    duplicates.sort(key=lambda item: (-item["overlap_pct"], item["id"]))
+    return duplicates
+
+
+def _ensure_user_can_manage_zone(user: User, zone: FloodZone) -> set[int] | None:
+    """Kiểm tra quyền OFFICER/ADMIN đối với một vùng ngập hiện có (BR-09)."""
+    if not is_officer_or_admin_user(user):
+        raise PermissionDenied("Chỉ cán bộ hoặc quản trị viên mới có quyền thực hiện thao tác này.")
+    allowed_gids = get_user_allowed_commune_gids(user)
+    if allowed_gids is None:
+        return None
+    if not allowed_gids:
+        raise PermissionDenied(
+            "Tài khoản cán bộ chưa được giao đơn vị hành chính nào để quản lý vùng ngập (BR-09)."
+        )
+    has_overlap = any(
+        item["id"] in allowed_gids for item in compute_affected_communes_for_geom(zone.geom)
+    )
+    if not has_overlap:
+        raise PermissionDenied(
+            "Vùng ngập này không có phần nào nằm trong các đơn vị hành chính bạn được giao (BR-09)."
+        )
+    return allowed_gids
+
+
+def save_or_update_flood_zone(
+    *,
+    user: User,
+    data: dict[str, Any],
+    instance: FloodZone | None = None,
+) -> dict[str, Any]:
+    """
+    Thực hiện quy trình 6 bước lưu/cập nhật vùng ngập (Mục 4.2, FR-02, BR-01..BR-10).
+    """
+    if not is_officer_or_admin_user(user):
+        raise PermissionDenied("Chỉ cán bộ hoặc quản trị viên mới có quyền lưu vùng ngập.")
+
+    allowed_gids = get_user_allowed_commune_gids(user)
+    old_affected_gids: set[int] = set()
+    if instance is not None:
+        if instance.is_cancelled:
+            raise ValidationError(
+                {"detail": "Vùng ngập đã bị hủy. Quản trị viên cần khôi phục trước khi chỉnh sửa."}
+            )
+        allowed_gids = _ensure_user_can_manage_zone(user, instance)
+        old_affected_gids = {
+            item["id"] for item in compute_affected_communes_for_geom(instance.geom)
+        }
+    elif allowed_gids is not None and not allowed_gids:
+        raise PermissionDenied(
+            "Tài khoản cán bộ chưa được giao đơn vị hành chính nào để tạo vùng ngập (BR-09)."
+        )
+
+    # Bước 1: Kiểm tra thuộc tính đầu vào (BR-01, BR-02, BR-04, BR-06)
+    boundary_type = str(
+        data.get("boundary_type")
+        or (instance.boundary_type if instance is not None else FloodZone.BoundaryType.SURVEYED)
+    ).strip().upper()
+    if boundary_type not in ALLOWED_BOUNDARY_TYPES:
+        raise ValidationError({"boundary_type": "Loại ranh giới không hợp lệ (SURVEYED / ESTIMATED)."})
+
+    started_at = _parse_required_datetime(
+        data.get("started_at", instance.started_at.isoformat() if instance else None),
+        "started_at",
+        "Thời điểm bắt đầu",
+    )
+    if "ended_at" in data:
+        ended_at = _parse_optional_datetime(data.get("ended_at"), "ended_at", "Thời điểm kết thúc")
+    elif instance is not None:
+        ended_at = instance.ended_at
+    else:
+        ended_at = None
+
+    now = timezone.now()
+    if started_at > now:
+        raise ValidationError({"started_at": "Thời điểm bắt đầu không được ở tương lai (BR-01)."})
+    if ended_at is not None:
+        if ended_at <= started_at:
+            raise ValidationError({"ended_at": "Thời điểm kết thúc phải sau thời điểm bắt đầu (BR-01)."})
+        if ended_at > now:
+            raise ValidationError(
+                {"ended_at": "Thời điểm kết thúc không được ở tương lai (để trống nếu đang ngập)."}
+            )
+
+    max_depth_cm = _parse_int_field(
+        data.get("max_depth_cm", instance.max_depth_cm if instance else None),
+        "max_depth_cm",
+        "Độ sâu lớn nhất (cm)",
+        required=True,
+        min_value=1,
+        max_value=300,
+    )
+    assert max_depth_cm is not None
+
+    if "avg_depth_cm" in data:
+        avg_depth_cm = _parse_int_field(
+            data.get("avg_depth_cm"),
+            "avg_depth_cm",
+            "Độ sâu trung bình (cm)",
+            required=False,
+            min_value=1,
+            max_value=300,
+        )
+    elif instance is not None:
+        avg_depth_cm = instance.avg_depth_cm
+    else:
+        avg_depth_cm = None
+
+    if avg_depth_cm is not None and avg_depth_cm > max_depth_cm:
+        raise ValidationError(
+            {"avg_depth_cm": "Độ sâu trung bình không được lớn hơn độ sâu lớn nhất (BR-02)."}
+        )
+
+    # Kiểm tra đợt ngập (tùy chọn)
+    if "flood_event" in data or "flood_event_id" in data:
+        raw_event_id = data.get("flood_event_id", data.get("flood_event"))
+        if raw_event_id in (None, "", 0, "0"):
+            flood_event = None
+        else:
+            try:
+                event_id = int(raw_event_id)
+            except (TypeError, ValueError) as exc:
+                raise ValidationError({"flood_event": "Mã đợt ngập không hợp lệ."}) from exc
+            flood_event = FloodEvent.objects.filter(pk=event_id).first()
+            if flood_event is None or (
+                flood_event.status != FloodEvent.Status.VISIBLE and not is_admin_user(user)
+            ):
+                raise ValidationError(
+                    {"flood_event": "Đợt ngập được chọn không tồn tại hoặc đã bị ẩn."}
+                )
+    elif instance is not None:
+        flood_event = instance.flood_event
+    else:
+        flood_event = None
+
+    # Nguồn tin, ghi chú, ảnh hiện trường
+    if "data_source" in data:
+        raw_source = data.get("data_source")
+        if raw_source is None or str(raw_source).strip() == "":
+            data_source = None
+        else:
+            data_source = str(raw_source).strip().upper()
+            if data_source not in ALLOWED_DATA_SOURCES:
+                raise ValidationError({"data_source": "Nguồn tin không hợp lệ."})
+    elif instance is not None:
+        data_source = instance.data_source
+    else:
+        data_source = FloodZone.DataSource.SURVEY
+
+    if "note" in data:
+        raw_note = data.get("note")
+        note = raw_note.strip() if isinstance(raw_note, str) and raw_note.strip() else None
+    elif instance is not None:
+        note = instance.note
+    else:
+        note = None
+
+    if "photos" in data:
+        photos = _parse_photos(data.get("photos"))
+    elif instance is not None:
+        photos = list(instance.photos) if isinstance(instance.photos, list) else []
+    else:
+        photos = []
+
+    raw_code = data.get("code")
+    if raw_code is not None and str(raw_code).strip():
+        code = str(raw_code).strip()[:30]
+        dup_code_qs = FloodZone.objects.filter(code=code)
+        if instance is not None:
+            dup_code_qs = dup_code_qs.exclude(pk=instance.pk)
+        if dup_code_qs.exists():
+            raise ValidationError({"code": "Mã vùng ngập đã tồn tại."})
+    elif instance is not None:
+        code = instance.code
+    else:
+        code = None
+
+    # Kiểm tra & cắt ranh giới theo khu vực quản lý
+    source_srid = _parse_int_field(
+        data.get("source_srid", 4326),
+        "source_srid",
+        "Hệ tọa độ",
+        required=False,
+        min_value=1000,
+        max_value=999999,
+    ) or 4326
+
+    has_geometry_payload = (
+        instance is None
+        or "geom" in data
+        or "center_point" in data
+        or "estimated_radius_m" in data
+        or "boundary_type" in data
+    )
+    if has_geometry_payload:
+        geom_input = data.get("geom")
+        center_input = data.get("center_point")
+        radius_input = data.get("estimated_radius_m")
+
+        # Khi sửa thuộc tính nhưng chỉ gửi một phần dữ liệu ESTIMATED thì lấy fallback từ instance
+        if instance is not None and boundary_type == FloodZone.BoundaryType.ESTIMATED:
+            if center_input is None and instance.center_point is not None:
+                center_input = {
+                    "lat": instance.center_point.y,
+                    "lng": instance.center_point.x,
+                }
+            if radius_input is None and instance.estimated_radius_m is not None:
+                radius_input = instance.estimated_radius_m
+        elif instance is not None and boundary_type == FloodZone.BoundaryType.SURVEYED:
+            if geom_input is None:
+                geom_input = json.loads(instance.geom.geojson)
+
+        geom_4326, center_point, estimated_radius_m, area_ha, was_clipped = (
+            _normalize_and_clip_geometry(
+                boundary_type=boundary_type,
+                raw_geom=geom_input,
+                raw_center_point=center_input,
+                raw_radius_m=radius_input,
+                source_srid=source_srid,
+            )
+        )
+    else:
+        assert instance is not None
+        geom_4326 = instance.geom
+        center_point = instance.center_point
+        estimated_radius_m = instance.estimated_radius_m
+        area_ha = instance.area_ha
+        was_clipped = False
+
+    # Bước 4 (tính đơn vị hành chính) & kiểm tra quyền (BR-09)
+    affected_communes = compute_affected_communes_for_geom(geom_4326)
+    if not affected_communes:
+        raise ValidationError(
+            {"geom": "Vùng ngập không giao với đơn vị hành chính hợp lệ nào trong khu vực quản lý."}
+        )
+    affected_gids = [item["id"] for item in affected_communes]
+
+    if allowed_gids is not None:
+        if not any(gid in allowed_gids for gid in affected_gids):
+            raise PermissionDenied(
+                "Vùng ngập không có phần nào nằm trong các đơn vị hành chính bạn được giao (BR-09)."
+            )
+
+    # Cảnh báo BR-01 nếu thời gian vùng ngập nằm ngoài thời gian đợt ngập
+    confirm_out_of_event_range = _parse_bool_flag(
+        data.get("confirm_out_of_event_range"), "confirm_out_of_event_range", default=False
+    )
+    out_of_event_reasons = _check_event_time_range(flood_event, started_at, ended_at)
+    if out_of_event_reasons and not confirm_out_of_event_range:
+        raise ZoneWorkflowConflict(
+            {
+                "code": "ZONE_OUT_OF_EVENT_RANGE",
+                "detail": "Thời gian của vùng ngập nằm ngoài khoảng thời gian của đợt ngập đã chọn (BR-01).",
+                "reasons": out_of_event_reasons,
+                "flood_event": {
+                    "id": flood_event.id,
+                    "code": flood_event.code,
+                    "name": flood_event.name,
+                    "started_at": flood_event.started_at.isoformat(),
+                    "ended_at": flood_event.ended_at.isoformat() if flood_event.ended_at else None,
+                },
+            }
+        )
+
+    # Bước 2: Kiểm tra trùng vùng >= 50% (BR-07)
+    confirm_duplicate_new = _parse_bool_flag(
+        data.get("confirm_duplicate_new"), "confirm_duplicate_new", default=False
+    )
+    if not confirm_duplicate_new:
+        overlapping_zones = _find_duplicate_zones(
+            geom_4326=geom_4326,
+            started_at=started_at,
+            ended_at=ended_at,
+            exclude_zone_id=instance.id if instance is not None else None,
+            user=user,
+            allowed_gids=allowed_gids,
+        )
+        if overlapping_zones:
+            raise ZoneWorkflowConflict(
+                {
+                    "code": "DUPLICATE_FLOOD_ZONE",
+                    "detail": (
+                        "Vùng ngập mới chồng lấn từ 50% diện tích trở lên với vùng ngập đã có "
+                        "cùng khoảng thời gian (BR-07). Vui lòng xác nhận đây là lần ngập mới hay cập nhật vùng cũ."
+                    ),
+                    "overlapping_zones": overlapping_zones,
+                }
+            )
+
+    # Bước 3, 5, 6: Lưu vùng ngập + ghi AuditLog + tạo FloodNotification trong cùng transaction
+    encroached_communes: list[dict[str, Any]] = []
+    if allowed_gids is not None:
+        for item in affected_communes:
+            gid = item["id"]
+            if gid in allowed_gids:
+                continue
+            if instance is not None and gid in old_affected_gids:
+                continue
+            encroached_communes.append(item)
+
+    with transaction.atomic():
+        if instance is None:
+            final_code = code or generate_unique_flood_zone_code(started_at)
+            saved_zone = FloodZone.objects.create(
+                code=final_code,
+                flood_event=flood_event,
+                boundary_type=boundary_type,
+                center_point=center_point,
+                estimated_radius_m=estimated_radius_m,
+                geom=geom_4326,
+                started_at=started_at,
+                ended_at=ended_at,
+                max_depth_cm=max_depth_cm,
+                avg_depth_cm=avg_depth_cm,
+                area_ha=area_ha,
+                data_source=data_source,
+                note=note,
+                photos=photos,
+                created_by=user,
+            )
+            saved_zone.refresh_from_db()
+            record_audit_log(
+                entity_type=AuditLog.EntityType.FLOOD_ZONE,
+                entity_id=saved_zone.id,
+                action=AuditLog.Action.CREATE,
+                performed_by=user,
+                old_values=None,
+                new_values=serialize_flood_zone_snapshot(saved_zone),
+            )
+            event_kind = FloodNotification.EventKind.CREATE
+        else:
+            old_values = serialize_flood_zone_snapshot(instance)
+            instance.code = code or instance.code
+            instance.flood_event = flood_event
+            instance.boundary_type = boundary_type
+            instance.center_point = center_point
+            instance.estimated_radius_m = estimated_radius_m
+            instance.geom = geom_4326
+            instance.started_at = started_at
+            instance.ended_at = ended_at
+            instance.max_depth_cm = max_depth_cm
+            instance.avg_depth_cm = avg_depth_cm
+            instance.area_ha = area_ha
+            instance.data_source = data_source
+            instance.note = note
+            instance.photos = photos
+            instance.save()
+            instance.refresh_from_db()
+            saved_zone = instance
+            record_audit_log(
+                entity_type=AuditLog.EntityType.FLOOD_ZONE,
+                entity_id=saved_zone.id,
+                action=AuditLog.Action.UPDATE,
+                performed_by=user,
+                old_values=old_values,
+                new_values=serialize_flood_zone_snapshot(saved_zone),
+            )
+            event_kind = FloodNotification.EventKind.UPDATE
+
+        notifications_created = 0
+        if encroached_communes:
+            encroached_gids = [item["id"] for item in encroached_communes]
+            officers_by_gid = get_officers_for_commune_gids(
+                encroached_gids,
+                exclude_user_id=user.id,
+            )
+            commune_lookup = {item["id"]: item for item in encroached_communes}
+            notification_rows: list[FloodNotification] = []
+            for gid, officers in officers_by_gid.items():
+                unit_info = commune_lookup[gid]
+                for recipient in officers:
+                    notification_rows.append(
+                        FloodNotification(
+                            flood_zone=saved_zone,
+                            encroached_commune_gid=gid,
+                            encroached_commune_code=unit_info.get("commune_code"),
+                            encroached_commune_name=unit_info.get("commune_name"),
+                            encroached_province_name=unit_info.get("province_name"),
+                            recipient=recipient,
+                            reporter=user,
+                            event_kind=event_kind,
+                        )
+                    )
+            if notification_rows:
+                FloodNotification.objects.bulk_create(notification_rows)
+                notifications_created = len(notification_rows)
+
+    return {
+        "zone": saved_zone,
+        "affected_admin_units": affected_communes,
+        "was_clipped": was_clipped,
+        "clipping_notice": (
+            "Phần ranh giới vượt ra ngoài khu vực quản lý đã được tự động cắt bỏ (BR-04)."
+            if was_clipped
+            else None
+        ),
+        "encroached_units": encroached_communes,
+        "notifications_sent_count": notifications_created,
+    }
+
+
+def cancel_flood_zone(*, user: User, zone: FloodZone) -> FloodZone:
+    """Đánh dấu hủy mềm vùng ngập (BR-08, BR-09) và ghi audit_logs."""
+    _ensure_user_can_manage_zone(user, zone)
+    if zone.is_cancelled:
+        return zone
+    with transaction.atomic():
+        old_values = serialize_flood_zone_snapshot(zone)
+        zone.is_cancelled = True
+        zone.save(update_fields=["is_cancelled", "updated_at"])
+        zone.refresh_from_db()
+        record_audit_log(
+            entity_type=AuditLog.EntityType.FLOOD_ZONE,
+            entity_id=zone.id,
+            action=AuditLog.Action.CANCEL,
+            performed_by=user,
+            old_values=old_values,
+            new_values=serialize_flood_zone_snapshot(zone),
+        )
+    return zone
+
+
+def restore_flood_zone(*, user: User, zone: FloodZone) -> FloodZone:
+    """Khôi phục vùng ngập đã hủy (chỉ ADMIN theo BR-08) và ghi audit_logs."""
+    if not is_admin_user(user):
+        raise PermissionDenied("Chỉ quản trị viên mới có quyền khôi phục vùng ngập đã hủy (BR-08).")
+    if not zone.is_cancelled:
+        return zone
+    with transaction.atomic():
+        old_values = serialize_flood_zone_snapshot(zone)
+        zone.is_cancelled = False
+        zone.save(update_fields=["is_cancelled", "updated_at"])
+        zone.refresh_from_db()
+        record_audit_log(
+            entity_type=AuditLog.EntityType.FLOOD_ZONE,
+            entity_id=zone.id,
+            action=AuditLog.Action.RESTORE,
+            performed_by=user,
+            old_values=old_values,
+            new_values=serialize_flood_zone_snapshot(zone),
+        )
+    return zone

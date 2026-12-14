@@ -12,9 +12,12 @@ from django.contrib.gis.geos import (
 )
 from django.core.cache import cache
 from django.db import connection
-from django.test import TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+import shutil
+import tempfile
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -25,9 +28,9 @@ from basemap.models import (
     PoisA,
     Roads,
 )
-from flood.models import AuditLog, FloodEvent, FloodZone
+from flood.models import AuditLog, FloodEvent, FloodNotification, FloodZone
 from flood.services import _build_impact_cache_key, get_flood_zone_spatial_impact
-from users.models import User
+from users.models import User, UserAdministrativeUnit
 
 
 def ensure_basemap_tables():
@@ -2346,3 +2349,424 @@ class AuditLogAPITests(APITestCase):
         empty_resp = self.client.get(export_url, {"q": "KHONG_TON_TAI_999"})
         self.assertEqual(empty_resp.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("Không có dữ liệu", str(empty_resp.json()))
+
+
+class FloodZoneManagementAPITests(APITestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        ensure_basemap_tables()
+
+    def setUp(self):
+        self.media_dir = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(self.media_dir, ignore_errors=True))
+
+        self.admin = User.objects.create_superuser(
+            username="fz_admin",
+            email="fz_admin@example.com",
+            password="Password123!",
+        )
+        self.officer_a = User.objects.create_user(
+            username="fz_officer_a",
+            password="Password123!",
+            role=User.Role.OFFICER,
+        )
+        self.officer_b = User.objects.create_user(
+            username="fz_officer_b",
+            password="Password123!",
+            role=User.Role.OFFICER,
+        )
+        self.officer_prov = User.objects.create_user(
+            username="fz_officer_prov",
+            password="Password123!",
+            role=User.Role.OFFICER,
+        )
+        self.citizen = User.objects.create_user(
+            username="fz_citizen",
+            password="Password123!",
+            role=User.Role.CITIZEN,
+        )
+
+        # Hai phường liền kề thuộc cùng tỉnh HN-01
+        self.commune_a = AdministrativeBoundary.objects.create(
+            province_code="01",
+            province_name="Hà Nội",
+            commune_code="001",
+            commune_name="Phường A",
+            geom=MultiPolygon(Polygon.from_bbox((105.80, 21.00, 105.81, 21.01)), srid=4326),
+        )
+        self.commune_b = AdministrativeBoundary.objects.create(
+            province_code="01",
+            province_name="Hà Nội",
+            commune_code="002",
+            commune_name="Phường B",
+            geom=MultiPolygon(Polygon.from_bbox((105.81, 21.00, 105.82, 21.01)), srid=4326),
+        )
+
+        UserAdministrativeUnit.objects.create(
+            user=self.officer_a,
+            scope_level=UserAdministrativeUnit.ScopeLevel.COMMUNE,
+            province_code="01",
+            province_name="Hà Nội",
+            commune_gid=self.commune_a.gid,
+            commune_code="001",
+            commune_name="Phường A",
+        )
+        UserAdministrativeUnit.objects.create(
+            user=self.officer_b,
+            scope_level=UserAdministrativeUnit.ScopeLevel.COMMUNE,
+            province_code="01",
+            province_name="Hà Nội",
+            commune_gid=self.commune_b.gid,
+            commune_code="002",
+            commune_name="Phường B",
+        )
+        UserAdministrativeUnit.objects.create(
+            user=self.officer_prov,
+            scope_level=UserAdministrativeUnit.ScopeLevel.PROVINCE,
+            province_code="01",
+            province_name="Hà Nội",
+        )
+
+        now = timezone.now()
+        self.event = FloodEvent.objects.create(
+            code="RAIN-20261014-01",
+            name="Mưa lớn tháng 10",
+            event_type=FloodEvent.EventType.RAIN,
+            started_at=now - timedelta(days=2),
+            ended_at=now - timedelta(hours=1),
+            status=FloodEvent.Status.VISIBLE,
+            created_by=self.admin,
+        )
+        self.hidden_event = FloodEvent.objects.create(
+            code="STORM-20261010-01",
+            name="Đợt bão ẩn",
+            event_type=FloodEvent.EventType.STORM,
+            started_at=now - timedelta(days=5),
+            ended_at=now - timedelta(days=4),
+            status=FloodEvent.Status.HIDDEN,
+            created_by=self.admin,
+        )
+
+    def _polygon_json(self, minx: float, miny: float, maxx: float, maxy: float) -> dict:
+        return {
+            "type": "Polygon",
+            "coordinates": [
+                [
+                    [minx, miny],
+                    [maxx, miny],
+                    [maxx, maxy],
+                    [minx, maxy],
+                    [minx, miny],
+                ]
+            ],
+        }
+
+    def test_create_zone_spanning_two_communes_and_encroachment_notifications(self):
+        """Kiểm tra tiêu chí chấp nhận FR-02 + BR-03 + BR-09 + BR-10."""
+        list_url = reverse("floodzone-list")
+        now = timezone.now()
+        started = now - timedelta(hours=5)
+        ended = started + timedelta(hours=3, minutes=30)
+
+        payload = {
+            "flood_event_id": self.event.id,
+            "boundary_type": "SURVEYED",
+            "geom": self._polygon_json(105.804, 21.002, 105.816, 21.008),
+            "started_at": started.isoformat(),
+            "ended_at": ended.isoformat(),
+            "max_depth_cm": 35,
+            "avg_depth_cm": 22,
+            "data_source": "SURVEY",
+            "note": "Ngập qua 2 phường",
+        }
+
+        # Người dân hoặc chưa đăng nhập bị từ chối
+        self.assertEqual(
+            self.client.post(list_url, payload, format="json").status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+        self.client.force_authenticate(user=self.citizen)
+        self.assertEqual(
+            self.client.post(list_url, payload, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Cán bộ phường A vẽ vùng lấn sang phường B -> lưu thành công và gửi thông báo cho B & cấp tỉnh
+        self.client.force_authenticate(user=self.officer_a)
+        resp = self.client.post(list_url, payload, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+        body = resp.json()
+
+        zone_props = body["zone"]["properties"]
+        self.assertEqual(zone_props["severity_level"], "SEVERE")
+        self.assertFalse(zone_props["is_active"])
+        self.assertEqual(len(body["affected_admin_units"]), 2)
+        commune_names = {u["commune_name"] for u in body["affected_admin_units"]}
+        self.assertEqual(commune_names, {"Phường A", "Phường B"})
+        self.assertEqual(body["notifications_sent_count"], 2)
+
+        # Cán bộ A không nhận thông báo; Cán bộ B và Cán bộ tỉnh nhận thông báo
+        self.assertEqual(FloodNotification.objects.filter(recipient=self.officer_a).count(), 0)
+        self.assertEqual(FloodNotification.objects.filter(recipient=self.officer_b).count(), 1)
+        self.assertEqual(FloodNotification.objects.filter(recipient=self.officer_prov).count(), 1)
+
+        # Nhật ký thao tác lưu kèm GeoJSON ranh giới mới
+        log = AuditLog.objects.get(
+            entity_type=AuditLog.EntityType.FLOOD_ZONE,
+            entity_id=body["zone"]["id"],
+            action=AuditLog.Action.CREATE,
+        )
+        self.assertIsNotNone(log.new_values.get("geom"))
+
+        # Cán bộ B xem danh sách thông báo và đánh dấu đã đọc (UC025)
+        self.client.force_authenticate(user=self.officer_b)
+        notif_resp = self.client.get(reverse("notification-list"))
+        self.assertEqual(notif_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(notif_resp.json()["unread_count"], 1)
+        notif_id = notif_resp.json()["results"][0]["id"]
+
+        read_resp = self.client.post(reverse("notification-mark-read", kwargs={"pk": notif_id}))
+        self.assertEqual(read_resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(read_resp.json()["is_read"])
+
+        notif_after = self.client.get(reverse("notification-list")).json()
+        self.assertEqual(notif_after["unread_count"], 0)
+
+    def test_officer_outside_scope_rejected_and_clipping_works(self):
+        """Kiểm tra BR-04 cắt phần ngoài khu vực quản lý và BR-09 từ chối vùng ngoài đơn vị được giao."""
+        list_url = reverse("floodzone-list")
+        now = timezone.now()
+
+        # Cán bộ A vẽ hoàn toàn bên Phường B -> 403
+        self.client.force_authenticate(user=self.officer_a)
+        outside_officer_payload = {
+            "boundary_type": "SURVEYED",
+            "geom": self._polygon_json(105.812, 21.002, 105.818, 21.008),
+            "started_at": (now - timedelta(hours=3)).isoformat(),
+            "max_depth_cm": 20,
+        }
+        resp_forbidden = self.client.post(list_url, outside_officer_payload, format="json")
+        self.assertEqual(resp_forbidden.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Vẽ vùng nằm hoàn toàn ngoài khu vực quản lý -> 400
+        outside_mgmt_payload = {
+            "boundary_type": "SURVEYED",
+            "geom": self._polygon_json(106.00, 21.50, 106.01, 21.51),
+            "started_at": (now - timedelta(hours=3)).isoformat(),
+            "max_depth_cm": 20,
+        }
+        resp_outside = self.client.post(list_url, outside_mgmt_payload, format="json")
+        self.assertEqual(resp_outside.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Vẽ vùng vượt biên ngoài (105.795..105.805) -> tự động cắt phần ngoài 105.80
+        partial_outside_payload = {
+            "boundary_type": "SURVEYED",
+            "geom": self._polygon_json(105.795, 21.002, 105.805, 21.008),
+            "started_at": (now - timedelta(hours=3)).isoformat(),
+            "max_depth_cm": 25,
+        }
+        resp_clipped = self.client.post(list_url, partial_outside_payload, format="json")
+        self.assertEqual(resp_clipped.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(resp_clipped.json()["was_clipped"])
+        self.assertIsNotNone(resp_clipped.json()["clipping_notice"])
+
+    def test_estimated_radius_limit_and_depth_time_validation(self):
+        """Kiểm tra vùng ESTIMATED (<= 1000m), BR-01 và BR-02."""
+        list_url = reverse("floodzone-list")
+        now = timezone.now()
+        self.client.force_authenticate(user=self.officer_a)
+
+        # Bán kính > 1000m -> 400
+        bad_radius = {
+            "boundary_type": "ESTIMATED",
+            "center_point": {"lat": 21.005, "lng": 105.805},
+            "estimated_radius_m": 1200,
+            "started_at": (now - timedelta(hours=2)).isoformat(),
+            "max_depth_cm": 20,
+        }
+        self.assertEqual(
+            self.client.post(list_url, bad_radius, format="json").status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        # Bán kính hợp lệ 300m -> 201
+        ok_est = {
+            "boundary_type": "ESTIMATED",
+            "center_point": {"lat": 21.005, "lng": 105.805},
+            "estimated_radius_m": 300,
+            "started_at": (now - timedelta(hours=2)).isoformat(),
+            "max_depth_cm": 55,
+            "avg_depth_cm": 35,
+        }
+        resp_est = self.client.post(list_url, ok_est, format="json")
+        self.assertEqual(resp_est.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(resp_est.json()["zone"]["properties"]["boundary_type"], "ESTIMATED")
+        self.assertEqual(resp_est.json()["zone"]["properties"]["severity_level"], "EXTREME")
+
+        # avg_depth_cm > max_depth_cm -> 400
+        bad_depth = dict(ok_est, avg_depth_cm=80, confirm_duplicate_new=True)
+        self.assertEqual(
+            self.client.post(list_url, bad_depth, format="json").status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        # started_at ở tương lai -> 400
+        future_time = dict(
+            ok_est,
+            started_at=(now + timedelta(hours=2)).isoformat(),
+            confirm_duplicate_new=True,
+        )
+        self.assertEqual(
+            self.client.post(list_url, future_time, format="json").status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+    def test_event_range_conflict_and_duplicate_overlap_workflow(self):
+        """Kiểm tra cảnh báo 409 BR-01 (ngoài thời gian đợt) và BR-07 (trùng >= 50%)."""
+        list_url = reverse("floodzone-list")
+        now = timezone.now()
+        self.client.force_authenticate(user=self.officer_a)
+
+        # Ngoài thời gian đợt (đợt bắt đầu 2 ngày trước, vùng bắt đầu 4 ngày trước) -> 409
+        out_range_payload = {
+            "flood_event_id": self.event.id,
+            "boundary_type": "SURVEYED",
+            "geom": self._polygon_json(105.802, 21.002, 105.808, 21.008),
+            "started_at": (now - timedelta(days=4)).isoformat(),
+            "ended_at": (now - timedelta(days=3)).isoformat(),
+            "max_depth_cm": 18,
+        }
+        resp_409 = self.client.post(list_url, out_range_payload, format="json")
+        self.assertEqual(resp_409.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(resp_409.json()["code"], "ZONE_OUT_OF_EVENT_RANGE")
+
+        # Xác nhận vẫn lưu -> 201
+        out_range_payload["confirm_out_of_event_range"] = True
+        resp_ok = self.client.post(list_url, out_range_payload, format="json")
+        self.assertEqual(resp_ok.status_code, status.HTTP_201_CREATED)
+        first_zone_id = resp_ok.json()["zone"]["id"]
+
+        # Tạo vùng mới trùng >= 50% và giao thời gian -> 409 DUPLICATE_FLOOD_ZONE
+        dup_payload = {
+            "boundary_type": "SURVEYED",
+            "geom": self._polygon_json(105.8025, 21.0025, 105.808, 21.008),
+            "started_at": (now - timedelta(days=4) + timedelta(hours=1)).isoformat(),
+            "ended_at": (now - timedelta(days=3)).isoformat(),
+            "max_depth_cm": 40,
+        }
+        resp_dup = self.client.post(list_url, dup_payload, format="json")
+        self.assertEqual(resp_dup.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(resp_dup.json()["code"], "DUPLICATE_FLOOD_ZONE")
+        self.assertEqual(resp_dup.json()["overlapping_zones"][0]["id"], first_zone_id)
+        self.assertTrue(resp_dup.json()["overlapping_zones"][0]["can_update"])
+
+        # Chọn cập nhật vào vùng cũ (PUT) -> 200 & ghi AuditLog UPDATE có geom cũ/mới
+        update_url = reverse("floodzone-detail", kwargs={"pk": first_zone_id})
+        resp_update = self.client.put(
+            update_url,
+            {**dup_payload, "confirm_out_of_event_range": True},
+            format="json",
+        )
+        self.assertEqual(resp_update.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp_update.json()["zone"]["properties"]["max_depth_cm"], 40)
+
+        upd_log = AuditLog.objects.filter(
+            entity_type=AuditLog.EntityType.FLOOD_ZONE,
+            entity_id=first_zone_id,
+            action=AuditLog.Action.UPDATE,
+        ).first()
+        self.assertIsNotNone(upd_log)
+        self.assertIsNotNone(upd_log.old_values.get("geom"))
+        self.assertIsNotNone(upd_log.new_values.get("geom"))
+
+        # Xác nhận lưu thành vùng mới (confirm_duplicate_new=True) -> 201
+        dup_payload["confirm_duplicate_new"] = True
+        resp_new = self.client.post(list_url, dup_payload, format="json")
+        self.assertEqual(resp_new.status_code, status.HTTP_201_CREATED)
+        self.assertNotEqual(resp_new.json()["zone"]["id"], first_zone_id)
+
+    def test_cancel_restore_manage_list_and_photo_upload(self):
+        """Kiểm tra hủy mềm, khôi phục (chỉ Admin), manage-list, upload ảnh và gán đơn vị."""
+        now = timezone.now()
+        self.client.force_authenticate(user=self.officer_a)
+
+        # Upload ảnh PNG hợp lệ
+        with override_settings(MEDIA_ROOT=self.media_dir):
+            png_bytes = (
+                b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+                b"\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+            )
+            valid_img = SimpleUploadedFile("hien_truong.png", png_bytes, content_type="image/png")
+            up_resp = self.client.post(
+                reverse("floodzone-upload-photo"),
+                {"file": valid_img},
+                format="multipart",
+            )
+            self.assertEqual(up_resp.status_code, status.HTTP_201_CREATED)
+            photo_url = up_resp.json()["url"]
+            self.assertTrue(photo_url.startswith("/media/flood_zones/photos/"))
+
+            # File giả mạo nội dung -> 400
+            fake_img = SimpleUploadedFile("fake.png", b"not-an-image", content_type="image/png")
+            self.assertEqual(
+                self.client.post(
+                    reverse("floodzone-upload-photo"),
+                    {"file": fake_img},
+                    format="multipart",
+                ).status_code,
+                status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Tạo vùng kèm ảnh đã upload
+        create_resp = self.client.post(
+            reverse("floodzone-list"),
+            {
+                "boundary_type": "SURVEYED",
+                "geom": self._polygon_json(105.802, 21.002, 105.808, 21.008),
+                "started_at": (now - timedelta(hours=2)).isoformat(),
+                "max_depth_cm": 12,
+                "photos": [photo_url],
+            },
+            format="json",
+        )
+        self.assertEqual(create_resp.status_code, status.HTTP_201_CREATED)
+        zone_id = create_resp.json()["zone"]["id"]
+
+        # Hủy mềm (BR-08)
+        self.assertEqual(
+            self.client.delete(reverse("floodzone-detail", kwargs={"pk": zone_id})).status_code,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+        cancel_resp = self.client.post(reverse("floodzone-cancel", kwargs={"pk": zone_id}))
+        self.assertEqual(cancel_resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(cancel_resp.json()["zone"]["properties"]["is_cancelled"])
+
+        # Officer không được khôi phục -> 403
+        self.assertEqual(
+            self.client.post(reverse("floodzone-restore", kwargs={"pk": zone_id})).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Officer xem được trong manage-list khi lọc CANCELLED
+        manage_resp = self.client.get(
+            reverse("floodzone-manage-list"), {"status": "CANCELLED"}
+        )
+        self.assertEqual(manage_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(manage_resp.json()["count"], 1)
+
+        # Admin khôi phục thành công
+        self.client.force_authenticate(user=self.admin)
+        restore_resp = self.client.post(reverse("floodzone-restore", kwargs={"pk": zone_id}))
+        self.assertEqual(restore_resp.status_code, status.HTTP_200_OK)
+        self.assertFalse(restore_resp.json()["zone"]["properties"]["is_cancelled"])
+
+        # Admin gán đơn vị hành chính cho user
+        assign_url = reverse("user-admin-units", kwargs={"pk": self.citizen.id})
+        assign_resp = self.client.put(
+            assign_url,
+            {"province_codes": ["01"], "commune_ids": [self.commune_a.gid]},
+            format="json",
+        )
+        self.assertEqual(assign_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(assign_resp.json()["assigned_admin_units"]), 2)

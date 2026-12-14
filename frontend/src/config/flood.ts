@@ -158,7 +158,33 @@ export const DATA_SOURCE_LABELS: Record<FloodZoneDataSource, string> = {
 export const MAX_BUFFER_METERS = 5000;
 export const DEFAULT_SEARCH_RADIUS_METERS = 500;
 export const MAX_SEARCH_RADIUS_METERS = 5000;
+export const MAX_ESTIMATED_RADIUS_METERS = 1000;
 export const SEARCH_DEFAULT_PAGE_SIZE = 20;
+
+export const BOUNDARY_TYPE_OPTIONS: ReadonlyArray<{
+  value: FloodZoneBoundaryType;
+  label: string;
+}> = [
+  { value: 'SURVEYED', label: 'Đo đạc (Vẽ đa giác)' },
+  { value: 'ESTIMATED', label: 'Ước tính (Tâm & bán kính)' },
+];
+
+export const DATA_SOURCE_OPTIONS: ReadonlyArray<{
+  value: FloodZoneDataSource;
+  label: string;
+}> = [
+  { value: 'SURVEY', label: 'Khảo sát thực địa' },
+  { value: 'CITIZEN_REPORT', label: 'Người dân báo' },
+  { value: 'PHOTO', label: 'Ảnh chụp' },
+  { value: 'SENSOR', label: 'Cảm biến' },
+];
+
+export function computeSeverityFromDepth(maxDepthCm: number): FloodZoneSeverity {
+  if (maxDepthCm < 15) return 'LIGHT';
+  if (maxDepthCm < 30) return 'MODERATE';
+  if (maxDepthCm < 50) return 'SEVERE';
+  return 'EXTREME';
+}
 
 export interface SearchQuickPreset {
   id: string;

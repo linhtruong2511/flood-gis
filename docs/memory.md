@@ -95,4 +95,15 @@
   - Model `flood.AuditLog` (`db_table='audit_logs'`, migration `flood/migrations/0003_auditlog.py`) ghi lại `CREATE`, `UPDATE`, `HIDE`, `UNHIDE`, `DELETE` kèm `old_values`, `new_values` trong cùng transaction.
   - Endpoint `GET /api/v1/flood/audit-logs/` (phân trang, lọc `entity_type`, `action`, `q`, `date_from`, `date_to`) và `GET /api/v1/flood/audit-logs/export/` (xuất CSV `utf-8-sig`) đều giới hạn quyền `IsAdminRole`.
 - **Tách Layout Quản trị (`frontend/src/components/admin/AdminLayout.tsx`)**:
-  - Các trang dành riêng cho Admin (`/flood-events`, `/audit-logs`) sử dụng `AdminLayout` (topbar quản trị + sidebar điều hướng riêng), không dùng chung `Navbar` của giao diện bản đồ người dùng thường.
+  - Các trang dành riêng cho Admin (`/flood-events`, `/audit-logs`, `/admin-users`) sử dụng `AdminLayout` (topbar quản trị + sidebar điều hướng riêng), không dùng chung `Navbar` của giao diện bản đồ người dùng thường.
+
+## 2026-12-14: Kiến trúc Quản lý vùng ngập (FR-02), Phân quyền đơn vị (BR-09) & Thông báo lấn đơn vị (BR-10)
+- **Phân quyền đơn vị hành chính (`users.UserAdministrativeUnit` -> `user_administrative_units`)**:
+  - Do dữ liệu nền hành chính thực tế dùng bảng `administrative_boundary` (`basemap.AdministrativeBoundary`, `managed = False`) thay cho bảng `administrative_units`, phân quyền đơn vị lưu trực tiếp `scope_level` (`PROVINCE` theo `province_code`, hoặc `COMMUNE` theo `commune_gid` tham chiếu `AdministrativeBoundary.gid`).
+  - `ADMIN` có toàn quyền trên mọi đơn vị thuộc khu vực quản lý; `OFFICER` bắt buộc phải có ít nhất một phần vùng ngập giao với các xã được giao (trực tiếp hoặc qua tỉnh) khi tạo, sửa hoặc hủy vùng ngập.
+- **Chuẩn hóa ranh giới & Upload ảnh (`backend/app/flood/zone_management.py`)**:
+  - Ranh giới `ESTIMATED` giới hạn bán kính tối đa `1000 m` (tạo buffer tròn trên `EPSG:3405`, `quad_segs=32`). Cả `SURVEYED` và `ESTIMATED` đều được cắt phần vượt ngoài hợp của `AdministrativeBoundary` trên `EPSG:3405` và yêu cầu diện tích tối thiểu `100 m²` (`0.0100 ha`).
+  - Ảnh hiện trường được upload lên `MEDIA_ROOT/flood_zones/photos/` qua `POST /api/v1/flood/zone/upload-photo/` với kiểm tra phần mở rộng, giới hạn 5 MB và magic bytes đầu file (không cần `Pillow`).
+  - Quy trình lưu/sửa dùng cơ chế xác nhận 2 bước `HTTP 409` cho `ZONE_OUT_OF_EVENT_RANGE` (BR-01) và `DUPLICATE_FLOOD_ZONE` (trùng `>= 50%` diện tích giao thời gian theo BR-07, cho phép chọn lưu vùng mới hoặc cập nhật thẳng vào một vùng cũ).
+  - Hủy vùng ngập thực hiện hủy mềm qua `POST /api/v1/flood/zone/<id>/cancel/` (chặn `DELETE` vật lý với `405`), chỉ `ADMIN` được khôi phục qua `POST /api/v1/flood/zone/<id>/restore/`. Mọi thao tác ghi `AuditLog` kèm GeoJSON ranh giới cũ/mới; `FloodZone.updated_at` tự động vô hiệu hóa cache `get_flood_zone_spatial_impact`.
+  - Thông báo `FloodNotification` (`notifications`) được ghi nguyên tử khi `OFFICER` tạo vùng mới lấn sang xã ngoài phạm vi hoặc sửa ranh giới làm lấn sang thêm xã mới.

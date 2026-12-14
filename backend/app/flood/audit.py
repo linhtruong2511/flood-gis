@@ -8,7 +8,7 @@ from rest_framework.exceptions import ValidationError
 
 from core.permissions import get_effective_role
 from core.utils import parse_datetime_bound
-from flood.models import AuditLog, FloodEvent
+from flood.models import AuditLog, FloodEvent, FloodZone
 from users.models import User
 
 ENTITY_TYPE_LABELS = {
@@ -44,6 +44,31 @@ def serialize_flood_event_snapshot(event: FloodEvent) -> dict[str, Any]:
         "ended_at": event.ended_at.isoformat() if event.ended_at else None,
         "description": event.description,
         "status": event.status,
+    }
+
+
+def serialize_flood_zone_snapshot(zone: FloodZone) -> dict[str, Any]:
+    """Chuyển thông tin vùng ngập sang dict JSON-safe (kèm GeoJSON ranh giới) để lưu audit_logs (FR-11)."""
+    return {
+        "id": zone.id,
+        "code": zone.code,
+        "flood_event_id": zone.flood_event_id,
+        "boundary_type": zone.boundary_type,
+        "center_point": json.loads(zone.center_point.geojson) if zone.center_point else None,
+        "estimated_radius_m": (
+            float(zone.estimated_radius_m) if zone.estimated_radius_m is not None else None
+        ),
+        "geom": json.loads(zone.geom.geojson) if zone.geom else None,
+        "started_at": zone.started_at.isoformat() if zone.started_at else None,
+        "ended_at": zone.ended_at.isoformat() if zone.ended_at else None,
+        "max_depth_cm": zone.max_depth_cm,
+        "avg_depth_cm": zone.avg_depth_cm,
+        "severity_level": zone.severity_level,
+        "area_ha": float(zone.area_ha) if zone.area_ha is not None else None,
+        "data_source": zone.data_source,
+        "note": zone.note,
+        "photos": list(zone.photos) if isinstance(zone.photos, list) else [],
+        "is_cancelled": zone.is_cancelled,
     }
 
 

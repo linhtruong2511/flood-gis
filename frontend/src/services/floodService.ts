@@ -4,14 +4,20 @@ import type {
   AuditLogListResponse,
   FloodEvent,
   FloodEventWritePayload,
+  FloodNotificationItem,
+  FloodNotificationListResponse,
   FloodZoneCollection,
   FloodZoneDetail,
   FloodZoneDetailExportPayload,
   FloodZoneImpact,
   FloodZoneImpactOptions,
+  FloodZoneManageListResponse,
+  FloodZonePhotoUploadResult,
   FloodZoneSearchExportPayload,
   FloodZoneSearchPayload,
   FloodZoneSearchResponse,
+  FloodZoneWritePayload,
+  FloodZoneWriteResponse,
 } from '../types/gis';
 import { parseContentDispositionFilename } from '../utils/export';
 
@@ -168,11 +174,139 @@ export async function searchFloodZones(
  */
 export async function fetchFloodZoneDetail(
   zoneId: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  includeCancelled = false
 ): Promise<FloodZoneDetail> {
+  const params = includeCancelled ? { include_cancelled: true } : undefined;
   const { data } = await api.get<FloodZoneDetail>(`/flood/zone/${zoneId}/`, {
+    params,
     signal,
   });
+  return data;
+}
+
+/**
+ * Thêm mới vùng ngập (FR-02).
+ */
+export async function createFloodZone(
+  payload: FloodZoneWritePayload
+): Promise<FloodZoneWriteResponse> {
+  const { data } = await api.post<FloodZoneWriteResponse>('/flood/zone/', payload);
+  return data;
+}
+
+/**
+ * Cập nhật thông tin & ranh giới vùng ngập (FR-02).
+ */
+export async function updateFloodZone(
+  zoneId: number,
+  payload: FloodZoneWritePayload
+): Promise<FloodZoneWriteResponse> {
+  const { data } = await api.put<FloodZoneWriteResponse>(`/flood/zone/${zoneId}/`, payload);
+  return data;
+}
+
+/**
+ * Hủy mềm vùng ngập (BR-08).
+ */
+export async function cancelFloodZone(
+  zoneId: number
+): Promise<{ detail: string; zone: FloodZoneDetail }> {
+  const { data } = await api.post<{ detail: string; zone: FloodZoneDetail }>(
+    `/flood/zone/${zoneId}/cancel/`
+  );
+  return data;
+}
+
+/**
+ * Khôi phục vùng ngập đã hủy (chỉ Admin theo BR-08).
+ */
+export async function restoreFloodZone(
+  zoneId: number
+): Promise<{ detail: string; zone: FloodZoneDetail }> {
+  const { data } = await api.post<{ detail: string; zone: FloodZoneDetail }>(
+    `/flood/zone/${zoneId}/restore/`
+  );
+  return data;
+}
+
+/**
+ * Upload ảnh hiện trường cho vùng ngập (FR-02).
+ */
+export async function uploadFloodZonePhoto(file: File): Promise<FloodZonePhotoUploadResult> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const { data } = await api.post<FloodZonePhotoUploadResult>(
+    '/flood/zone/upload-photo/',
+    formData,
+    { headers: { 'Content-Type': 'multipart/form-data' } }
+  );
+  return data;
+}
+
+/**
+ * Danh sách quản lý vùng ngập (bao gồm cả vùng đã hủy).
+ */
+export async function fetchManageFloodZones(
+  params: {
+    q?: string;
+    status?: string;
+    severity?: string;
+    flood_event?: number | string;
+    page?: number;
+    page_size?: number;
+  },
+  signal?: AbortSignal
+): Promise<FloodZoneManageListResponse> {
+  const cleanParams: Record<string, string | number> = {};
+  if (params.q?.trim()) cleanParams.q = params.q.trim();
+  if (params.status && params.status !== 'ALL') cleanParams.status = params.status;
+  if (params.severity) cleanParams.severity = params.severity;
+  if (params.flood_event) cleanParams.flood_event = params.flood_event;
+  if (params.page) cleanParams.page = params.page;
+  if (params.page_size) cleanParams.page_size = params.page_size;
+  const { data } = await api.get<FloodZoneManageListResponse>('/flood/zone/manage-list/', {
+    params: cleanParams,
+    signal,
+  });
+  return data;
+}
+
+/**
+ * Danh sách thông báo lấn đơn vị hành chính (BR-10, UC025).
+ */
+export async function fetchNotifications(
+  params?: { unread_only?: boolean; page?: number; page_size?: number },
+  signal?: AbortSignal
+): Promise<FloodNotificationListResponse> {
+  const cleanParams: Record<string, string | number | boolean> = {};
+  if (params?.unread_only) cleanParams.unread_only = true;
+  if (params?.page) cleanParams.page = params.page;
+  if (params?.page_size) cleanParams.page_size = params.page_size;
+  const { data } = await api.get<FloodNotificationListResponse>('/flood/notifications/', {
+    params: cleanParams,
+    signal,
+  });
+  return data;
+}
+
+/**
+ * Đánh dấu 1 thông báo đã đọc (UC025).
+ */
+export async function markNotificationRead(
+  notificationId: number
+): Promise<FloodNotificationItem> {
+  const { data } = await api.post<FloodNotificationItem>(
+    `/flood/notifications/${notificationId}/read/`
+  );
+  return data;
+}
+
+/**
+ * Đánh dấu tất cả thông báo đã đọc (UC025).
+ */
+export async function markAllNotificationsRead(): Promise<{ marked_count: number }> {
+  const { data } = await api.post<{ marked_count: number }>('/flood/notifications/read-all/');
   return data;
 }
 

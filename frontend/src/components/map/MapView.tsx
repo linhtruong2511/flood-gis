@@ -7,6 +7,7 @@ import {
   GeoJSON,
   LayersControl,
   MapContainer,
+  Marker,
   Pane,
   Polygon,
   Polyline,
@@ -18,6 +19,7 @@ import {
 import {
   DEFAULT_SEARCH_RADIUS_METERS,
   LEGEND_SEVERITY_ITEMS,
+  MAX_ESTIMATED_RADIUS_METERS,
   MAX_SEARCH_RADIUS_METERS,
 } from '../../config/flood';
 import {
@@ -58,6 +60,7 @@ import type {
   NearbyBuilding,
   NearbyPoi,
 } from '../../types/gis';
+import type { ZoneEditorDraftState } from './FloodZoneEditorDrawer';
 import { normalizeFloodZoneCollection } from '../../utils/flood';
 import {
   formatBuildingClassLabel,
@@ -754,6 +757,170 @@ function SearchSpatialLayer({
   );
 }
 
+const VERTEX_HANDLE_ICON = L.divIcon({
+  className: 'zone-vertex-handle',
+  iconSize: [12, 12],
+  iconAnchor: [6, 6],
+});
+
+const VERTEX_FIRST_HANDLE_ICON = L.divIcon({
+  className: 'zone-vertex-handle zone-vertex-handle-first',
+  iconSize: [14, 14],
+  iconAnchor: [7, 7],
+});
+
+const MIDPOINT_HANDLE_ICON = L.divIcon({
+  className: 'zone-midpoint-handle',
+  iconSize: [10, 10],
+  iconAnchor: [5, 5],
+});
+
+const CENTER_HANDLE_ICON = L.divIcon({
+  className: 'zone-center-handle',
+  iconSize: [16, 16],
+  iconAnchor: [8, 8],
+});
+
+interface ZoneEditorMapLayerProps {
+  draft: ZoneEditorDraftState;
+  onMoveVertex?: (index: number, point: LatLngPoint) => void;
+  onRemoveVertex?: (index: number) => void;
+  onInsertVertex?: (index: number, point: LatLngPoint) => void;
+  onMoveCenter?: (point: LatLngPoint) => void;
+}
+
+function ZoneEditorMapLayer({
+  draft,
+  onMoveVertex,
+  onRemoveVertex,
+  onInsertVertex,
+  onMoveCenter,
+}: ZoneEditorMapLayerProps) {
+  const positions = useMemo<[number, number][]>(
+    () => draft.vertices.map((pt) => [pt.lat, pt.lng]),
+    [draft.vertices]
+  );
+
+  const midpoints = useMemo(() => {
+    if (!draft.isPolygonClosed || draft.vertices.length < 3) return [];
+    return draft.vertices.map((pt, idx) => {
+      const next = draft.vertices[(idx + 1) % draft.vertices.length];
+      return {
+        insertIndex: idx + 1,
+        point: {
+          lat: Number(((pt.lat + next.lat) / 2).toFixed(6)),
+          lng: Number(((pt.lng + next.lng) / 2).toFixed(6)),
+        },
+      };
+    });
+  }, [draft.isPolygonClosed, draft.vertices]);
+
+  const parsedRadius = useMemo(() => {
+    const num = Number(draft.radiusM);
+    if (!Number.isFinite(num) || num <= 0) return 100;
+    return Math.min(num, MAX_ESTIMATED_RADIUS_METERS);
+  }, [draft.radiusM]);
+
+  return (
+    <Pane name="flood-zone-editor-pane" style={{ zIndex: 455 }}>
+      {draft.boundaryType === 'SURVEYED' && positions.length > 0 && (
+        <>
+          {draft.isPolygonClosed && positions.length >= 3 ? (
+            <Polygon
+              positions={positions}
+              pathOptions={{
+                color: '#0f766e',
+                weight: 2.5,
+                dashArray: '6 4',
+                fillColor: '#14b8a6',
+                fillOpacity: 0.25,
+              }}
+              interactive={false}
+            />
+          ) : (
+            <Polyline
+              positions={positions}
+              pathOptions={{
+                color: '#0f766e',
+                weight: 2.5,
+                dashArray: '5 5',
+              }}
+              interactive={false}
+            />
+          )}
+
+          {midpoints.map((mid) => (
+            <Marker
+              key={`mid-${mid.insertIndex}-${mid.point.lat}-${mid.point.lng}`}
+              position={[mid.point.lat, mid.point.lng]}
+              icon={MIDPOINT_HANDLE_ICON}
+              eventHandlers={{
+                click: (e) => {
+                  L.DomEvent.stopPropagation(e);
+                  onInsertVertex?.(mid.insertIndex, mid.point);
+                },
+              }}
+            />
+          ))}
+
+          {draft.vertices.map((pt, idx) => (
+            <Marker
+              key={`edit-vertex-${idx}`}
+              position={[pt.lat, pt.lng]}
+              icon={idx === 0 ? VERTEX_FIRST_HANDLE_ICON : VERTEX_HANDLE_ICON}
+              draggable
+              eventHandlers={{
+                dragend: (e) => {
+                  const latlng = e.target.getLatLng();
+                  onMoveVertex?.(idx, {
+                    lat: Number(latlng.lat.toFixed(6)),
+                    lng: Number(latlng.lng.toFixed(6)),
+                  });
+                },
+                contextmenu: (e) => {
+                  L.DomEvent.stop(e);
+                  onRemoveVertex?.(idx);
+                },
+              }}
+            />
+          ))}
+        </>
+      )}
+
+      {draft.boundaryType === 'ESTIMATED' && draft.centerPoint && (
+        <>
+          <Circle
+            center={[draft.centerPoint.lat, draft.centerPoint.lng]}
+            radius={parsedRadius}
+            pathOptions={{
+              color: '#0f766e',
+              weight: 2.5,
+              dashArray: '7 5',
+              fillColor: '#14b8a6',
+              fillOpacity: 0.22,
+            }}
+            interactive={false}
+          />
+          <Marker
+            position={[draft.centerPoint.lat, draft.centerPoint.lng]}
+            icon={CENTER_HANDLE_ICON}
+            draggable
+            eventHandlers={{
+              dragend: (e) => {
+                const latlng = e.target.getLatLng();
+                onMoveCenter?.({
+                  lat: Number(latlng.lat.toFixed(6)),
+                  lng: Number(latlng.lng.toFixed(6)),
+                });
+              },
+            }}
+          />
+        </>
+      )}
+    </Pane>
+  );
+}
+
 interface MapSpatialInteractionHandlerProps {
   activeDrawMode: 'NONE' | 'POLYGON' | 'POINT';
   onAddPolygonVertex?: (point: LatLngPoint) => void;
@@ -923,6 +1090,11 @@ export interface MapViewProps {
   onFinishPolygon?: () => void;
   onPickPoint?: (point: LatLngPoint) => void;
   onOpenZoneDetail?: (zoneId: number) => void;
+  zoneEditorDraft?: ZoneEditorDraftState | null;
+  onMoveEditorVertex?: (index: number, point: LatLngPoint) => void;
+  onRemoveEditorVertex?: (index: number) => void;
+  onInsertEditorVertex?: (index: number, point: LatLngPoint) => void;
+  onMoveEditorCenter?: (point: LatLngPoint) => void;
 }
 
 export default function MapView({
@@ -948,6 +1120,11 @@ export default function MapView({
   onFinishPolygon,
   onPickPoint,
   onOpenZoneDetail,
+  zoneEditorDraft = null,
+  onMoveEditorVertex,
+  onRemoveEditorVertex,
+  onInsertEditorVertex,
+  onMoveEditorCenter,
 }: MapViewProps) {
   const floodZoneCollection = useMemo<FloodZoneCollection | null>(
     () => normalizeFloodZoneCollection(floodZones),
@@ -969,7 +1146,8 @@ export default function MapView({
     (!visibleFloodZoneCollection || visibleFloodZoneCollection.features.length === 0) &&
     !searchAreaGeoJson &&
     drawnVertices.length === 0 &&
-    !selectedPoint;
+    !selectedPoint &&
+    !zoneEditorDraft;
 
   return (
     <div className="map-wrapper">
@@ -1023,6 +1201,15 @@ export default function MapView({
 
         <FloodImpactOverlayLayer impactOverlay={impactOverlay} />
         <FocusedFeatureFlashLayer focusedImpactFeature={focusedImpactFeature} />
+        {zoneEditorDraft && (
+          <ZoneEditorMapLayer
+            draft={zoneEditorDraft}
+            onMoveVertex={onMoveEditorVertex}
+            onRemoveVertex={onRemoveEditorVertex}
+            onInsertVertex={onInsertEditorVertex}
+            onMoveCenter={onMoveEditorCenter}
+          />
+        )}
         <MapSpatialInteractionHandler
           activeDrawMode={activeDrawMode}
           onAddPolygonVertex={onAddPolygonVertex}

@@ -76,3 +76,29 @@ export function buildGeoJsonPolygonFromVertices(
     coordinates: [ring],
   };
 }
+
+/**
+ * Trích xuất danh sách đỉnh [lat, lng] của vòng ngoài đa giác từ Polygon hoặc MultiPolygon GeoJSON.
+ */
+export function extractExteriorVerticesFromGeoJson(
+  geom: GeoJSON.Polygon | GeoJSON.MultiPolygon | null | undefined
+): LatLngPoint[] {
+  if (!geom) return [];
+  const outerRing =
+    geom.type === 'Polygon'
+      ? geom.coordinates?.[0]
+      : geom.type === 'MultiPolygon'
+        ? geom.coordinates?.[0]?.[0]
+        : null;
+  if (!Array.isArray(outerRing) || outerRing.length < 3) return [];
+  const limit =
+    outerRing.length > 1 &&
+    outerRing[0][0] === outerRing[outerRing.length - 1][0] &&
+    outerRing[0][1] === outerRing[outerRing.length - 1][1]
+      ? outerRing.length - 1
+      : outerRing.length;
+  return outerRing.slice(0, limit).map(([lng, lat]) => ({
+    lat: Number(lat.toFixed(6)),
+    lng: Number(lng.toFixed(6)),
+  }));
+}

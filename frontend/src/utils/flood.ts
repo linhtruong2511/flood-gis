@@ -108,12 +108,16 @@ export function getFloodZoneStyle(
   const isFocused = focusedZoneId !== null && zoneId === focusedZoneId;
   const hasSelectedEvent = selectedEventId !== null;
   const belongsToSelectedEvent = hasSelectedEvent && props.flood_event === selectedEventId;
+  const isEstimated = props.boundary_type === 'ESTIMATED';
+  const isActive = isFloodZoneActive(props);
+  const dashArray = isEstimated ? '7 5' : isActive ? undefined : '3 3';
 
   if (isFocused) {
     return {
       color: '#0f172a',
       weight: 4,
       opacity: 1,
+      dashArray,
       fillColor: severity.fillColor,
       fillOpacity: 0.72,
     };
@@ -125,6 +129,7 @@ export function getFloodZoneStyle(
         color: severity.color,
         weight: 3.2,
         opacity: 1,
+        dashArray,
         fillColor: severity.fillColor,
         fillOpacity: 0.65,
       };
@@ -134,6 +139,7 @@ export function getFloodZoneStyle(
       color: severity.color,
       weight: 1,
       opacity: 0.3,
+      dashArray,
       fillColor: severity.fillColor,
       fillOpacity: 0.12,
     };
@@ -143,6 +149,7 @@ export function getFloodZoneStyle(
     color: severity.color,
     weight: 2,
     opacity: 0.9,
+    dashArray,
     fillColor: severity.fillColor,
     fillOpacity: 0.45,
   };

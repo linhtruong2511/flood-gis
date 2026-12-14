@@ -33,6 +33,13 @@ def is_admin_user(user) -> bool:
     return is_active_account(user) and get_effective_role(user) == User.Role.ADMIN
 
 
+def is_officer_or_admin_user(user) -> bool:
+    """Kiểm tra tài khoản có quyền Cán bộ (OFFICER) hoặc Quản trị viên (ADMIN) đang hoạt động."""
+    if not is_active_account(user):
+        return False
+    return get_effective_role(user) in (User.Role.ADMIN, User.Role.OFFICER)
+
+
 class IsAdminRole(BasePermission):
     """Chỉ cho phép Quản trị viên (ADMIN / superuser) đang hoạt động."""
 
@@ -40,3 +47,12 @@ class IsAdminRole(BasePermission):
 
     def has_permission(self, request, view) -> bool:
         return is_admin_user(request.user)
+
+
+class IsOfficerOrAdminRole(BasePermission):
+    """Cho phép Cán bộ (OFFICER) hoặc Quản trị viên (ADMIN) đang hoạt động."""
+
+    message = "Chỉ cán bộ hoặc quản trị viên mới có quyền thực hiện thao tác này."
+
+    def has_permission(self, request, view) -> bool:
+        return is_officer_or_admin_user(request.user)

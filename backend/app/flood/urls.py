@@ -6,6 +6,7 @@ router = DefaultRouter()
 router.register(r"event", views.FloodEventView)
 router.register(r"zone", views.FloodZoneView)
 router.register(r"audit-logs", views.AuditLogViewSet, basename="auditlog")
+router.register(r"notifications", views.NotificationViewSet, basename="notification")
 urlpatterns = [
     path("", include(router.urls)),
 ]

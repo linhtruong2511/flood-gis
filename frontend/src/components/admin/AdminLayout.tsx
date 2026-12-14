@@ -3,16 +3,19 @@ import {
   ArrowLeft,
   CalendarCog,
   History,
+  Layers,
   LogOut,
   Map as MapIcon,
   Menu,
   ShieldCheck,
   User,
+  Users,
   X,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import NotificationBell from '../common/NotificationBell';
 
 interface AdminLayoutProps {
   children: ReactNode;
@@ -23,6 +26,16 @@ const ADMIN_NAV_ITEMS = [
     to: '/flood-events',
     label: 'Quản lý đợt ngập',
     icon: CalendarCog,
+  },
+  {
+    to: '/flood-zones',
+    label: 'Quản lý vùng ngập',
+    icon: Layers,
+  },
+  {
+    to: '/admin-users',
+    label: 'Phân quyền đơn vị',
+    icon: Users,
   },
   {
     to: '/audit-logs',
@@ -63,6 +76,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
         </div>
 
         <div className="admin-topbar-right">
+          <NotificationBell />
           <Link to="/" className="btn btn-outline btn-sm admin-map-link">
             <MapIcon size={15} />
             <span>Xem bản đồ</span>

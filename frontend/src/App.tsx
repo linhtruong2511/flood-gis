@@ -1,7 +1,9 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute';
+import AdminUsersPage from './pages/AdminUsersPage';
 import AuditLogsPage from './pages/AuditLogsPage';
 import FloodEventsPage from './pages/FloodEventsPage';
+import FloodZonesManagePage from './pages/FloodZonesManagePage';
 import LoginPage from './pages/LoginPage';
 import MapPage from './pages/MapPage';
 import RegisterPage from './pages/RegisterPage';
@@ -24,6 +26,22 @@ export default function App() {
         element={
           <ProtectedRoute>
             <FloodEventsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/flood-zones"
+        element={
+          <ProtectedRoute>
+            <FloodZonesManagePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin-users"
+        element={
+          <ProtectedRoute>
+            <AdminUsersPage />
           </ProtectedRoute>
         }
       />

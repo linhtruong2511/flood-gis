@@ -14,6 +14,10 @@ export default defineConfig(({ mode }) => {
           target: backendTarget,
           changeOrigin: true,
         },
+        '/media': {
+          target: backendTarget,
+          changeOrigin: true,
+        },
       },
     },
   };

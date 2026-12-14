@@ -11,6 +11,7 @@ import {
   Landmark,
   Loader2,
   MapPin,
+  Pencil,
   Radar,
   RefreshCw,
   Route,
@@ -55,6 +56,7 @@ export interface FloodZoneDetailModalProps {
   isHidden?: boolean;
   onClose: () => void;
   onOpenAffectedArea?: (zoneId: number, zoneCode?: string) => void;
+  onEditZone?: (zoneDetail: FloodZoneDetail) => void;
   autoOpenExportSignal?: number;
   initialExportScope?: ZoneDetailExportScope;
   onBeforeExportRequest?: (scope: ZoneDetailExportScope, bufferM: number) => void;
@@ -68,6 +70,7 @@ export default function FloodZoneDetailModal({
   isHidden = false,
   onClose,
   onOpenAffectedArea,
+  onEditZone,
   autoOpenExportSignal = 0,
   initialExportScope = 'all',
   onBeforeExportRequest,
@@ -316,6 +319,17 @@ export default function FloodZoneDetailModal({
           </div>
 
           <div className="flood-modal-header-actions">
+            {onEditZone && detail && !detail.properties.is_cancelled && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => onEditZone(detail)}
+                title="Chỉnh sửa thông tin và ranh giới vùng ngập (FR-02)"
+              >
+                <Pencil size={14} />
+                <span>Chỉnh sửa</span>
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-outline btn-sm"

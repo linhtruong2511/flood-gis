@@ -287,3 +287,61 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f"{self.entity_type}#{self.entity_id} {self.action} by {self.performed_by_id}"
+
+
+class FloodNotification(models.Model):
+    """Thông báo khi vùng ngập lấn sang đơn vị hành chính khác (BR-10, UC025)."""
+
+    class EventKind(models.TextChoices):
+        CREATE = "CREATE", "Create"
+        UPDATE = "UPDATE", "Update"
+
+    id = models.BigAutoField(primary_key=True)
+    flood_zone = models.ForeignKey(
+        FloodZone,
+        on_delete=models.CASCADE,
+        related_name="notifications",
+    )
+    encroached_commune_gid = models.BigIntegerField()
+    encroached_commune_code = models.CharField(max_length=30, null=True, blank=True)
+    encroached_commune_name = models.CharField(max_length=254, null=True, blank=True)
+    encroached_province_name = models.CharField(max_length=254, null=True, blank=True)
+    recipient = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="flood_notifications",
+    )
+    reporter = models.ForeignKey(
+        User,
+        on_delete=models.RESTRICT,
+        related_name="reported_flood_notifications",
+    )
+    event_kind = models.CharField(
+        max_length=20,
+        choices=EventKind.choices,
+        default=EventKind.CREATE,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    is_read = models.BooleanField(default=False)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "notifications"
+        indexes = [
+            models.Index(
+                fields=["recipient", "is_read", "-created_at"],
+                name="idx_notifications_unread",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(event_kind__in=["CREATE", "UPDATE"]),
+                name="chk_notification_event_kind",
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"Notification#{self.id} zone={self.flood_zone_id} "
+            f"unit={self.encroached_commune_gid} -> user={self.recipient_id}"
+        )

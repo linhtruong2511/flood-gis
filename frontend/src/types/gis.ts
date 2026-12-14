@@ -11,6 +11,16 @@ import type { CircleMarkerOptions, PathOptions } from 'leaflet';
 export type UserRole = 'ADMIN' | 'OFFICER' | 'CITIZEN';
 export type UserStatus = 'ACTIVE' | 'LOCKED';
 
+export interface AssignedAdminUnitItem {
+  id: number;
+  scope_level: 'PROVINCE' | 'COMMUNE';
+  province_code: string | null;
+  province_name: string | null;
+  commune_gid: number | null;
+  commune_code: string | null;
+  commune_name: string | null;
+}
+
 export interface AuthUser {
   id?: number;
   username: string;
@@ -19,6 +29,22 @@ export interface AuthUser {
   status?: UserStatus;
   is_staff?: boolean;
   is_superuser?: boolean;
+  assigned_admin_units?: AssignedAdminUnitItem[];
+}
+
+export interface AdminUserItem {
+  id: number;
+  username: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  role: UserRole;
+  status: UserStatus;
+  is_active: boolean;
+  is_staff: boolean;
+  is_superuser: boolean;
+  date_joined: string;
+  assigned_admin_units: AssignedAdminUnitItem[];
 }
 
 export interface LoginPayload {
@@ -571,4 +597,147 @@ export interface AuditLogListResponse {
   page_size: number;
   total_pages: number;
   results: AuditLogItem[];
+}
+
+export interface FloodZoneAffectedCommuneSummary {
+  id: number;
+  province_code: string | null;
+  province_name: string | null;
+  commune_code: string | null;
+  commune_name: string | null;
+  commune_area_ha: number;
+  flooded_area_m2: number;
+  flooded_area_ha: number;
+  flooded_ratio_pct: number;
+}
+
+export interface FloodZoneWritePayload {
+  code?: string;
+  flood_event_id?: number | null;
+  boundary_type: FloodZoneBoundaryType;
+  geom?: GeoJSON.Polygon | GeoJSON.MultiPolygon | null;
+  center_point?: LatLngPoint | null;
+  estimated_radius_m?: number | null;
+  started_at: string;
+  ended_at?: string | null;
+  max_depth_cm: number;
+  avg_depth_cm?: number | null;
+  data_source?: FloodZoneDataSource | null;
+  note?: string | null;
+  photos?: string[];
+  confirm_out_of_event_range?: boolean;
+  confirm_duplicate_new?: boolean;
+}
+
+export interface FloodZoneWriteResponse {
+  zone: FloodZoneDetail;
+  affected_admin_units: FloodZoneAffectedCommuneSummary[];
+  was_clipped: boolean;
+  clipping_notice: string | null;
+  encroached_units: FloodZoneAffectedCommuneSummary[];
+  notifications_sent_count: number;
+}
+
+export interface FloodZoneOutOfEventRangeError {
+  code: 'ZONE_OUT_OF_EVENT_RANGE';
+  detail: string;
+  reasons: string[];
+  flood_event?: FloodEventSummary;
+}
+
+export interface OverlappingFloodZoneCandidate {
+  id: number;
+  code: string;
+  overlap_pct: number;
+  started_at: string;
+  ended_at: string | null;
+  is_active: boolean;
+  max_depth_cm: number;
+  avg_depth_cm: number | null;
+  severity_level: FloodZoneSeverity;
+  area_ha: number;
+  boundary_type: FloodZoneBoundaryType;
+  flood_event_id: number | null;
+  flood_event_name: string | null;
+  can_update: boolean;
+}
+
+export interface FloodZoneDuplicateConflictError {
+  code: 'DUPLICATE_FLOOD_ZONE';
+  detail: string;
+  overlapping_zones: OverlappingFloodZoneCandidate[];
+}
+
+export interface FloodZonePhotoUploadResult {
+  url: string;
+  name: string;
+  size: number;
+}
+
+export interface FloodZoneManageItem {
+  id: number;
+  code: string;
+  flood_event: {
+    id: number;
+    code: string;
+    name: string;
+    status: FloodEventStatus;
+  } | null;
+  boundary_type: FloodZoneBoundaryType;
+  severity_level: FloodZoneSeverity;
+  max_depth_cm: number;
+  avg_depth_cm: number | null;
+  area_ha: number;
+  started_at: string;
+  ended_at: string | null;
+  is_active: boolean;
+  is_cancelled: boolean;
+  data_source: FloodZoneDataSource | null;
+  photos_count: number;
+  created_by: FloodZoneCreator;
+  communes: Array<{
+    id: number;
+    commune_name: string | null;
+    province_name: string | null;
+    flooded_area_ha: number;
+    flooded_ratio_pct: number;
+  }>;
+  bbox: [number, number, number, number] | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FloodZoneManageListResponse {
+  count: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  results: FloodZoneManageItem[];
+}
+
+export interface FloodNotificationItem {
+  id: number;
+  flood_zone: number;
+  flood_zone_code: string;
+  flood_zone_severity: FloodZoneSeverity;
+  flood_zone_is_cancelled: boolean;
+  encroached_commune_gid: number;
+  encroached_commune_code: string | null;
+  encroached_commune_name: string | null;
+  encroached_province_name: string | null;
+  reporter: number;
+  reporter_username: string;
+  event_kind: 'CREATE' | 'UPDATE';
+  created_at: string;
+  is_read: boolean;
+  read_at: string | null;
+}
+
+export interface FloodNotificationListResponse {
+  unread_count: number;
+  count: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  results: FloodNotificationItem[];
 }

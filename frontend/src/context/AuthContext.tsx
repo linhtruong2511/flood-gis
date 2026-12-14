@@ -22,6 +22,8 @@ interface AuthContextValue {
   user: AuthUser | null;
   isAuthenticated: boolean;
   isAdmin: boolean;
+  isOfficer: boolean;
+  canManageZones: boolean;
   login: (payload: LoginPayload) => Promise<LoginResponse>;
   register: (payload: RegisterPayload) => Promise<RegisterResponse>;
   logout: () => Promise<void>;
@@ -101,6 +103,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const isAdmin = Boolean(
     user && (user.role === 'ADMIN' || user.is_superuser === true)
   );
+  const isOfficer = Boolean(
+    user && !isAdmin && (user.role === 'OFFICER' || user.is_staff === true)
+  );
+  const canManageZones = isAdmin || isOfficer;
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -108,11 +114,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
       user,
       isAuthenticated: Boolean(token),
       isAdmin,
+      isOfficer,
+      canManageZones,
       login,
       register,
       logout,
     }),
-    [token, user, isAdmin, login, register, logout]
+    [token, user, isAdmin, isOfficer, canManageZones, login, register, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
