@@ -41,6 +41,32 @@ export function fitMapToImpactGeometry(map: L.Map, geometry: Geometry): void {
 }
 
 /**
+ * Phóng/căn khung nhìn bản đồ Leaflet tới một bounding box [minLng, minLat, maxLng, maxLat].
+ */
+export function fitMapToBbox(
+  map: L.Map,
+  bbox: [number, number, number, number],
+  options: L.FitBoundsOptions = { padding: [36, 36], maxZoom: 16 }
+): void {
+  const [minLng, minLat, maxLng, maxLat] = bbox;
+  if (
+    !Number.isFinite(minLng) ||
+    !Number.isFinite(minLat) ||
+    !Number.isFinite(maxLng) ||
+    !Number.isFinite(maxLat)
+  ) {
+    return;
+  }
+  const bounds = L.latLngBounds(
+    [minLat, minLng],
+    [maxLat, maxLng]
+  );
+  if (bounds.isValid()) {
+    map.fitBounds(bounds, options);
+  }
+}
+
+/**
  * Thêm một dòng th/td an toàn (dùng textContent) vào tbody của bảng popup Leaflet.
  */
 export function appendPopupRow(

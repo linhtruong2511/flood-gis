@@ -109,3 +109,62 @@ export const DATA_SOURCE_LABELS: Record<FloodZoneDataSource, string> = {
 };
 
 export const MAX_BUFFER_METERS = 5000;
+export const DEFAULT_SEARCH_RADIUS_METERS = 500;
+export const MAX_SEARCH_RADIUS_METERS = 5000;
+export const SEARCH_DEFAULT_PAGE_SIZE = 20;
+
+export interface SearchQuickPreset {
+  id: string;
+  label: string;
+  description: string;
+  patch: {
+    q?: string;
+    severities?: FloodZoneSeverity[];
+    status?: 'ALL' | 'ACTIVE' | 'RECEDED';
+    depthMin?: string;
+    depthMax?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    radiusM?: string;
+    spatialMode?: 'NONE' | 'POLYGON' | 'POINT_RADIUS';
+  };
+}
+
+export const SEARCH_QUICK_PRESETS: ReadonlyArray<SearchQuickPreset> = [
+  {
+    id: 'active-now',
+    label: 'Đang ngập',
+    description: 'Điền trạng thái: Đang ngập',
+    patch: { status: 'ACTIVE' },
+  },
+  {
+    id: 'severe-extreme',
+    label: 'Nặng & ĐB nghiêm trọng',
+    description: 'Chọn mức ngập Nặng và Đặc biệt nghiêm trọng',
+    patch: { severities: ['SEVERE', 'EXTREME'] },
+  },
+  {
+    id: 'depth-50-plus',
+    label: 'Độ sâu ≥ 50 cm',
+    description: 'Điền độ sâu tối thiểu 50 cm',
+    patch: { depthMin: '50', depthMax: '' },
+  },
+  {
+    id: 'kw-yagi',
+    label: 'Bão YAGI',
+    description: 'Điền từ khóa: YAGI',
+    patch: { q: 'YAGI' },
+  },
+  {
+    id: 'kw-hong-ha',
+    label: 'Phường Hồng Hà',
+    description: 'Điền từ khóa: Hồng Hà',
+    patch: { q: 'Hồng Hà' },
+  },
+  {
+    id: 'kw-copernicus',
+    label: 'Copernicus 2024',
+    description: 'Điền từ khóa Copernicus và năm 2024',
+    patch: { q: 'Copernicus', dateFrom: '2024-09-01', dateTo: '2024-09-30' },
+  },
+];

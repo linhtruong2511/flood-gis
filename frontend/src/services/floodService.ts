@@ -1,10 +1,13 @@
 import api from './api';
 import type {
+  AdminUnitOption,
   FloodEvent,
   FloodZoneCollection,
   FloodZoneDetail,
   FloodZoneImpact,
   FloodZoneImpactOptions,
+  FloodZoneSearchPayload,
+  FloodZoneSearchResponse,
 } from '../types/gis';
 
 export type { FloodZoneImpactOptions };
@@ -18,18 +21,49 @@ export async function fetchFloodEvents(signal?: AbortSignal): Promise<FloodEvent
 }
 
 /**
- * Tải GeoJSON FeatureCollection các vùng lũ hợp lệ, có thể lọc theo đợt lũ.
+ * Tải GeoJSON FeatureCollection các vùng lũ hợp lệ, có thể lọc theo đợt lũ hoặc vùng độc lập.
  */
 export async function fetchFloodZones(
   floodEventId?: number | null,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  standaloneOnly?: boolean
 ): Promise<FloodZoneCollection> {
-  const params: Record<string, number> = {};
+  const params: Record<string, number | boolean> = {};
   if (floodEventId !== undefined && floodEventId !== null) {
     params.flood_event = floodEventId;
   }
+  if (standaloneOnly) {
+    params.standalone = true;
+  }
   const { data } = await api.get<FloodZoneCollection>('/flood/zone/', {
     params,
+    signal,
+  });
+  return data;
+}
+
+/**
+ * Tải danh mục đơn vị hành chính (xã/phường) phục vụ bộ lọc UC006.
+ */
+export async function fetchAdminUnits(
+  includeGeom = false,
+  signal?: AbortSignal
+): Promise<AdminUnitOption[]> {
+  const { data } = await api.get<AdminUnitOption[]>('/flood/admin-units/', {
+    params: includeGeom ? { include_geom: true } : undefined,
+    signal,
+  });
+  return data;
+}
+
+/**
+ * Tra cứu vùng ngập đa tiêu chí kết hợp không gian và thuộc tính (UC006).
+ */
+export async function searchFloodZones(
+  payload: FloodZoneSearchPayload,
+  signal?: AbortSignal
+): Promise<FloodZoneSearchResponse> {
+  const { data } = await api.post<FloodZoneSearchResponse>('/flood/zone/search/', payload, {
     signal,
   });
   return data;

@@ -103,3 +103,19 @@ export const FLASH_DIM_STYLE: PathOptions = {
   fillColor: '#fef08a',
   fillOpacity: 0.25,
 };
+
+export const SEARCH_AREA_STYLE: PathOptions = {
+  color: '#0284c7',
+  weight: 2.5,
+  dashArray: '6 4',
+  opacity: 0.95,
+  fillColor: '#38bdf8',
+  fillOpacity: 0.14,
+};
+
+export const SEARCH_DRAWING_LINE_STYLE: PathOptions = {
+  color: '#0369a1',
+  weight: 2.5,
+  dashArray: '5 5',
+  opacity: 0.9,
+};

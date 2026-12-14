@@ -1,3 +1,4 @@
+from decimal import Decimal
 from rest_framework import serializers
 from rest_framework_gis.serializers import GeoFeatureModelSerializer
 
@@ -7,6 +8,12 @@ from .models import FloodEvent, FloodZone
 
 class FloodEventSerializer(serializers.ModelSerializer):
     zone_count = serializers.IntegerField(read_only=True, default=0)
+    total_area_ha = serializers.DecimalField(
+        max_digits=14,
+        decimal_places=4,
+        read_only=True,
+        default=Decimal("0.0000"),
+    )
 
     class Meta:
         model = FloodEvent

@@ -58,7 +58,7 @@ class Roads(models.Model):
     oneway = models.CharField(max_length=1, blank=True, null=True)
     maxspeed = models.SmallIntegerField(blank=True, null=True)
     layer = models.FloatField(blank=True, null=True)
-    bridge = models.CharField(max_length=1, blank=True, null=True)
+    bridge = models.CharField(max_length=1, blank=True, null=True) 
     tunnel = models.CharField(max_length=1, blank=True, null=True)
     geom = models.MultiLineStringField(srid=4326, blank=True, null=True)
 
@@ -82,9 +82,9 @@ class Water(models.Model):
 class AdministrativeBoundary(models.Model):
     gid = models.AutoField(primary_key=True)
     province_name = models.CharField(max_length=254, blank=True, null=True)
-    province_code = models.CharField(max_length=254, blank=True, null=True)
-    commune_name = models.CharField(max_length=254, blank=True, null=True)
-    commune_code = models.CharField(max_length=15, blank=True, null=True)
+    province_code = models.CharField(max_length=254, blank=True, null=True) # Mã tỉnh
+    commune_name = models.CharField(max_length=254, blank=True, null=True) 
+    commune_code = models.CharField(max_length=15, blank=True, null=True) # Mã xã phường
     population = models.CharField(max_length=254, blank=True, null=True)
     area = models.CharField(max_length=254, blank=True, null=True)
     note = models.CharField(max_length=254, blank=True, null=True)

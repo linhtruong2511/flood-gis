@@ -1455,3 +1455,256 @@ class FloodZoneImpactAPITest(APITestCase):
         for u in no_geom_data["affected_admin_units"]:
             self.assertIsNone(u["flooded_part_geojson"])
             self.assertIsNone(u["unflooded_part_geojson"])
+
+
+class FloodZoneSearchTests(APITestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        ensure_basemap_tables()
+
+    def setUp(self):
+        self.user = User.objects.create(username="search_tester")
+        now = timezone.now()
+
+        self.event_visible = FloodEvent.objects.create(
+            code="EV-2026-01",
+            name="Bão số 1",
+            event_type=FloodEvent.EventType.STORM,
+            started_at=now - timedelta(days=5),
+            ended_at=None,
+            status=FloodEvent.Status.VISIBLE,
+            created_by=self.user,
+        )
+        self.event_receded = FloodEvent.objects.create(
+            code="EV-2025-02",
+            name="Mưa lớn lịch sử",
+            event_type=FloodEvent.EventType.RAIN,
+            started_at=now - timedelta(days=40),
+            ended_at=now - timedelta(days=38),
+            status=FloodEvent.Status.VISIBLE,
+            created_by=self.user,
+        )
+        self.event_hidden = FloodEvent.objects.create(
+            code="EV-HIDDEN",
+            name="Đợt ẩn",
+            event_type=FloodEvent.EventType.FLOOD,
+            started_at=now - timedelta(days=2),
+            status=FloodEvent.Status.HIDDEN,
+            created_by=self.user,
+        )
+
+        self.admin_a = AdministrativeBoundary.objects.create(
+            province_code="101",
+            province_name="Thành phố Hà Nội",
+            commune_code="10101010",
+            commune_name="Phường Hồng Hà",
+            population="25000",
+            area="3.0",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.800, 21.000, 105.815, 21.015)), srid=4326
+            ),
+        )
+        self.admin_b = AdministrativeBoundary.objects.create(
+            province_code="101",
+            province_name="Thành phố Hà Nội",
+            commune_code="10101020",
+            commune_name="Phường Ba Đình",
+            population="30000",
+            area="2.0",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.820, 21.020, 105.835, 21.035)), srid=4326
+            ),
+        )
+
+        # Vùng 1: đang ngập, EXTREME (80 cm), nằm trong Phường Hồng Hà
+        self.zone_1 = FloodZone.objects.create(
+            code="FZ-SEARCH-01",
+            flood_event=self.event_visible,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.802, 21.002, 105.808, 21.008)), srid=4326
+            ),
+            started_at=now - timedelta(days=3),
+            ended_at=None,
+            max_depth_cm=80,
+            area_ha=Decimal("40.0000"),
+            created_by=self.user,
+        )
+        # Vùng 2: đã rút, MODERATE (25 cm), nằm trong Phường Ba Đình
+        self.zone_2 = FloodZone.objects.create(
+            code="FZ-SEARCH-02",
+            flood_event=self.event_receded,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.822, 21.022, 105.828, 21.028)), srid=4326
+            ),
+            started_at=now - timedelta(days=40),
+            ended_at=now - timedelta(days=39),
+            max_depth_cm=25,
+            area_ha=Decimal("15.5000"),
+            created_by=self.user,
+        )
+        # Vùng 3: đã hủy -> không được trả về
+        self.zone_cancelled = FloodZone.objects.create(
+            code="FZ-CANCELLED",
+            flood_event=self.event_visible,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.802, 21.002, 105.808, 21.008)), srid=4326
+            ),
+            started_at=now - timedelta(days=1),
+            max_depth_cm=90,
+            area_ha=Decimal("10.0000"),
+            is_cancelled=True,
+            created_by=self.user,
+        )
+        # Vùng 4: thuộc đợt HIDDEN -> không được trả về
+        self.zone_hidden = FloodZone.objects.create(
+            code="FZ-HIDDEN",
+            flood_event=self.event_hidden,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.802, 21.002, 105.808, 21.008)), srid=4326
+            ),
+            started_at=now - timedelta(days=1),
+            max_depth_cm=90,
+            area_ha=Decimal("12.0000"),
+            created_by=self.user,
+        )
+
+    def test_event_list_includes_total_area_ha(self):
+        resp = self.client.get(reverse("floodevent-list"))
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        events = {item["code"]: item for item in resp.json()}
+        self.assertIn("EV-2026-01", events)
+        self.assertEqual(events["EV-2026-01"]["zone_count"], 1)
+        self.assertAlmostEqual(float(events["EV-2026-01"]["total_area_ha"]), 40.0, places=2)
+
+    def test_admin_units_list_public(self):
+        resp = self.client.get(reverse("flood-admin-units"))
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        data = resp.json()
+        self.assertEqual(len(data), 2)
+        self.assertEqual({item["commune_name"] for item in data}, {"Phường Hồng Hà", "Phường Ba Đình"})
+
+    def test_search_combined_filters_and_commune(self):
+        url = reverse("floodzone-search")
+        resp = self.client.post(
+            url,
+            {
+                "q": "Hồng Hà",
+                "severities": ["EXTREME"],
+                "status": "ACTIVE",
+                "depth_min": 50,
+                "depth_max": 120,
+                "commune_codes": ["10101010"],
+            },
+            format="json",
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        data = resp.json()
+        self.assertEqual(data["count"], 1)
+        self.assertEqual(data["results"][0]["code"], "FZ-SEARCH-01")
+        self.assertEqual(data["results"][0]["communes"][0]["commune_name"], "Phường Hồng Hà")
+        self.assertEqual(len(data["events_summary"]), 1)
+        self.assertEqual(len(data["admin_units_summary"]), 1)
+        self.assertEqual(len(data["matched_geojson"]["features"]), 1)
+
+    def test_search_point_radius_default_and_max_validation(self):
+        url = reverse("floodzone-search")
+        # Không nhập radius_m -> mặc định 500m
+        resp = self.client.post(
+            url,
+            {
+                "spatial_mode": "POINT_RADIUS",
+                "point": {"lat": 21.005, "lng": 105.805},
+            },
+            format="json",
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        data = resp.json()
+        self.assertEqual(data["applied_radius_m"], 500.0)
+        self.assertEqual(data["count"], 1)
+        self.assertEqual(data["results"][0]["code"], "FZ-SEARCH-01")
+        self.assertIsNotNone(data["search_area_geojson"])
+
+        # Vượt quá 5 km -> 400
+        over_resp = self.client.post(
+            url,
+            {
+                "spatial_mode": "POINT_RADIUS",
+                "point": {"lat": 21.005, "lng": 105.805},
+                "radius_m": 5001,
+            },
+            format="json",
+        )
+        self.assertEqual(over_resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("5 km", str(over_resp.json()))
+
+    def test_search_polygon_valid_and_invalid_self_intersecting(self):
+        url = reverse("floodzone-search")
+        # Đa giác hợp lệ bao quanh zone_2
+        valid_poly = {
+            "type": "Polygon",
+            "coordinates": [[
+                [105.821, 21.021],
+                [105.829, 21.021],
+                [105.829, 21.029],
+                [105.821, 21.029],
+                [105.821, 21.021],
+            ]],
+        }
+        resp = self.client.post(
+            url,
+            {"spatial_mode": "POLYGON", "polygon": valid_poly},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.json()["count"], 1)
+        self.assertEqual(resp.json()["results"][0]["code"], "FZ-SEARCH-02")
+
+        # Đa giác tự cắt (bowtie) -> 400
+        self_intersecting = {
+            "type": "Polygon",
+            "coordinates": [[
+                [105.80, 21.00],
+                [105.82, 21.02],
+                [105.82, 21.00],
+                [105.80, 21.02],
+                [105.80, 21.00],
+            ]],
+        }
+        bad_resp = self.client.post(
+            url,
+            {"spatial_mode": "POLYGON", "polygon": self_intersecting},
+            format="json",
+        )
+        self.assertEqual(bad_resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_search_invalid_ranges_and_pagination(self):
+        url = reverse("floodzone-search")
+        bad_depth = self.client.post(
+            url, {"depth_min": 100, "depth_max": 50}, format="json"
+        )
+        self.assertEqual(bad_depth.status_code, status.HTTP_400_BAD_REQUEST)
+
+        bad_date = self.client.post(
+            url,
+            {"date_from": "2026-12-10", "date_to": "2026-12-01"},
+            format="json",
+        )
+        self.assertEqual(bad_date.status_code, status.HTTP_400_BAD_REQUEST)
+
+        paged = self.client.post(
+            url,
+            {"sort_by": "max_depth_cm", "sort_dir": "desc", "page": 1, "page_size": 1},
+            format="json",
+        )
+        self.assertEqual(paged.status_code, status.HTTP_200_OK)
+        p_data = paged.json()
+        self.assertEqual(p_data["count"], 2)
+        self.assertEqual(p_data["total_pages"], 2)
+        self.assertEqual(len(p_data["results"]), 1)
+        self.assertEqual(p_data["results"][0]["code"], "FZ-SEARCH-01")
+        self.assertEqual(len(p_data["matched_zone_ids"]), 2)

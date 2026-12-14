@@ -30,6 +30,7 @@ export interface FloodZonesLayerProps {
   focusedZoneId?: number | null;
   focusedZone?: FloodZoneFeature | null;
   eventsById?: FloodEventLookup;
+  disableInteractions?: boolean;
   onOpenZoneDetail: (zoneId: number) => void;
 }
 
@@ -139,6 +140,7 @@ export default function FloodZonesLayer({
   focusedZoneId = null,
   focusedZone = null,
   eventsById,
+  disableInteractions = false,
   onOpenZoneDetail,
 }: FloodZonesLayerProps) {
   const geoJsonRef = useRef<LeafletGeoJSON | null>(null);
@@ -163,8 +165,9 @@ export default function FloodZonesLayer({
   const geoJsonKey = useMemo(() => {
     if (!data || !collection) return 'flood-zones-empty';
     const singleId = collection.features.length === 1 ? collection.features[0]?.id ?? 'one' : 'many';
-    return `flood-zones-${getDataObjectKey(data)}-${collection.features.length}-${singleId}`;
-  }, [data, collection]);
+    const modeTag = disableInteractions ? 'draw' : 'interactive';
+    return `flood-zones-${getDataObjectKey(data)}-${collection.features.length}-${singleId}-${modeTag}`;
+  }, [data, collection, disableInteractions]);
 
   const styleFeature = useCallback(
     (feature?: Feature<Geometry, GeoJsonProperties>): PathOptions =>
@@ -214,8 +217,10 @@ export default function FloodZonesLayer({
       ref={geoJsonRef}
       key={geoJsonKey}
       data={collection}
+      interactive={!disableInteractions}
       style={styleFeature}
       onEachFeature={(feature: Feature<Geometry, GeoJsonProperties>, layer: Layer) => {
+        if (disableInteractions) return;
         layer.bindPopup(
           (targetLayer) =>
             buildFloodZonePopupElement(

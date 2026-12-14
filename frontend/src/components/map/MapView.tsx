@@ -2,15 +2,24 @@ import type { Feature, FeatureCollection, GeoJsonProperties, Geometry } from 'ge
 import L, { type GeoJSON as LeafletGeoJSON, type LatLng, type Layer, type Path } from 'leaflet';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Circle,
+  CircleMarker,
   GeoJSON,
   LayersControl,
   MapContainer,
   Pane,
+  Polygon,
+  Polyline,
   ScaleControl,
   TileLayer,
   useMap,
+  useMapEvents,
 } from 'react-leaflet';
-import { LEGEND_SEVERITY_ITEMS } from '../../config/flood';
+import {
+  DEFAULT_SEARCH_RADIUS_METERS,
+  LEGEND_SEVERITY_ITEMS,
+  MAX_SEARCH_RADIUS_METERS,
+} from '../../config/flood';
 import {
   BASE_TILE_LAYERS,
   DEFAULT_MAP_CENTER,
@@ -30,6 +39,8 @@ import {
   NEARBY_BUFFER_STYLE,
   NEARBY_OBJECT_POINT_STYLE,
   NEARBY_OBJECT_STYLE,
+  SEARCH_AREA_STYLE,
+  SEARCH_DRAWING_LINE_STYLE,
 } from '../../config/mapStyles';
 import type {
   AffectedAdminUnit,
@@ -38,9 +49,12 @@ import type {
   AffectedRoad,
   FloodEventLookup,
   FloodImpactOverlayData,
+  FloodSearchSpatialMode,
   FloodZoneCollection,
   FloodZoneFeature,
   FocusedImpactFeature,
+  LatLngPoint,
+  MapFitBboxTarget,
   NearbyBuilding,
   NearbyPoi,
 } from '../../types/gis';
@@ -54,6 +68,7 @@ import {
 } from '../../utils/format';
 import {
   buildImpactPopupElement,
+  fitMapToBbox,
   fitMapToGeoJson,
   fitMapToImpactGeometry,
 } from '../../utils/leaflet';
@@ -630,8 +645,179 @@ function FocusedFeatureFlashLayer({
   );
 }
 
+interface SearchSpatialLayerProps {
+  searchAreaGeoJson?: Geometry | null;
+  spatialMode?: FloodSearchSpatialMode;
+  drawnVertices?: LatLngPoint[];
+  isPolygonClosed?: boolean;
+  selectedPoint?: LatLngPoint | null;
+  radiusM?: string;
+}
+
+function SearchSpatialLayer({
+  searchAreaGeoJson = null,
+  spatialMode = 'NONE',
+  drawnVertices = [],
+  isPolygonClosed = false,
+  selectedPoint = null,
+  radiusM = '',
+}: SearchSpatialLayerProps) {
+  const searchAreaCollection = useMemo<FeatureCollection<Geometry, GeoJsonProperties> | null>(() => {
+    if (!searchAreaGeoJson) return null;
+    return {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          id: 'uc006-search-area',
+          geometry: searchAreaGeoJson,
+          properties: {},
+        },
+      ],
+    };
+  }, [searchAreaGeoJson]);
+
+  const parsedRadius = useMemo(() => {
+    const trimmed = radiusM.trim();
+    if (!trimmed) return DEFAULT_SEARCH_RADIUS_METERS;
+    const val = Number(trimmed);
+    if (!Number.isFinite(val) || val <= 0) return DEFAULT_SEARCH_RADIUS_METERS;
+    return Math.min(val, MAX_SEARCH_RADIUS_METERS);
+  }, [radiusM]);
+
+  const vertexPositions = useMemo<[number, number][]>(
+    () => drawnVertices.map((pt) => [pt.lat, pt.lng]),
+    [drawnVertices]
+  );
+
+  return (
+    <Pane name="uc006-search-area" style={{ zIndex: 430, pointerEvents: 'none' }}>
+      {searchAreaCollection && (
+        <GeoJSON
+          key={`search-area-${JSON.stringify(searchAreaGeoJson).length}-${drawnVertices.length}`}
+          data={searchAreaCollection}
+          style={() => SEARCH_AREA_STYLE}
+          interactive={false}
+        />
+      )}
+
+      {spatialMode === 'POLYGON' && vertexPositions.length > 0 && (
+        <>
+          {isPolygonClosed && vertexPositions.length >= 3 ? (
+            <Polygon positions={vertexPositions} pathOptions={SEARCH_AREA_STYLE} interactive={false} />
+          ) : (
+            <Polyline
+              positions={vertexPositions}
+              pathOptions={SEARCH_DRAWING_LINE_STYLE}
+              interactive={false}
+            />
+          )}
+          {vertexPositions.map((pos, idx) => (
+            <CircleMarker
+              key={`draw-vertex-${idx}-${pos[0]}-${pos[1]}`}
+              center={pos}
+              radius={idx === 0 ? 6 : 4}
+              pathOptions={{
+                color: '#0369a1',
+                weight: 2,
+                fillColor: idx === 0 ? '#bae6fd' : '#38bdf8',
+                fillOpacity: 1,
+              }}
+              interactive={false}
+            />
+          ))}
+        </>
+      )}
+
+      {spatialMode === 'POINT_RADIUS' && selectedPoint && (
+        <>
+          <Circle
+            center={[selectedPoint.lat, selectedPoint.lng]}
+            radius={parsedRadius}
+            pathOptions={SEARCH_AREA_STYLE}
+            interactive={false}
+          />
+          <CircleMarker
+            center={[selectedPoint.lat, selectedPoint.lng]}
+            radius={6}
+            pathOptions={{
+              color: '#0369a1',
+              weight: 2,
+              fillColor: '#0284c7',
+              fillOpacity: 1,
+            }}
+            interactive={false}
+          />
+        </>
+      )}
+    </Pane>
+  );
+}
+
+interface MapSpatialInteractionHandlerProps {
+  activeDrawMode: 'NONE' | 'POLYGON' | 'POINT';
+  onAddPolygonVertex?: (point: LatLngPoint) => void;
+  onFinishPolygon?: () => void;
+  onPickPoint?: (point: LatLngPoint) => void;
+}
+
+function MapSpatialInteractionHandler({
+  activeDrawMode,
+  onAddPolygonVertex,
+  onFinishPolygon,
+  onPickPoint,
+}: MapSpatialInteractionHandlerProps) {
+  const map = useMap();
+
+  useEffect(() => {
+    const container = map.getContainer();
+    if (activeDrawMode === 'NONE') {
+      container.classList.remove('map-cursor-crosshair');
+      map.doubleClickZoom.enable();
+      return;
+    }
+
+    container.classList.add('map-cursor-crosshair');
+    if (activeDrawMode === 'POLYGON') {
+      map.doubleClickZoom.disable();
+    } else {
+      map.doubleClickZoom.enable();
+    }
+
+    return () => {
+      container.classList.remove('map-cursor-crosshair');
+      map.doubleClickZoom.enable();
+    };
+  }, [activeDrawMode, map]);
+
+  useMapEvents({
+    click(e) {
+      const point: LatLngPoint = {
+        lat: Number(e.latlng.lat.toFixed(6)),
+        lng: Number(e.latlng.lng.toFixed(6)),
+      };
+      if (activeDrawMode === 'POLYGON') {
+        onAddPolygonVertex?.(point);
+      } else if (activeDrawMode === 'POINT') {
+        onPickPoint?.(point);
+      }
+    },
+    dblclick(e) {
+      if (activeDrawMode === 'POLYGON') {
+        L.DomEvent.stop(e);
+        onFinishPolygon?.();
+      }
+    },
+  });
+
+  return null;
+}
+
 interface BoundsControllerProps {
   floodZones: FloodZoneCollection | null;
+  searchAreaGeoJson?: Geometry | null;
+  fitCollectionSignal?: number;
+  fitBboxTarget?: MapFitBboxTarget | null;
   selectedEventId?: number | null;
   focusedZone?: FloodZoneFeature | null;
   focusedImpactFeature?: FocusedImpactFeature | null;
@@ -662,46 +848,54 @@ function FloodSeverityLegend() {
 
 function BoundsController({
   floodZones,
+  searchAreaGeoJson = null,
+  fitCollectionSignal = 0,
+  fitBboxTarget = null,
   selectedEventId = null,
   focusedZone = null,
   focusedImpactFeature = null,
 }: BoundsControllerProps) {
   const map = useMap();
-  const hasAutoFittedRef = useRef(false);
 
   useEffect(() => {
     if (!focusedImpactFeature?.geometry) return;
-    hasAutoFittedRef.current = true;
     fitMapToImpactGeometry(map, focusedImpactFeature.geometry);
   }, [focusedImpactFeature, map]);
 
   useEffect(() => {
+    if (!fitBboxTarget?.bbox) return;
+    fitMapToBbox(map, fitBboxTarget.bbox);
+  }, [fitBboxTarget, map]);
+
+  useEffect(() => {
     if (!focusedZone?.geometry) return;
-    hasAutoFittedRef.current = true;
     fitMapToGeoJson(map, focusedZone);
   }, [focusedZone, map]);
 
   useEffect(() => {
-    if (selectedEventId === null || focusedZone) return;
+    if (fitCollectionSignal <= 0) return;
+    if (floodZones?.features?.length) {
+      fitMapToGeoJson(map, floodZones);
+      return;
+    }
+    if (searchAreaGeoJson) {
+      fitMapToGeoJson(map, searchAreaGeoJson);
+    }
+  }, [fitCollectionSignal, floodZones, searchAreaGeoJson, map]);
+
+  useEffect(() => {
+    if (fitCollectionSignal > 0 || selectedEventId === null || focusedZone) return;
     const eventFeatures = (floodZones?.features ?? []).filter(
       (feature) =>
         feature.properties?.flood_event === selectedEventId && Boolean(feature.geometry)
     );
     if (eventFeatures.length === 0) return;
-    hasAutoFittedRef.current = true;
     const eventCollection: FloodZoneCollection = {
       type: 'FeatureCollection',
       features: eventFeatures,
     };
     fitMapToGeoJson(map, eventCollection);
-  }, [selectedEventId, floodZones, focusedZone, map]);
-
-  useEffect(() => {
-    if (hasAutoFittedRef.current || focusedZone || selectedEventId !== null) return;
-    if (!floodZones?.features?.length) return;
-    hasAutoFittedRef.current = true;
-    fitMapToGeoJson(map, floodZones);
-  }, [floodZones, selectedEventId, focusedZone, map]);
+  }, [fitCollectionSignal, selectedEventId, floodZones, focusedZone, map]);
 
   return null;
 }
@@ -715,7 +909,19 @@ export interface MapViewProps {
   focusedImpactFeature?: FocusedImpactFeature | null;
   eventsById?: FloodEventLookup;
   impactOverlay?: FloodImpactOverlayData | null;
+  searchAreaGeoJson?: Geometry | null;
+  spatialMode?: FloodSearchSpatialMode;
+  drawnVertices?: LatLngPoint[];
+  isPolygonClosed?: boolean;
+  selectedPoint?: LatLngPoint | null;
+  radiusM?: string;
+  activeDrawMode?: 'NONE' | 'POLYGON' | 'POINT';
+  fitCollectionSignal?: number;
+  fitBboxTarget?: MapFitBboxTarget | null;
   layoutSignal?: unknown;
+  onAddPolygonVertex?: (point: LatLngPoint) => void;
+  onFinishPolygon?: () => void;
+  onPickPoint?: (point: LatLngPoint) => void;
   onOpenZoneDetail?: (zoneId: number) => void;
 }
 
@@ -728,7 +934,19 @@ export default function MapView({
   focusedImpactFeature = null,
   eventsById,
   impactOverlay = null,
+  searchAreaGeoJson = null,
+  spatialMode = 'NONE',
+  drawnVertices = [],
+  isPolygonClosed = false,
+  selectedPoint = null,
+  radiusM = '',
+  activeDrawMode = 'NONE',
+  fitCollectionSignal = 0,
+  fitBboxTarget = null,
   layoutSignal,
+  onAddPolygonVertex,
+  onFinishPolygon,
+  onPickPoint,
   onOpenZoneDetail,
 }: MapViewProps) {
   const floodZoneCollection = useMemo<FloodZoneCollection | null>(
@@ -746,6 +964,12 @@ export default function MapView({
       features: floodZoneCollection.features.filter((feature) => feature.id === isolatedZoneId),
     };
   }, [floodZoneCollection, isolatedZoneId]);
+
+  const showEmptyHint =
+    (!visibleFloodZoneCollection || visibleFloodZoneCollection.features.length === 0) &&
+    !searchAreaGeoJson &&
+    drawnVertices.length === 0 &&
+    !selectedPoint;
 
   return (
     <div className="map-wrapper">
@@ -770,9 +994,21 @@ export default function MapView({
         <ScaleControl position="bottomright" imperial={false} />
         <BoundsController
           floodZones={floodZoneCollection}
+          searchAreaGeoJson={searchAreaGeoJson}
+          fitCollectionSignal={fitCollectionSignal}
+          fitBboxTarget={fitBboxTarget}
           selectedEventId={selectedEventId}
           focusedZone={focusedZone}
           focusedImpactFeature={focusedImpactFeature}
+        />
+
+        <SearchSpatialLayer
+          searchAreaGeoJson={searchAreaGeoJson}
+          spatialMode={spatialMode}
+          drawnVertices={drawnVertices}
+          isPolygonClosed={isPolygonClosed}
+          selectedPoint={selectedPoint}
+          radiusM={radiusM}
         />
 
         <FloodZonesLayer
@@ -781,13 +1017,27 @@ export default function MapView({
           focusedZoneId={focusedZoneId ?? focusedZone?.id ?? null}
           focusedZone={focusedZone}
           eventsById={eventsById}
+          disableInteractions={activeDrawMode !== 'NONE'}
           onOpenZoneDetail={onOpenZoneDetail ?? noopOpenZoneDetail}
         />
 
         <FloodImpactOverlayLayer impactOverlay={impactOverlay} />
         <FocusedFeatureFlashLayer focusedImpactFeature={focusedImpactFeature} />
+        <MapSpatialInteractionHandler
+          activeDrawMode={activeDrawMode}
+          onAddPolygonVertex={onAddPolygonVertex}
+          onFinishPolygon={onFinishPolygon}
+          onPickPoint={onPickPoint}
+        />
         <MapResizeObserver layoutSignal={layoutSignal} />
       </MapContainer>
+
+      {showEmptyHint && (
+        <div className="map-empty-hint" role="status">
+          Chọn một đợt lũ ở bảng <strong>Danh sách</strong> hoặc chuyển sang tab{' '}
+          <strong>Tra cứu</strong> để xem vùng ngập.
+        </div>
+      )}
 
       <FloodSeverityLegend />
     </div>

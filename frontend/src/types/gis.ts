@@ -97,6 +97,7 @@ export interface FloodEvent extends FloodEventSummary {
   created_by: number;
   created_at: string;
   zone_count: number;
+  total_area_ha?: string | number;
 }
 
 export type FloodEventLookupValue =
@@ -308,4 +309,141 @@ export interface FloodImpactOverlayData {
   bufferGeoJson?: Geometry | null;
   bufferM?: number;
   visible: FloodImpactOverlayVisibility;
+}
+
+export type EventListSortBy = 'newest' | 'largest_area';
+export type SidebarPanelTab = 'list' | 'search';
+export type FloodSearchStatus = 'ALL' | 'ACTIVE' | 'RECEDED';
+export type FloodSearchSpatialMode = 'NONE' | 'POLYGON' | 'POINT_RADIUS';
+export type FloodSearchSortBy =
+  | 'started_at'
+  | 'area_ha'
+  | 'max_depth_cm'
+  | 'code'
+  | 'severity_level';
+export type SortDirection = 'asc' | 'desc';
+export type BottomPanelTabKey = 'zones' | 'events' | 'admin_units';
+
+export interface LatLngPoint {
+  lat: number;
+  lng: number;
+}
+
+export interface AdminUnitOption {
+  id: number;
+  province_code: string | null;
+  province_name: string | null;
+  commune_code: string | null;
+  commune_name: string | null;
+  population: string | null;
+  geom_geojson?: Geometry | null;
+}
+
+export interface FloodZoneSearchCommuneRef {
+  id: number;
+  commune_code: string | null;
+  commune_name: string | null;
+  province_name: string | null;
+}
+
+export interface FloodZoneSearchItem {
+  id: number;
+  code: string;
+  flood_event: FloodEventSummary | null;
+  communes: FloodZoneSearchCommuneRef[];
+  area_ha: number;
+  max_depth_cm: number;
+  avg_depth_cm: number | null;
+  severity_level: FloodZoneSeverity;
+  started_at: string;
+  ended_at: string | null;
+  is_active: boolean;
+  boundary_type: FloodZoneBoundaryType;
+  bbox: [number, number, number, number] | null;
+}
+
+export interface FloodZoneSearchEventSummary {
+  id: number | null;
+  code: string;
+  name: string;
+  event_type: FloodEventType | null;
+  started_at: string | null;
+  ended_at: string | null;
+  matched_zone_count: number;
+  matched_total_area_ha: number;
+  matched_max_depth_cm: number;
+  bbox: [number, number, number, number] | null;
+  matched_zone_ids: number[];
+}
+
+export interface FloodZoneSearchAdminSummary {
+  id: number;
+  commune_code: string | null;
+  commune_name: string | null;
+  province_name: string | null;
+  matched_zone_count: number;
+  matched_total_area_ha: number;
+  matched_max_depth_cm: number;
+  bbox: [number, number, number, number] | null;
+  matched_zone_ids: number[];
+}
+
+export interface FloodZoneSearchPayload {
+  q?: string;
+  flood_event_ids?: number[];
+  include_standalone?: boolean;
+  severities?: FloodZoneSeverity[];
+  status?: FloodSearchStatus;
+  date_from?: string;
+  date_to?: string;
+  depth_min?: number;
+  depth_max?: number;
+  admin_unit_ids?: number[];
+  commune_codes?: string[];
+  spatial_mode?: FloodSearchSpatialMode;
+  polygon?: GeoJSON.Polygon | null;
+  point?: LatLngPoint | null;
+  radius_m?: number | null;
+  sort_by?: FloodSearchSortBy;
+  sort_dir?: SortDirection;
+  page?: number;
+  page_size?: number;
+  include_matched_geojson?: boolean;
+}
+
+export interface FloodZoneSearchResponse {
+  count: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  applied_radius_m: number | null;
+  search_area_geojson: Geometry | null;
+  matched_zone_ids: number[];
+  matched_geojson: FloodZoneCollection | null;
+  results: FloodZoneSearchItem[];
+  events_summary: FloodZoneSearchEventSummary[];
+  admin_units_summary: FloodZoneSearchAdminSummary[];
+}
+
+export interface FloodSearchFormState {
+  q: string;
+  floodEventId: string;
+  severities: FloodZoneSeverity[];
+  status: FloodSearchStatus;
+  dateFrom: string;
+  dateTo: string;
+  depthMin: string;
+  depthMax: string;
+  adminUnitId: string;
+  spatialMode: FloodSearchSpatialMode;
+  drawnVertices: LatLngPoint[];
+  isPolygonClosed: boolean;
+  selectedPoint: LatLngPoint | null;
+  radiusM: string;
+}
+
+export interface MapFitBboxTarget {
+  key: string;
+  bbox: [number, number, number, number];
+  ts: number;
 }

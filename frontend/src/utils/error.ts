@@ -23,6 +23,16 @@ export function extractErrorMessage(
     if (typeof detail === 'string' && detail) {
       return detail;
     }
+    if (data && typeof data === 'object') {
+      for (const value of Object.values(data)) {
+        if (typeof value === 'string' && value) {
+          return value;
+        }
+        if (Array.isArray(value) && typeof value[0] === 'string' && value[0]) {
+          return value[0];
+        }
+      }
+    }
     return err.message || fallback;
   }
   if (err instanceof Error && err.message) {

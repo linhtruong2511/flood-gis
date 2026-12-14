@@ -57,3 +57,14 @@
   - `frontend/src/config/`: chứa các hằng số tĩnh, cấu hình bản đồ, bảng nhãn/màu domain (`layers.ts`, `flood.ts`, `mapStyles.ts`, `validation.ts`). Không dùng thư mục `frontend/src/core/`.
   - `frontend/src/utils/`: chứa các hàm tiện ích dùng chung (`format.ts`, `flood.ts`, `error.ts`, `leaflet.ts`); `utils` có thể import constants từ `config/` theo chiều phụ thuộc một chiều (`pages/components -> utils -> config`).
   - Các component không còn export chéo hằng số/style domain (đã tách `FLOOD_SEVERITY_STYLES`, `getFloodZoneStyle`, `FloodEventLookup` khỏi `FloodZonesLayer.tsx`).
+
+## 2026-12-14: Triển khai UC006 (Tra cứu vùng ngập đa tiêu chí) & Tái cấu trúc Danh sách / Bottom Panel
+- **Backend (`backend/app/flood/search.py`, `views.py`, `serializers.py`, `urls.py`)**:
+  - `FloodEventView` bổ sung annotate `total_area_ha` (tổng diện tích các vùng lũ chưa hủy) phục vụ sắp xếp đợt lũ theo diện tích ảnh hưởng lớn nhất.
+  - Bổ sung `POST /api/v1/flood/zone/search/` (`AllowAny`): lọc đa tiêu chí kết hợp (`q`, `flood_event_ids`, `include_standalone`, `severities`, `status`, `date_from`/`date_to` theo giao thoa thời gian, `depth_min`/`depth_max`, `admin_unit_ids`/`commune_codes`) và lọc không gian (`POLYGON` kiểm tra khép kín + `GEOSGeometry.valid`, `POINT_RADIUS` buffer `EPSG:3405` mặc định 500 m, tối đa 5000 m); dùng một truy vấn PostGIS `ST_Intersects` + `ST_Relate(..., '2********')` gắn danh sách `communes`, tổng hợp `events_summary` và `admin_units_summary`, trả `matched_geojson`, `search_area_geojson` và kết quả phân trang.
+  - Bổ sung `GET /api/v1/flood/admin-units/` (`AllowAny`) cung cấp danh mục 64 đơn vị hành chính từ `basemap.AdministrativeBoundary`.
+- **Frontend (`LayerControlPanel.tsx`, `SearchResultsBottomPanel.tsx`, `MapPage.tsx`, `MapView.tsx`)**:
+  - **Sidebar 2 tab (`Danh sách` | `Tra cứu`)**:
+    - Tab `Danh sách` không còn render cây vùng lũ trong sidebar; chỉ liệt kê đợt lũ kèm tổng diện tích và sắp xếp (`Mới nhất` / `Diện tích lớn nhất`). Mặc định khi mới mở bản đồ không active đợt nào; khi click một đợt lũ mới hiển thị vùng ngập của đợt đó lên bản đồ và mở Bottom Panel.
+    - Tab `Tra cứu` (UC006) cung cấp chip **Quick Search** (điền trực tiếp giá trị vào các input, chờ người dùng bấm **Tra cứu**), đầy đủ bộ lọc đa tiêu chí và công cụ vẽ đa giác / chọn điểm (hoặc GPS) + bán kính bằng Leaflet thuần.
+  - **Bottom Panel (`SearchResultsBottomPanel.tsx`)**: Đặt trong `.map-stage-column` (flex-column) để đẩy `MapView` lên trên kèm `layoutSignal` gọi `map.invalidateSize()`; luôn hiển thị 3 tab (`Vùng lũ`, `Đợt lũ`, `Đơn vị hành chính`), có sắp xếp, phân trang, nút `"Xuất dữ liệu"` (hiển thị thông báo chưa triển khai cho UC007), và sự kiện click từng dòng để highlight + `fitBounds` trên bản đồ. Tự động thu gọn khi chuyển sang panel UC005 (`AffectedAreaPanel.tsx`).
