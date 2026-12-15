@@ -174,7 +174,7 @@ export default function SearchResultsBottomPanel({
             type="button"
             className="btn btn-outline btn-sm"
             onClick={handleExportClick}
-            title="Xuất dữ liệu kết quả hiện tại (UC007)"
+            title="Xuất dữ liệu kết quả hiện tại"
           >
             <Download size={13} />
             <span>Xuất dữ liệu</span>

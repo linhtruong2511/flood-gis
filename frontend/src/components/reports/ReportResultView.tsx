@@ -50,7 +50,7 @@ export default function ReportResultView({
             <span>
               Chốt bởi <strong>{finalizedMeta.finalized_by_username}</strong> lúc{' '}
               {formatDateTime(finalizedMeta.finalized_at)}. Số liệu được lưu cố định tại thời
-              điểm chốt, không tính lại và không sửa/xóa (BR-11).
+              điểm chốt, không tính lại và không thể chỉnh sửa hoặc xóa.
             </span>
           </div>
         </div>
@@ -193,7 +193,7 @@ export default function ReportResultView({
             <div className="report-kpi-card">
               <span>Công trình bị ngập</span>
               <strong>{asNumber(summary.affected_buildings_count)}</strong>
-              <small>{asNumber(summary.affected_pois_count)} địa điểm POI</small>
+              <small>{asNumber(summary.affected_pois_count)} địa điểm tiện ích</small>
             </div>
           </div>
 

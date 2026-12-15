@@ -45,8 +45,7 @@ export default function Navbar({
           </button>
         )}
         <Link to="/" className="navbar-brand navbar-brand-link">
-          <MapIcon size={20} className="brand-icon" />
-          <span>Flood Map GIS</span>
+          <span style={{fontSize: 18}}><b>Bản đồ ngập lụt thành phố Hà Nội</b></span>
         </Link>
       </div>
 

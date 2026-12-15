@@ -19,14 +19,14 @@ const EXPORT_FORMAT_OPTIONS: ReadonlyArray<FormatOption> = [
     value: 'geojson',
     label: 'GeoJSON',
     extension: '.geojson',
-    description: 'Chuẩn dữ liệu không gian web (RFC 7946, UTF-8).',
+    description: 'Định dạng dữ liệu bản đồ dùng cho web và ứng dụng trực tuyến.',
     isSpatial: true,
   },
   {
     value: 'shapefile',
     label: 'Shapefile (.zip)',
     extension: '.zip',
-    description: 'Định dạng GIS desktop (QGIS/ArcGIS), đóng gói đủ .shp, .dbf, .prj, .cpg (UTF-8).',
+    description: 'Định dạng dùng cho phần mềm bản đồ (QGIS, ArcGIS), đóng gói trong tệp .zip.',
     isSpatial: true,
   },
   {
@@ -40,7 +40,7 @@ const EXPORT_FORMAT_OPTIONS: ReadonlyArray<FormatOption> = [
     value: 'csv',
     label: 'CSV',
     extension: '.csv',
-    description: 'Bảng dữ liệu Excel (UTF-8 BOM, hiển thị chuẩn tiếng Việt).',
+    description: 'Bảng dữ liệu mở bằng Excel, hiển thị chuẩn tiếng Việt.',
     isSpatial: false,
   },
 ];

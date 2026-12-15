@@ -119,7 +119,7 @@ export const BASEMAP_LAYERS: BasemapLayerConfig[] = [
     popupFields: [
       { key: 'name', label: 'Tên' },
       { key: 'fclass', label: 'Phân loại' },
-      { key: 'osm_id', label: 'OSM ID' },
+      { key: 'osm_id', label: 'Mã đối tượng' },
     ],
   },
   {
@@ -161,12 +161,12 @@ export const BASEMAP_LAYERS: BasemapLayerConfig[] = [
       { key: 'name', label: 'Tên công trình' },
       { key: 'type', label: 'Loại' },
       { key: 'fclass', label: 'Phân loại' },
-      { key: 'osm_id', label: 'OSM ID' },
+      { key: 'osm_id', label: 'Mã đối tượng' },
     ],
   },
   {
     key: 'points-polygon',
-    name: 'Địa điểm vùng (POI Polygon)',
+    name: 'Địa điểm tiện ích (dạng vùng)',
     endpoint: '/basemap/points-polygon/',
     geometryType: 'polygon',
     defaultVisible: false,
@@ -180,12 +180,12 @@ export const BASEMAP_LAYERS: BasemapLayerConfig[] = [
     popupFields: [
       { key: 'name', label: 'Tên địa điểm' },
       { key: 'fclass', label: 'Phân loại' },
-      { key: 'osm_id', label: 'OSM ID' },
+      { key: 'osm_id', label: 'Mã đối tượng' },
     ],
   },
   {
     key: 'points',
-    name: 'Địa điểm điểm (POI Points)',
+    name: 'Địa điểm tiện ích (dạng điểm)',
     endpoint: '/basemap/points/',
     geometryType: 'point',
     defaultVisible: false,
@@ -200,7 +200,7 @@ export const BASEMAP_LAYERS: BasemapLayerConfig[] = [
     popupFields: [
       { key: 'name', label: 'Tên địa điểm' },
       { key: 'fclass', label: 'Phân loại' },
-      { key: 'osm_id', label: 'OSM ID' },
+      { key: 'osm_id', label: 'Mã đối tượng' },
     ],
   },
 ];

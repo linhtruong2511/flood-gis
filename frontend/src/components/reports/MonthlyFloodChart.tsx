@@ -45,7 +45,7 @@ export default function MonthlyFloodChart({ rows }: MonthlyFloodChartProps) {
         <div>
           <h4>Biểu đồ diện tích ngập theo tháng (ha)</h4>
           <span className="report-chart-subtitle">
-            Diện tích đã gộp trùng các vùng ngập trong từng tháng (BR-05)
+            Diện tích đã gộp phần giao nhau giữa các vùng ngập trong từng tháng
           </span>
         </div>
         {hoveredRow && (

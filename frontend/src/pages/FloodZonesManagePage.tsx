@@ -110,7 +110,7 @@ export default function FloodZonesManagePage() {
     try {
       if (mode === 'cancel') {
         await cancelFloodZone(zone.id);
-        setNotice(`Đã hủy mềm vùng ngập ${zone.code}.`);
+        setNotice(`Đã hủy vùng ngập ${zone.code}.`);
       } else {
         await restoreFloodZone(zone.id);
         setNotice(`Đã khôi phục vùng ngập ${zone.code}.`);
@@ -136,7 +136,7 @@ export default function FloodZonesManagePage() {
         <div>
           <h1>Quản lý vùng ngập</h1>
           <p className="admin-page-subtitle">
-            Theo dõi, chỉnh sửa ranh giới trên bản đồ, hủy mềm và khôi phục các vùng ngập (FR-02).
+            Theo dõi, chỉnh sửa ranh giới trên bản đồ, hủy và khôi phục các vùng ngập.
           </p>
         </div>
         <div className="admin-header-actions">
@@ -397,14 +397,14 @@ export default function FloodZonesManagePage() {
               <AlertTriangle size={20} className="confirm-warn-icon" />
               <h3>
                 {confirmDialog.mode === 'cancel'
-                  ? 'Xác nhận hủy vùng ngập (BR-08)'
-                  : 'Xác nhận khôi phục vùng ngập (BR-08)'}
+                  ? 'Xác nhận hủy vùng ngập'
+                  : 'Xác nhận khôi phục vùng ngập'}
               </h3>
             </div>
             <p className="confirm-dialog-body">
               {confirmDialog.mode === 'cancel' ? (
                 <>
-                  Bạn có chắc chắn muốn hủy mềm vùng ngập{' '}
+                  Bạn có chắc chắn muốn hủy vùng ngập{' '}
                   <strong>{confirmDialog.zone.code}</strong>? Vùng sẽ ẩn khỏi bản đồ và thống kê,
                   nhưng vẫn lưu lịch sử.
                 </>

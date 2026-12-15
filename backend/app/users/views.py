@@ -162,7 +162,7 @@ class UserViewSet(viewsets.ModelViewSet):
         return response.Response(
             {
                 "code": "USER_DELETE_NOT_ALLOWED",
-                "detail": "Không được xóa vật lý tài khoản. Vui lòng sử dụng chức năng khóa tài khoản (FR-11).",
+                "detail": "Không thể xóa vĩnh viễn tài khoản. Vui lòng sử dụng chức năng khóa tài khoản.",
             },
             status=status.HTTP_405_METHOD_NOT_ALLOWED,
         )

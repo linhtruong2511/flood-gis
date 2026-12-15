@@ -408,7 +408,7 @@ export default function FloodZoneEditorDrawer({
           <p className="affected-panel-subtitle">
             {isEdit
               ? 'Kéo các đỉnh trên bản đồ hoặc cập nhật thông số độ sâu, thời gian.'
-              : 'Vẽ ranh giới trên bản đồ và nhập thông tin ngập theo FR-02.'}
+              : 'Vẽ ranh giới trên bản đồ và nhập thông tin ngập.'}
           </p>
         </div>
         <button
@@ -472,7 +472,7 @@ export default function FloodZoneEditorDrawer({
         )}
 
         <div className="zone-editor-section">
-          <label className="zone-editor-label">1. Loại ranh giới (BR-04)</label>
+          <label className="zone-editor-label">1. Loại ranh giới</label>
           <div className="zone-boundary-toggle">
             {BOUNDARY_TYPE_OPTIONS.map((opt) => (
               <button
@@ -629,7 +629,7 @@ export default function FloodZoneEditorDrawer({
             </select>
           </div>
 
-          <div className="zone-editor-grid-2">
+          <div className="zone-editor-grid-1">
             <div className="form-group">
               <label htmlFor="fz-started">Bắt đầu *</label>
               <input
@@ -683,7 +683,7 @@ export default function FloodZoneEditorDrawer({
 
           {previewSeverity && (
             <div className="zone-severity-preview">
-              <span>Mức ngập tự động (BR-03):</span>
+              <span>Mức ngập tự động:</span>
               <span
                 className="severity-pill"
                 style={{
@@ -801,7 +801,7 @@ export default function FloodZoneEditorDrawer({
           <div className="confirm-dialog">
             <div className="confirm-dialog-header">
               <AlertTriangle size={20} className="confirm-warn-icon" />
-              <h3>Thời gian nằm ngoài đợt ngập (BR-01)</h3>
+              <h3>Thời gian nằm ngoài đợt ngập</h3>
             </div>
             <div className="confirm-dialog-body">
               <p>{eventConflict.detail}</p>
@@ -838,7 +838,7 @@ export default function FloodZoneEditorDrawer({
           <div className="confirm-dialog confirm-dialog-wide">
             <div className="confirm-dialog-header">
               <AlertTriangle size={20} className="confirm-warn-icon" />
-              <h3>Cảnh báo trùng vùng ngập (BR-07)</h3>
+              <h3>Cảnh báo trùng vùng ngập</h3>
             </div>
             <div className="confirm-dialog-body">
               <p>{duplicateConflict.detail}</p>
@@ -897,7 +897,7 @@ export default function FloodZoneEditorDrawer({
           <div className="confirm-dialog">
             <div className="confirm-dialog-header">
               <AlertTriangle size={20} className="confirm-warn-icon" />
-              <h3>Xác nhận hủy vùng ngập (BR-08)</h3>
+              <h3>Xác nhận hủy vùng ngập</h3>
             </div>
             <p className="confirm-dialog-body">
               Bạn có chắc chắn muốn hủy vùng ngập <strong>{editingZone.properties.code}</strong>?

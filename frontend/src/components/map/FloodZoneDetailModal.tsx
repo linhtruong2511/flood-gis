@@ -262,7 +262,7 @@ export default function FloodZoneDetailModal({
         {
           key: 'pois',
           category: 'poi' as FclassCategory,
-          title: 'Địa điểm (POI)',
+          title: 'Địa điểm tiện ích',
           icon: <MapPin size={14} />,
           rows: Object.entries(byFclass.pois).map(([fclassKey, stat]) => ({
             fclassKey,
@@ -327,7 +327,7 @@ export default function FloodZoneDetailModal({
                 type="button"
                 className="btn btn-outline btn-sm"
                 onClick={() => onEditZone(detail)}
-                title="Chỉnh sửa thông tin và ranh giới vùng ngập (FR-02)"
+                title="Chỉnh sửa thông tin và ranh giới vùng ngập"
               >
                 <Pencil size={14} />
                 <span>Chỉnh sửa</span>
@@ -338,7 +338,7 @@ export default function FloodZoneDetailModal({
               className="btn btn-outline btn-sm"
               disabled={detailLoading}
               onClick={() => openExportModal('all')}
-              title="Xuất dữ liệu chi tiết vùng ngập này (UC007)"
+              title="Xuất dữ liệu chi tiết vùng ngập này"
             >
               <Download size={14} />
               <span>Xuất dữ liệu</span>
@@ -348,7 +348,7 @@ export default function FloodZoneDetailModal({
                 type="button"
                 className="btn btn-primary btn-sm"
                 onClick={() => onOpenAffectedArea(zoneId, props?.code)}
-                title="Ẩn hộp thoại và mở bảng xác định khu vực bị ảnh hưởng (UC005)"
+                title="Ẩn hộp thoại và mở bảng xác định khu vực bị ảnh hưởng"
               >
                 <Radar size={14} />
                 <span>Khu vực bị ảnh hưởng</span>
@@ -664,7 +664,7 @@ export default function FloodZoneDetailModal({
                       <MapPin size={18} />
                     </div>
                     <div>
-                      <div className="impact-stat-label">Địa điểm (POI)</div>
+                      <div className="impact-stat-label">Địa điểm tiện ích</div>
                       <div className="impact-stat-value">
                         {formatNumber(impact.summary.total_affected_pois, 0)} địa điểm
                       </div>
@@ -761,7 +761,7 @@ export default function FloodZoneDetailModal({
                     onClick={() => setActiveTab('pois')}
                   >
                     <MapPin size={14} />
-                    <span>Địa điểm POI</span>
+                    <span>Địa điểm tiện ích</span>
                     <span className="feature-badge">{pois.length}</span>
                   </button>
                 </div>
@@ -940,7 +940,7 @@ export default function FloodZoneDetailModal({
                     <>
                       {pois.length === 0 ? (
                         <p className="text-muted flood-empty-text">
-                          Không có địa điểm (POI) nào bị ảnh hưởng.
+                          Không có địa điểm tiện ích nào bị ảnh hưởng.
                         </p>
                       ) : (
                         <div className="flood-impact-table-wrap">

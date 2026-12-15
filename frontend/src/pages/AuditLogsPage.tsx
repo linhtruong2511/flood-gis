@@ -173,7 +173,7 @@ export default function AuditLogsPage() {
           <div>
             <h1>Nhật ký thao tác hệ thống</h1>
             <p className="admin-page-subtitle">
-              Theo dõi lịch sử thêm, sửa, ẩn, hiện và xóa dữ liệu kèm giá trị cũ/mới (FR-11).
+              Theo dõi lịch sử thêm, sửa, ẩn, hiện và xóa dữ liệu kèm giá trị trước và sau khi thay đổi.
             </p>
           </div>
           <div className="admin-header-actions">
@@ -222,7 +222,7 @@ export default function AuditLogsPage() {
                   onChange={(e) =>
                     setFormFilters((prev) => ({ ...prev, q: e.target.value }))
                   }
-                  placeholder="Tên/mã đối tượng, tài khoản, ID..."
+                  placeholder="Tên/mã đối tượng, tài khoản..."
                 />
               </div>
             </div>
@@ -351,7 +351,7 @@ export default function AuditLogsPage() {
                         <td>
                           <div className="event-name-cell">
                             <strong>{log.entity_label}</strong>
-                            <span className="event-code-sub">ID #{log.entity_id}</span>
+                            <span className="event-code-sub">Mã #{log.entity_id}</span>
                           </div>
                         </td>
                         <td>

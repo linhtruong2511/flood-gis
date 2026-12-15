@@ -239,7 +239,7 @@ def _normalize_and_clip_geometry(
 
     if not AdministrativeBoundary.objects.filter(geom__intersects=raw_geom_4326).exists():
         raise ValidationError(
-            {"geom": "Vùng ngập nằm hoàn toàn ngoài khu vực quản lý (BR-04)."}
+            {"geom": "Vùng ngập nằm hoàn toàn ngoài khu vực quản lý."}
         )
 
     raw_geojson = raw_geom_4326.geojson
@@ -276,14 +276,14 @@ def _normalize_and_clip_geometry(
         row = cursor.fetchone()
 
     if not row or row[2] is None:
-        raise ValidationError({"geom": "Vùng ngập nằm hoàn toàn ngoài khu vực quản lý (BR-04)."})
+        raise ValidationError({"geom": "Vùng ngập nằm hoàn toàn ngoài khu vực quản lý."})
 
     raw_area_m2 = float(row[0] or 0.0)
     clipped_area_m2 = float(row[1] or 0.0)
     clipped_geojson = row[2]
 
     if clipped_area_m2 <= 0:
-        raise ValidationError({"geom": "Vùng ngập nằm hoàn toàn ngoài khu vực quản lý (BR-04)."})
+        raise ValidationError({"geom": "Vùng ngập nằm hoàn toàn ngoài khu vực quản lý."})
 
     if clipped_area_m2 < MIN_ZONE_AREA_M2:
         if raw_area_m2 >= MIN_ZONE_AREA_M2:
@@ -291,12 +291,12 @@ def _normalize_and_clip_geometry(
                 {
                     "geom": (
                         "Phần diện tích vùng ngập nằm trong khu vực quản lý nhỏ hơn 100 m² "
-                        "(0,01 ha) sau khi cắt ranh giới (BR-04)."
+                        "(0,01 ha) sau khi cắt ranh giới."
                     )
                 }
             )
         raise ValidationError(
-            {"geom": "Diện tích vùng ngập phải đạt tối thiểu 100 m² (0,01 ha) (BR-04)."}
+            {"geom": "Diện tích vùng ngập phải đạt tối thiểu 100 m² (0,01 ha)."}
         )
 
     clipped_geom = GEOSGeometry(clipped_geojson, srid=4326)
@@ -673,7 +673,7 @@ def _get_zone_manage_denial_reason(
         return None, None
     if not effective_allowed:
         return (
-            "Tài khoản cán bộ chưa được giao đơn vị hành chính nào để quản lý vùng ngập (BR-09).",
+            "Tài khoản cán bộ chưa được giao đơn vị hành chính nào để quản lý vùng ngập.",
             effective_allowed,
         )
 
@@ -684,7 +684,7 @@ def _get_zone_manage_denial_reason(
     )
     if not any(gid in effective_allowed for gid in commune_ids):
         return (
-            "Vùng ngập này không có phần nào nằm trong các đơn vị hành chính bạn được giao (BR-09).",
+            "Vùng ngập này không có phần nào nằm trong các đơn vị hành chính bạn được giao.",
             effective_allowed,
         )
     return None, effective_allowed
@@ -742,7 +742,7 @@ def save_or_update_flood_zone(
         }
     elif allowed_gids is not None and not allowed_gids:
         raise PermissionDenied(
-            "Tài khoản cán bộ chưa được giao đơn vị hành chính nào để tạo vùng ngập (BR-09)."
+            "Tài khoản cán bộ chưa được giao đơn vị hành chính nào để tạo vùng ngập."
         )
 
     # Bước 1: Kiểm tra thuộc tính đầu vào (BR-01, BR-02, BR-04, BR-06)
@@ -751,7 +751,7 @@ def save_or_update_flood_zone(
         or (instance.boundary_type if instance is not None else FloodZone.BoundaryType.SURVEYED)
     ).strip().upper()
     if boundary_type not in ALLOWED_BOUNDARY_TYPES:
-        raise ValidationError({"boundary_type": "Loại ranh giới không hợp lệ (SURVEYED / ESTIMATED)."})
+        raise ValidationError({"boundary_type": "Loại ranh giới không hợp lệ."})
 
     started_at = parse_iso_datetime(
         data.get("started_at", instance.started_at.isoformat() if instance else None),
@@ -772,10 +772,10 @@ def save_or_update_flood_zone(
 
     now = timezone.now()
     if started_at > now:
-        raise ValidationError({"started_at": "Thời điểm bắt đầu không được ở tương lai (BR-01)."})
+        raise ValidationError({"started_at": "Thời điểm bắt đầu không được ở tương lai."})
     if ended_at is not None:
         if ended_at <= started_at:
-            raise ValidationError({"ended_at": "Thời điểm kết thúc phải sau thời điểm bắt đầu (BR-01)."})
+            raise ValidationError({"ended_at": "Thời điểm kết thúc phải sau thời điểm bắt đầu."})
         if ended_at > now:
             raise ValidationError(
                 {"ended_at": "Thời điểm kết thúc không được ở tương lai (để trống nếu đang ngập)."}
@@ -809,7 +809,7 @@ def save_or_update_flood_zone(
 
     if avg_depth_cm is not None and avg_depth_cm > max_depth_cm:
         raise ValidationError(
-            {"avg_depth_cm": "Độ sâu trung bình không được lớn hơn độ sâu lớn nhất (BR-02)."}
+            {"avg_depth_cm": "Độ sâu trung bình không được lớn hơn độ sâu lớn nhất."}
         )
 
     # Kiểm tra đợt ngập (tùy chọn)
@@ -943,7 +943,7 @@ def save_or_update_flood_zone(
     if allowed_gids is not None:
         if not any(gid in allowed_gids for gid in affected_gids):
             raise PermissionDenied(
-                "Vùng ngập không có phần nào nằm trong các đơn vị hành chính bạn được giao (BR-09)."
+                "Vùng ngập không có phần nào nằm trong các đơn vị hành chính bạn được giao."
             )
 
     # Cảnh báo BR-01 nếu thời gian vùng ngập nằm ngoài thời gian đợt ngập
@@ -955,7 +955,7 @@ def save_or_update_flood_zone(
         raise ZoneWorkflowConflict(
             {
                 "code": "ZONE_OUT_OF_EVENT_RANGE",
-                "detail": "Thời gian của vùng ngập nằm ngoài khoảng thời gian của đợt ngập đã chọn (BR-01).",
+                "detail": "Thời gian của vùng ngập nằm ngoài khoảng thời gian của đợt ngập đã chọn.",
                 "reasons": out_of_event_reasons,
                 "flood_event": {
                     "id": flood_event.id,
@@ -986,7 +986,7 @@ def save_or_update_flood_zone(
                     "code": "DUPLICATE_FLOOD_ZONE",
                     "detail": (
                         "Vùng ngập mới chồng lấn từ 50% diện tích trở lên với vùng ngập đã có "
-                        "cùng khoảng thời gian (BR-07). Vui lòng xác nhận đây là lần ngập mới hay cập nhật vùng cũ."
+                        "cùng khoảng thời gian. Vui lòng xác nhận đây là lần ngập mới hay cập nhật vùng cũ."
                     ),
                     "overlapping_zones": overlapping_zones,
                 }
@@ -1095,7 +1095,7 @@ def save_or_update_flood_zone(
         "affected_admin_units": affected_communes,
         "was_clipped": was_clipped,
         "clipping_notice": (
-            "Phần ranh giới vượt ra ngoài khu vực quản lý đã được tự động cắt bỏ (BR-04)."
+            "Phần ranh giới vượt ra ngoài khu vực quản lý đã được tự động cắt bỏ."
             if was_clipped
             else None
         ),
@@ -1128,7 +1128,7 @@ def cancel_flood_zone(*, user: User, zone: FloodZone) -> FloodZone:
 def restore_flood_zone(*, user: User, zone: FloodZone) -> FloodZone:
     """Khôi phục vùng ngập đã hủy (chỉ ADMIN theo BR-08) và ghi audit_logs."""
     if not is_admin_user(user):
-        raise PermissionDenied("Chỉ quản trị viên mới có quyền khôi phục vùng ngập đã hủy (BR-08).")
+        raise PermissionDenied("Chỉ quản trị viên mới có quyền khôi phục vùng ngập đã hủy.")
     if not zone.is_cancelled:
         return zone
     with transaction.atomic():

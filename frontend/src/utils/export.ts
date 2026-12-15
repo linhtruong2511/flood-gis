@@ -129,7 +129,7 @@ export function buildZoneDetailExportScopes(options: {
       value: 'all',
       label: 'Toàn bộ thông tin vùng ngập & tác động',
       description:
-        'Bao gồm vùng ngập, ĐVHC, đường, công trình và POI bị ngập (Shapefile tách nhiều lớp trong .zip; CSV xuất bảng tổng hợp).',
+        'Bao gồm vùng ngập, đơn vị hành chính, đường, công trình và địa điểm tiện ích bị ngập (Shapefile tách nhiều lớp trong .zip; CSV xuất bảng tổng hợp).',
       spatial: true,
     },
     {
@@ -161,7 +161,7 @@ export function buildZoneDetailExportScopes(options: {
     },
     {
       value: 'pois',
-      label: 'Địa điểm (POI) bị ngập',
+      label: 'Địa điểm tiện ích bị ngập',
       description: 'Các điểm và vùng tiện ích/hạ tầng nằm trong vùng ngập.',
       spatial: true,
       count: impact ? poisCount : undefined,
@@ -186,7 +186,7 @@ export function buildZoneDetailExportScopes(options: {
 
   scopes.push({
     value: 'summary_by_fclass',
-    label: 'Bảng thống kê theo loại hình (by_fclass)',
+    label: 'Bảng thống kê theo loại hình',
     description: 'Bảng tổng hợp số lượng và chiều dài/diện tích theo từng loại hạ tầng (chỉ CSV).',
     spatial: false,
     count: impact ? fclassCount : undefined,

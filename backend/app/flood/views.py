@@ -276,7 +276,7 @@ class FloodZoneView(ModelViewSet):
         return Response(
             {
                 "code": "ZONE_DELETE_NOT_ALLOWED",
-                "detail": "Vùng ngập không được xóa vật lý theo BR-08. Vui lòng sử dụng thao tác hủy vùng ngập.",
+                "detail": "Không thể xóa vĩnh viễn vùng ngập. Vui lòng sử dụng thao tác hủy vùng ngập.",
             },
             status=status.HTTP_405_METHOD_NOT_ALLOWED,
         )

@@ -400,8 +400,7 @@ export default function ReportsPage() {
         <div>
           <h1>Thống kê, báo cáo thiệt hại</h1>
           <p className="admin-page-subtitle">
-            Tổng hợp số liệu ngập theo BR-05 (gộp vùng trước khi đo, đếm), chốt phiên bản bất biến
-            theo BR-11 và xuất bảng CSV.
+            Tổng hợp số liệu ngập (gộp vùng trước khi đo, đếm), chốt phiên bản cố định và xuất bảng CSV.
           </p>
         </div>
         <div className="admin-header-actions">
@@ -619,7 +618,7 @@ export default function ReportsPage() {
                       ? 'Cần lập báo cáo có dữ liệu trước khi chốt'
                       : isFormDirtySincePreview
                         ? 'Tham số đã thay đổi, vui lòng bấm Lập báo cáo lại'
-                        : 'Chốt báo cáo thành phiên bản bất biến (BR-11)'
+                        : 'Chốt báo cáo thành phiên bản cố định'
                   }
                 >
                   {finalizing ? <Loader2 size={15} className="spin" /> : <Lock size={15} />}

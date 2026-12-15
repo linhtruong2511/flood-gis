@@ -132,7 +132,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
 };
 
 export const AUDIT_FIELD_LABELS: Record<string, string> = {
-  id: 'ID',
+  id: 'Mã số',
   code: 'Mã',
   name: 'Tên',
   event_type: 'Loại đợt',

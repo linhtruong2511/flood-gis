@@ -1,5 +1,4 @@
-import { Code2, History, X } from 'lucide-react';
-import { useState } from 'react';
+import { History, X } from 'lucide-react';
 import {
   AUDIT_ACTION_LABELS,
   AUDIT_ENTITY_TYPE_LABELS,
@@ -21,11 +20,11 @@ function formatAuditFieldValue(key: string, value: unknown): string {
   if (typeof value === 'boolean') return value ? 'Có' : 'Không';
   if (typeof value === 'string') {
     if (key === 'event_type' && value in EVENT_TYPE_LABELS) {
-      return `${EVENT_TYPE_LABELS[value as FloodEventType]} (${value})`;
+      return EVENT_TYPE_LABELS[value as FloodEventType];
     }
     if (key === 'status') {
-      if (value === 'VISIBLE') return 'Hiển thị (VISIBLE)';
-      if (value === 'HIDDEN') return 'Đã ẩn (HIDDEN)';
+      if (value === 'VISIBLE') return 'Hiển thị';
+      if (value === 'HIDDEN') return 'Đã ẩn';
     }
     if (ISO_DATE_RE.test(value)) {
       return formatDateTime(value);
@@ -37,8 +36,6 @@ function formatAuditFieldValue(key: string, value: unknown): string {
 }
 
 export default function AuditLogDetailModal({ log, onClose }: AuditLogDetailModalProps) {
-  const [showRawJson, setShowRawJson] = useState(false);
-
   if (!log) return null;
 
   const oldDict = log.old_values ?? {};
@@ -79,14 +76,6 @@ export default function AuditLogDetailModal({ log, onClose }: AuditLogDetailModa
                 ? `${log.changed_fields.length} trường thay đổi được tô nổi bật bên dưới`
                 : 'Không có sự thay đổi trường dữ liệu'}
             </span>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => setShowRawJson((prev) => !prev)}
-            >
-              <Code2 size={14} />
-              <span>{showRawJson ? 'Ẩn JSON gốc' : 'Xem JSON gốc'}</span>
-            </button>
           </div>
 
           <div className="admin-table-card">
@@ -103,7 +92,7 @@ export default function AuditLogDetailModal({ log, onClose }: AuditLogDetailModa
                   {allKeys.length === 0 ? (
                     <tr>
                       <td colSpan={3} className="text-muted">
-                        Không có dữ liệu snapshot.
+                        Không có dữ liệu chi tiết.
                       </td>
                     </tr>
                   ) : (
@@ -137,19 +126,6 @@ export default function AuditLogDetailModal({ log, onClose }: AuditLogDetailModa
               </table>
             </div>
           </div>
-
-          {showRawJson && (
-            <div className="audit-raw-json-grid">
-              <div className="audit-raw-card">
-                <div className="audit-raw-title">old_values</div>
-                <pre>{JSON.stringify(log.old_values, null, 2)}</pre>
-              </div>
-              <div className="audit-raw-card">
-                <div className="audit-raw-title">new_values</div>
-                <pre>{JSON.stringify(log.new_values, null, 2)}</pre>
-              </div>
-            </div>
-          )}
 
           <div className="export-modal-footer">
             <button type="button" className="btn btn-primary" onClick={onClose}>

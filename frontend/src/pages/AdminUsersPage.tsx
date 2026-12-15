@@ -409,7 +409,7 @@ export default function AdminUsersPage() {
             <h1>Quản lý người dùng &amp; Phân quyền đơn vị</h1>
             <p className="admin-page-subtitle">
               Tạo tài khoản, gán vai trò, khóa/mở khóa tài khoản và phân công đơn vị hành chính
-              cho Cán bộ theo FR-11 &amp; BR-09.
+              cho Cán bộ.
             </p>
           </div>
           <div className="admin-header-actions">

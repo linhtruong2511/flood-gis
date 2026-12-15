@@ -114,8 +114,8 @@ export function formatPopulation(value: string | null | undefined): string {
  * Chuẩn hóa nhãn nguồn dữ liệu POI ('poins' | 'poins_a').
  */
 export function formatPoiSource(source: unknown): string {
-  if (source === 'poins') return 'Điểm (POI)';
-  if (source === 'poins_a') return 'Vùng (POI)';
+  if (source === 'poins') return 'Dạng điểm';
+  if (source === 'poins_a') return 'Dạng vùng';
   return typeof source === 'string' && source ? source : '—';
 }
 

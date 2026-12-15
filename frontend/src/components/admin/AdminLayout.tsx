@@ -77,7 +77,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
           </button>
           <Link to="/flood-events" className="admin-brand">
             <ShieldCheck size={20} className="admin-brand-icon" />
-            <span>Quản trị hệ thống Flood GIS</span>
+            <span>Quản trị hệ thống ngập lụt thành phố Hà Nội</span>
           </Link>
         </div>
 

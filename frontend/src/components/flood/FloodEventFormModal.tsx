@@ -182,7 +182,7 @@ export default function FloodEventFormModal({
               <div className="event-warning-header">
                 <AlertTriangle size={18} />
                 <div>
-                  <strong>Cảnh báo thời gian vùng ngập (BR-01)</strong>
+                  <strong>Cảnh báo thời gian vùng ngập</strong>
                   <p>
                     Có {outOfRangeZones.length} vùng ngập thuộc đợt có thời gian nằm ngoài khoảng
                     thời gian mới của đợt:

@@ -311,7 +311,7 @@ export default function AffectedAreaPanel({
             className="btn btn-outline btn-sm"
             disabled={loading}
             onClick={() => openExportModal('all')}
-            title="Xuất dữ liệu khu vực bị ảnh hưởng (UC007)"
+            title="Xuất dữ liệu khu vực bị ảnh hưởng"
           >
             <Download size={14} />
             <span>Xuất</span>
@@ -425,7 +425,7 @@ export default function AffectedAreaPanel({
                 onChange={() => handleToggleLayer('pois')}
               />
               <span className="impact-swatch poi" aria-hidden="true" />
-              <span>Địa điểm POI ({formatNumber(pois.length, 0)})</span>
+              <span>Địa điểm tiện ích ({formatNumber(pois.length, 0)})</span>
             </label>
 
             <label
@@ -524,7 +524,7 @@ export default function AffectedAreaPanel({
                 onClick={() => setActiveTab('pois')}
               >
                 <MapPin size={13} />
-                <span>POI</span>
+                <span>Tiện ích</span>
                 <span className="feature-badge">{pois.length}</span>
               </button>
 
@@ -708,7 +708,7 @@ export default function AffectedAreaPanel({
                   {appliedBufferM <= 0 ? (
                     <p className="text-muted flood-empty-text">
                       Nhập khoảng lân cận (&gt; 0 m) và bấm <strong>Xác định</strong> để liệt kê
-                      công trình/POI gần ranh giới vùng ngập.
+                      công trình và địa điểm tiện ích gần ranh giới vùng ngập.
                     </p>
                   ) : nearbyCount === 0 ? (
                     <p className="text-muted flood-empty-text">Không có.</p>
@@ -760,7 +760,7 @@ export default function AffectedAreaPanel({
                       {nearbyPois.length > 0 && (
                         <div>
                           <div className="affected-nearby-heading">
-                            Địa điểm (POI) gần vùng ngập ({nearbyPois.length})
+                            Địa điểm tiện ích gần vùng ngập ({nearbyPois.length})
                           </div>
                           <ul className="affected-item-list">
                             {nearbyPois.map((p, idx) => {

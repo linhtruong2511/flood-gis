@@ -1034,7 +1034,7 @@ export default function MapPage() {
         return ev && typeof ev === 'object' ? `Đợt lũ: ${ev.name}` : `Đợt lũ #${selectedEventId}`;
       }
     }
-    return 'Kết quả tra cứu vùng ngập (UC006)';
+    return 'Kết quả tra cứu vùng ngập';
   }, [bottomPanelSource, eventsById, selectedEventId, selectedStandalone]);
 
   const mapHighlightedEventId =

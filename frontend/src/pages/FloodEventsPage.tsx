@@ -405,7 +405,7 @@ export default function FloodEventsPage() {
               ) : (
                 <>
                   Đợt ngập <strong>{confirmDialog.event.name}</strong> đã có vùng ngập gắn kèm nên
-                  không thể xóa theo BR-08. Bạn có muốn <strong>ẩn</strong> đợt ngập này không?
+                  không thể xóa. Bạn có muốn <strong>ẩn</strong> đợt ngập này không?
                   (Các vùng ngập thuộc đợt vẫn được giữ nguyên).
                 </>
               )}
