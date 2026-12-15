@@ -8,6 +8,7 @@ WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     binutils \
+    fonts-liberation \
     gdal-bin \
     libgdal-dev \
     libgeos-c1v5 \

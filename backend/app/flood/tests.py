@@ -1,3 +1,4 @@
+import base64
 import csv
 from decimal import Decimal
 from datetime import timedelta
@@ -6,6 +7,9 @@ import json
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 import zipfile
+
+from docx import Document as DocxDocument
+from docx.enum.section import WD_ORIENT
 
 from django.contrib.gis.geos import (
     LineString, MultiLineString, MultiPolygon, Point, Polygon,
@@ -27,8 +31,17 @@ from basemap.models import (
     Pois,
     PoisA,
     Roads,
+    Water,
 )
-from flood.models import AuditLog, FinalizedReport, FloodEvent, FloodNotification, FloodZone
+from flood.models import (
+    AuditLog,
+    FinalizedReport,
+    FinalizedReportDocument,
+    FloodEvent,
+    FloodNotification,
+    FloodZone,
+    ReportDocumentProfile,
+)
 from flood.services import _build_impact_cache_key, get_flood_zone_spatial_impact
 from users.models import User, UserAdministrativeUnit
 
@@ -3374,4 +3387,496 @@ class FloodReportTest(APITestCase):
         decoded_v1 = csv_v1.content.decode("utf-8-sig")
         self.assertIn(rpt_v1["code"], decoded_v1)
         self.assertIn("v1", decoded_v1)
+
+
+class FinalizedReportDocumentAndWordTests(APITestCase):
+    """Kiểm thử soạn thảo văn bản hành chính, dựng bản đồ chuẩn quy chuẩn và xuất Word (.docx)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        ensure_basemap_tables()
+        existing = connection.introspection.table_names()
+        with connection.schema_editor() as editor:
+            if Water._meta.db_table not in existing:
+                editor.create_model(Water)
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username="doc_admin",
+            email="doc_admin@example.com",
+            password="StrongPassword123!",
+            role=User.Role.ADMIN,
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.officer_a = User.objects.create_user(
+            username="doc_officer_a",
+            email="doc_officer_a@example.com",
+            password="StrongPassword123!",
+            role=User.Role.OFFICER,
+            is_staff=True,
+        )
+        self.citizen = User.objects.create_user(
+            username="doc_citizen",
+            email="doc_citizen@example.com",
+            password="StrongPassword123!",
+            role=User.Role.CITIZEN,
+        )
+
+        self.commune_a = AdministrativeBoundary.objects.create(
+            province_code="01",
+            province_name="Hà Nội",
+            commune_code="00101",
+            commune_name="Phường Trúc Bạch",
+            geom=MultiPolygon(Polygon.from_bbox((105.82, 21.03, 105.84, 21.05)), srid=4326),
+        )
+        self.commune_b = AdministrativeBoundary.objects.create(
+            province_code="02",
+            province_name="Hà Giang",
+            commune_code="00201",
+            commune_name="Xã B",
+            geom=MultiPolygon(Polygon.from_bbox((105.84, 21.03, 105.86, 21.05)), srid=4326),
+        )
+        UserAdministrativeUnit.objects.create(
+            user=self.officer_a,
+            scope_level=UserAdministrativeUnit.ScopeLevel.COMMUNE,
+            province_code="01",
+            province_name="Hà Nội",
+            commune_gid=self.commune_a.gid,
+            commune_code="00101",
+            commune_name="Phường Trúc Bạch",
+        )
+
+        Roads.objects.create(
+            osm_id="DOC_R1",
+            name="Đường Thanh Niên",
+            fclass="primary",
+            bridge="F",
+            tunnel="F",
+            oneway="B",
+            maxspeed=50,
+            geom=MultiLineString(
+                LineString((105.822, 21.038), (105.838, 21.038)), srid=4326
+            ),
+        )
+        Water.objects.create(
+            osm_id="DOC_W1",
+            name="Hồ Trúc Bạch",
+            fclass="water",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.832, 21.039, 105.837, 21.044)), srid=4326
+            ),
+        )
+        Buildings.objects.create(
+            osm_id="DOC_B1",
+            name="Trạm bơm A",
+            fclass="public",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.826, 21.035, 105.828, 21.037)), srid=4326
+            ),
+        )
+
+        now = timezone.now()
+        self.event_1 = FloodEvent.objects.create(
+            code="RAIN-20260201-01",
+            name="Mưa lớn đầu năm",
+            event_type=FloodEvent.EventType.RAIN,
+            started_at=now - timedelta(days=40),
+            ended_at=now - timedelta(days=35),
+            status=FloodEvent.Status.VISIBLE,
+            created_by=self.admin,
+        )
+        self.event_2 = FloodEvent.objects.create(
+            code="STORM-20260301-01",
+            name="Bão số 1",
+            event_type=FloodEvent.EventType.STORM,
+            started_at=now - timedelta(days=10),
+            ended_at=now - timedelta(days=7),
+            status=FloodEvent.Status.VISIBLE,
+            created_by=self.admin,
+        )
+
+        self.z1 = FloodZone.objects.create(
+            code="FZ-DOC-1",
+            flood_event=self.event_1,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.822, 21.032, 105.832, 21.042)), srid=4326
+            ),
+            started_at=now - timedelta(days=39, hours=4),
+            ended_at=now - timedelta(days=39),
+            max_depth_cm=45,
+            area_ha=Decimal("110.0000"),
+            created_by=self.admin,
+        )
+        self.z2 = FloodZone.objects.create(
+            code="FZ-DOC-2",
+            flood_event=self.event_2,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.826, 21.034, 105.836, 21.044)), srid=4326
+            ),
+            started_at=now - timedelta(days=9, hours=3),
+            ended_at=now - timedelta(days=9),
+            max_depth_cm=60,
+            area_ha=Decimal("110.0000"),
+            created_by=self.admin,
+        )
+        self.z_b = FloodZone.objects.create(
+            code="FZ-DOC-B",
+            flood_event=self.event_2,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.844, 21.034, 105.854, 21.044)), srid=4326
+            ),
+            started_at=now - timedelta(days=9, hours=2),
+            ended_at=now - timedelta(days=9),
+            max_depth_cm=25,
+            area_ha=Decimal("110.0000"),
+            created_by=self.admin,
+        )
+
+    def _finalize_report(self, user, payload):
+        self.client.force_authenticate(user=user)
+        resp = self.client.post(reverse("report-finalize"), payload, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED, resp.content)
+        return resp.json()["report"]
+
+    def _doc_urls(self, report_id: int) -> tuple[str, str, str]:
+        base = f"/api/v1/flood/reports/finalized/{report_id}"
+        return (
+            f"{base}/document-editor/",
+            f"{base}/render-map/",
+            f"{base}/export-word/",
+        )
+
+    def test_document_endpoints_permissions(self):
+        date_from = (timezone.now() - timedelta(days=60)).date().isoformat()
+        date_to = timezone.now().date().isoformat()
+        admin_report_b = self._finalize_report(
+            self.admin,
+            {
+                "report_type": "BY_ADMIN_UNIT",
+                "date_from": date_from,
+                "date_to": date_to,
+                "admin_unit_ids": [self.commune_b.gid],
+            },
+        )
+        officer_report_a = self._finalize_report(
+            self.officer_a,
+            {
+                "report_type": "BY_ADMIN_UNIT",
+                "date_from": date_from,
+                "date_to": date_to,
+            },
+        )
+
+        editor_b, map_b, word_b = self._doc_urls(admin_report_b["id"])
+        editor_a, map_a, word_a = self._doc_urls(officer_report_a["id"])
+
+        # 1. Chưa đăng nhập -> 401
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.get(editor_a).status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # 2. CITIZEN -> 403 trên cả 4 endpoint
+        self.client.force_authenticate(user=self.citizen)
+        self.assertEqual(self.client.get(editor_a).status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.put(editor_a, {}, format="json").status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.post(map_a, {}, format="json").status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.post(word_a, {}, format="json").status_code, status.HTTP_403_FORBIDDEN)
+
+        # 3. OFFICER ngoài phạm vi -> 403 trên report thuộc Xã B
+        self.client.force_authenticate(user=self.officer_a)
+        self.assertEqual(self.client.get(editor_b).status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.put(editor_b, {}, format="json").status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.post(map_b, {}, format="json").status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.post(word_b, {}, format="json").status_code, status.HTTP_403_FORBIDDEN)
+
+        # 4. OFFICER trong phạm vi & ADMIN truy cập hợp lệ -> 200
+        self.assertEqual(self.client.get(editor_a).status_code, status.HTTP_200_OK)
+        self.client.force_authenticate(user=self.admin)
+        self.assertEqual(self.client.get(editor_b).status_code, status.HTTP_200_OK)
+        self.assertEqual(self.client.get(editor_a).status_code, status.HTTP_200_OK)
+
+    def test_document_editor_draft_profile_and_previous_draft(self):
+        date_from = (timezone.now() - timedelta(days=60)).date().isoformat()
+        date_to = timezone.now().date().isoformat()
+
+        rpt_1 = self._finalize_report(
+            self.officer_a,
+            {
+                "report_type": "BY_ADMIN_UNIT",
+                "flood_event_id": self.event_1.id,
+            },
+        )
+        rpt_2 = self._finalize_report(
+            self.officer_a,
+            {
+                "report_type": "BY_FLOOD_EVENT",
+                "date_from": date_from,
+                "date_to": date_to,
+            },
+        )
+
+        editor_1, _, _ = self._doc_urls(rpt_1["id"])
+        editor_2, _, _ = self._doc_urls(rpt_2["id"])
+
+        self.client.force_authenticate(user=self.officer_a)
+        init_res = self.client.get(editor_1)
+        self.assertEqual(init_res.status_code, status.HTTP_200_OK)
+        init_data = init_res.json()
+        self.assertIsNone(init_data["profile"])
+        self.assertIsNone(init_data["draft"])
+        self.assertIsNone(init_data["previous_draft"])
+        for key in (
+            "doc_number",
+            "issued_date",
+            "subject",
+            "opening_text",
+            "summary_comment",
+            "recommendations",
+            "recipients_list",
+        ):
+            self.assertTrue(init_data["suggested_fields"][key])
+
+        payload_1 = {
+            "parent_agency": "UBND QUẬN BA ĐÌNH",
+            "issuing_agency": "UBND PHƯỜNG TRÚC BẠCH",
+            "doc_number": "12/BC-UBND",
+            "location_name": "Hà Nội",
+            "issued_date": "2026-02-05",
+            "doc_title": "BÁO CÁO",
+            "subject": "Về tình hình ngập lụt đợt mưa lớn đầu năm",
+            "recipient_to": "UBND Quận Ba Đình",
+            "opening_text": "Kính gửi UBND Quận báo cáo chi tiết.",
+            "summary_comment": "Ngập cục bộ tại một số tuyến đường trũng.",
+            "recommendations": "Đề nghị bổ sung trạm bơm dã chiến.",
+            "recipients_list": "- Như trên;\n- Lưu: VT.",
+            "signer_title": "KT. CHỦ TỊCH\nPHÓ CHỦ TỊCH",
+            "signer_name": "Nguyễn Văn A",
+            "include_map": True,
+            "map_options": {"show_water": True, "show_roads": True, "show_zone_labels": True},
+            "landscape_table": False,
+            "include_chart": True,
+            "save_profile": True,
+        }
+        put_res = self.client.put(editor_1, payload_1, format="json")
+        self.assertEqual(put_res.status_code, status.HTTP_200_OK)
+        put_data = put_res.json()
+        self.assertEqual(put_data["draft"]["doc_number"], "12/BC-UBND")
+        self.assertEqual(put_data["profile"]["issuing_agency"], "UBND PHƯỜNG TRÚC BẠCH")
+        self.assertEqual(put_data["profile"]["signer_name"], "Nguyễn Văn A")
+
+        # Mở báo cáo thứ 2 -> profile & previous_draft phải xuất hiện
+        res_2 = self.client.get(editor_2)
+        self.assertEqual(res_2.status_code, status.HTTP_200_OK)
+        data_2 = res_2.json()
+        self.assertIsNone(data_2["draft"])
+        self.assertEqual(data_2["profile"]["issuing_agency"], "UBND PHƯỜNG TRÚC BẠCH")
+        self.assertIsNotNone(data_2["previous_draft"])
+        self.assertEqual(data_2["previous_draft"]["source_report_id"], rpt_1["id"])
+        self.assertEqual(data_2["previous_draft"]["source_report_code"], rpt_1["code"])
+        self.assertEqual(data_2["previous_draft"]["source_version_number"], rpt_1["version_number"])
+        self.assertEqual(data_2["previous_draft"]["summary_comment"], payload_1["summary_comment"])
+
+    def test_render_map_standard_layers_and_data_drift_warning(self):
+        date_from = (timezone.now() - timedelta(days=60)).date().isoformat()
+        date_to = timezone.now().date().isoformat()
+
+        rpt = self._finalize_report(
+            self.admin,
+            {
+                "report_type": "BY_ADMIN_UNIT",
+                "date_from": date_from,
+                "date_to": date_to,
+            },
+        )
+        _, map_url, _ = self._doc_urls(rpt["id"])
+
+        self.client.force_authenticate(user=self.admin)
+        res = self.client.post(
+            map_url,
+            {
+                "show_water": True,
+                "show_roads": True,
+                "show_labels": True,
+                "show_zone_labels": True,
+                "map_title": "BẢN ĐỒ HIỆN TRẠNG NGẬP THỬ NGHIỆM",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        payload = res.json()
+        self.assertTrue(payload["image_data_url"].startswith("data:image/png;base64,"))
+        raw_png = base64.b64decode(payload["image_data_url"].split(",", 1)[1])
+        self.assertTrue(raw_png.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertRegex(payload["scale_text"], r"^1 : [\d.]+$")
+        self.assertEqual(payload["zone_count"], 3)
+        self.assertEqual(payload["snapshot_zone_count"], 3)
+        self.assertIsNone(payload["data_drift_warning"])
+
+        # Hủy 1 vùng sau khi chốt -> cảnh báo data_drift_warning
+        self.z_b.is_cancelled = True
+        self.z_b.save(update_fields=["is_cancelled"])
+        res_drift = self.client.post(map_url, {}, format="json")
+        self.assertEqual(res_drift.status_code, status.HTTP_200_OK)
+        drift_data = res_drift.json()
+        self.assertEqual(drift_data["zone_count"], 2)
+        self.assertEqual(drift_data["snapshot_zone_count"], 3)
+        self.assertTrue(drift_data["data_drift_warning"])
+
+        # Hủy toàn bộ vùng còn lại -> vẫn render bản đồ phạm vi sạch sẽ, không crash
+        FloodZone.objects.update(is_cancelled=True)
+        res_empty = self.client.post(map_url, {}, format="json")
+        self.assertEqual(res_empty.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_empty.json()["zone_count"], 0)
+        self.assertTrue(res_empty.json()["image_data_url"].startswith("data:image/png;base64,"))
+
+    def test_export_word_nd30_portrait_landscape_map_and_chart(self):
+        date_from = (timezone.now() - timedelta(days=60)).date().isoformat()
+        date_to = timezone.now().date().isoformat()
+
+        # 1. BY_ADMIN_UNIT với landscape_table=True & include_map=True
+        rpt_adm = self._finalize_report(
+            self.admin,
+            {
+                "report_type": "BY_ADMIN_UNIT",
+                "date_from": date_from,
+                "date_to": date_to,
+            },
+        )
+        # Hủy 1 vùng để chứng minh Word vẫn dùng số liệu bất biến từ result_snapshot
+        self.z_b.is_cancelled = True
+        self.z_b.save(update_fields=["is_cancelled"])
+
+        _, _, word_adm_url = self._doc_urls(rpt_adm["id"])
+        self.client.force_authenticate(user=self.admin)
+
+        export_payload = {
+            "parent_agency": "UBND THÀNH PHỐ HÀ NỘI",
+            "issuing_agency": "SỞ NÔNG NGHIỆP VÀ MÔI TRƯỜNG",
+            "doc_number": "99/BC-SNN",
+            "location_name": "Hà Nội",
+            "issued_date": "2026-02-05",
+            "doc_title": "BÁO CÁO",
+            "subject": "Kết quả thống kê ngập lụt toàn khu vực",
+            "recipient_to": "Ủy ban nhân dân Thành phố",
+            "opening_text": "Thực hiện chỉ đạo kiểm tra tình hình ngập lụt.",
+            "summary_comment": "Khu vực Phường Trúc Bạch chịu ảnh hưởng rõ rệt.",
+            "recommendations": "Tăng cường tiêu thoát nước chủ động.",
+            "recipients_list": "- Như trên;\n- Lưu: VT.",
+            "signer_title": "GIÁM ĐỐC",
+            "signer_name": "Trần Văn B",
+            "include_map": True,
+            "map_options": {"show_water": True, "show_roads": True, "show_labels": True},
+            "landscape_table": True,
+            "include_chart": False,
+            "save_draft": True,
+            "save_profile": True,
+        }
+        resp = self.client.post(word_adm_url, export_payload, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            resp["Content-Type"],
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+        self.assertIn(f'bao_cao_{rpt_adm["code"]}_v{rpt_adm["version_number"]}.docx', resp["Content-Disposition"])
+
+        doc = DocxDocument(io.BytesIO(resp.content))
+        # Section 0: Portrait (khác trang đầu), Section 1: Landscape cho bảng, Section 2: Portrait lại
+        self.assertEqual(len(doc.sections), 3)
+        self.assertTrue(doc.sections[0].different_first_page_header_footer)
+        self.assertEqual(doc.sections[1].orientation, WD_ORIENT.LANDSCAPE)
+        self.assertEqual(doc.sections[2].orientation, WD_ORIENT.PORTRAIT)
+
+        all_text = "\n".join(
+            [p.text for p in doc.paragraphs]
+            + [cell.text for tbl in doc.tables for row in tbl.rows for cell in row.cells]
+        )
+        self.assertIn("CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", all_text)
+        self.assertIn("Độc lập - Tự do - Hạnh phúc", all_text)
+        self.assertIn("Hà Nội, ngày 05 tháng 02 năm 2026", all_text)
+        self.assertIn("Kết quả thống kê ngập lụt toàn khu vực", all_text)
+        self.assertIn("Phường Trúc Bạch", all_text)
+        self.assertIn("Xã B", all_text)  # Vẫn giữ dữ liệu từ snapshot dù z_b đã bị hủy
+        self.assertIn("Trần Văn B", all_text)
+        self.assertGreaterEqual(len(doc.inline_shapes), 1)
+
+        # Kiểm tra bảng dữ liệu có tblHeader và cantSplit
+        data_table = doc.tables[1]
+        header_xml = data_table.rows[0]._tr.xml
+        self.assertIn("tblHeader", header_xml)
+        self.assertIn("cantSplit", header_xml)
+
+        # Kiểm tra save_draft đã lưu DB
+        self.assertTrue(
+            FinalizedReportDocument.objects.filter(
+                finalized_report_id=rpt_adm["id"], author=self.admin
+            ).exists()
+        )
+        self.assertTrue(ReportDocumentProfile.objects.filter(user=self.admin).exists())
+
+        # 2. MONTHLY_TREND với chart_image_base64 + REPEATED_FLOOD
+        self.z_b.is_cancelled = False
+        self.z_b.save(update_fields=["is_cancelled"])
+
+        rpt_mon = self._finalize_report(
+            self.admin,
+            {
+                "report_type": "MONTHLY_TREND",
+                "date_from": date_from,
+                "date_to": date_to,
+            },
+        )
+        _, _, word_mon_url = self._doc_urls(rpt_mon["id"])
+
+        # Tạo PNG nhỏ 1x1 hợp lệ qua matplotlib làm chart_image_base64 giả lập
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(2, 1), dpi=72)
+        ax.plot([1, 2], [10, 20])
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png")
+        plt.close(fig)
+        chart_b64 = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+        # Base64 lỗi -> 400
+        bad_resp = self.client.post(
+            word_mon_url,
+            {"chart_image_base64": "not-valid-base64!!!"},
+            format="json",
+        )
+        self.assertEqual(bad_resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+        resp_mon = self.client.post(
+            word_mon_url,
+            {
+                "include_map": True,
+                "include_chart": True,
+                "chart_image_base64": chart_b64,
+            },
+            format="json",
+        )
+        self.assertEqual(resp_mon.status_code, status.HTTP_200_OK)
+        doc_mon = DocxDocument(io.BytesIO(resp_mon.content))
+        self.assertEqual(len(doc_mon.inline_shapes), 2)  # 1 chart + 1 map
+
+        # 3. REPEATED_FLOOD map + word
+        rpt_rep = self._finalize_report(
+            self.admin,
+            {
+                "report_type": "REPEATED_FLOOD",
+                "date_from": date_from,
+                "date_to": date_to,
+                "repeated_min_events": 2,
+            },
+        )
+        _, map_rep_url, word_rep_url = self._doc_urls(rpt_rep["id"])
+        self.assertEqual(self.client.post(map_rep_url, {}, format="json").status_code, status.HTTP_200_OK)
+        resp_rep = self.client.post(word_rep_url, {"include_map": True}, format="json")
+        self.assertEqual(resp_rep.status_code, status.HTTP_200_OK)
+        doc_rep = DocxDocument(io.BytesIO(resp_rep.content))
+        self.assertGreaterEqual(len(doc_rep.inline_shapes), 1)
+
 

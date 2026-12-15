@@ -9,8 +9,16 @@ from core.permissions import get_effective_role
 from core.utils import generate_unique_dated_code
 from users.models import User
 from .audit import compute_changed_fields, extract_audit_entity_label
-from .models import AuditLog, FinalizedReport, FloodEvent, FloodNotification, FloodZone
-from .services import REPORT_TYPE_LABELS, can_user_edit_zone
+from .models import (
+    AuditLog,
+    FinalizedReport,
+    FinalizedReportDocument,
+    FloodEvent,
+    FloodNotification,
+    FloodZone,
+    ReportDocumentProfile,
+)
+from .services import REPORT_TYPE_LABELS, can_user_edit_zone, normalize_map_options
 
 EVENT_CODE_PREFIXES = {
     FloodEvent.EventType.RAIN: "RAIN",
@@ -395,3 +403,125 @@ class FinalizedReportDetailSerializer(FinalizedReportListSerializer):
             *FinalizedReportListSerializer.Meta.fields,
             "result_snapshot",
         )
+
+
+class ReportDocumentProfileSerializer(serializers.ModelSerializer):
+    """Serializer hồ sơ thông tin cơ quan, người ký mặc định của người dùng."""
+
+    class Meta:
+        model = ReportDocumentProfile
+        fields = (
+            "id",
+            "parent_agency",
+            "issuing_agency",
+            "location_name",
+            "signer_title",
+            "signer_name",
+            "default_recipients",
+            "updated_at",
+        )
+
+
+class FinalizedReportDocumentSerializer(serializers.ModelSerializer):
+    """Serializer đọc bản soạn thảo văn bản hành chính của một phiên bản báo cáo."""
+
+    class Meta:
+        model = FinalizedReportDocument
+        fields = (
+            "id",
+            "finalized_report",
+            "author",
+            "parent_agency",
+            "issuing_agency",
+            "doc_number",
+            "location_name",
+            "issued_date",
+            "doc_title",
+            "subject",
+            "recipient_to",
+            "opening_text",
+            "summary_comment",
+            "recommendations",
+            "recipients_list",
+            "signer_title",
+            "signer_name",
+            "include_map",
+            "map_options",
+            "landscape_table",
+            "include_chart",
+            "created_at",
+            "updated_at",
+        )
+
+
+class PreviousReportDocumentSerializer(FinalizedReportDocumentSerializer):
+    """Serializer bản nháp gần nhất từ báo cáo khác để người dùng kế thừa nhanh nội dung."""
+
+    source_report_id = serializers.IntegerField(source="finalized_report.id", read_only=True)
+    source_report_code = serializers.CharField(source="finalized_report.code", read_only=True)
+    source_version_number = serializers.IntegerField(
+        source="finalized_report.version_number", read_only=True
+    )
+
+    class Meta(FinalizedReportDocumentSerializer.Meta):
+        fields = (
+            *FinalizedReportDocumentSerializer.Meta.fields,
+            "source_report_id",
+            "source_report_code",
+            "source_version_number",
+        )
+
+
+class FinalizedReportDocumentWriteSerializer(serializers.Serializer):
+    """Serializer kiểm tra dữ liệu lưu bản nháp văn bản hành chính."""
+
+    parent_agency = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    issuing_agency = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    doc_number = serializers.CharField(max_length=80, required=False, allow_blank=True)
+    location_name = serializers.CharField(max_length=120, required=False, allow_blank=True)
+    issued_date = serializers.DateField(required=False, allow_null=True)
+    doc_title = serializers.CharField(max_length=120, required=False, allow_blank=True)
+    subject = serializers.CharField(max_length=500, required=False, allow_blank=True)
+    recipient_to = serializers.CharField(required=False, allow_blank=True)
+    opening_text = serializers.CharField(required=False, allow_blank=True)
+    summary_comment = serializers.CharField(required=False, allow_blank=True)
+    recommendations = serializers.CharField(required=False, allow_blank=True)
+    recipients_list = serializers.CharField(required=False, allow_blank=True)
+    signer_title = serializers.CharField(max_length=200, required=False, allow_blank=True)
+    signer_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    include_map = serializers.BooleanField(required=False, default=True)
+    map_options = serializers.DictField(required=False, default=dict)
+    landscape_table = serializers.BooleanField(required=False, default=False)
+    include_chart = serializers.BooleanField(required=False, default=True)
+    save_profile = serializers.BooleanField(required=False, default=True)
+
+    def to_internal_value(self, data):
+        if isinstance(data, dict) and data.get("issued_date") == "":
+            data = {**data, "issued_date": None}
+        return super().to_internal_value(data)
+
+    def validate_map_options(self, value):
+        if value is not None and not isinstance(value, dict):
+            raise serializers.ValidationError("map_options phải là đối tượng JSON.")
+        return normalize_map_options(value)
+
+
+class ReportWordExportSerializer(FinalizedReportDocumentWriteSerializer):
+    """Serializer yêu cầu xuất tệp Word (.docx) từ trình biên tập văn bản báo cáo."""
+
+    save_draft = serializers.BooleanField(required=False, default=True)
+    chart_image_base64 = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, default=None
+    )
+
+
+class ReportMapRenderSerializer(serializers.Serializer):
+    """Serializer cấu hình lớp và tiêu đề khi dựng ảnh bản đồ quy chuẩn nhà nước."""
+
+    show_water = serializers.BooleanField(required=False, default=True)
+    show_roads = serializers.BooleanField(required=False, default=True)
+    show_labels = serializers.BooleanField(required=False, default=True)
+    show_zone_labels = serializers.BooleanField(required=False, default=False)
+    map_title = serializers.CharField(
+        max_length=250, required=False, allow_blank=True, allow_null=True, default=None
+    )

@@ -1048,3 +1048,104 @@ export interface BasemapImportResponse {
   warnings: string[];
 }
 
+export interface ReportDocumentMapOptions {
+  show_water: boolean;
+  show_roads: boolean;
+  show_labels: boolean;
+  show_zone_labels: boolean;
+}
+
+export interface ReportDocumentPayload {
+  parent_agency: string;
+  issuing_agency: string;
+  doc_number: string;
+  location_name: string;
+  issued_date: string | null;
+  doc_title: string;
+  subject: string;
+  recipient_to: string;
+  opening_text: string;
+  summary_comment: string;
+  recommendations: string;
+  recipients_list: string;
+  signer_title: string;
+  signer_name: string;
+  include_map: boolean;
+  map_options: ReportDocumentMapOptions;
+  landscape_table: boolean;
+  include_chart: boolean;
+}
+
+export interface ReportDocumentProfile {
+  id?: number;
+  parent_agency: string;
+  issuing_agency: string;
+  location_name: string;
+  default_recipients: string;
+  signer_title: string;
+  signer_name: string;
+  updated_at?: string;
+}
+
+export interface FinalizedReportDocumentDraft extends ReportDocumentPayload {
+  id?: number;
+  updated_at?: string;
+  updated_by_username?: string | null;
+}
+
+export interface PreviousReportDocumentDraft extends ReportDocumentPayload {
+  source_report_id?: number;
+  source_report_code: string;
+  source_version_number?: number;
+  version_number?: number;
+  updated_at?: string;
+}
+
+export interface ReportDocumentSuggestedFields {
+  doc_title?: string;
+  doc_number?: string;
+  issued_date: string | null;
+  subject: string;
+  opening_text: string;
+  summary_comment: string;
+  recommendations: string;
+  recipients_list?: string;
+}
+
+export interface ReportDocumentEditorResponse {
+  report: FinalizedReportDetailItem;
+  profile: ReportDocumentProfile | null;
+  draft: FinalizedReportDocumentDraft | null;
+  previous_draft: PreviousReportDocumentDraft | null;
+  suggested_fields: ReportDocumentSuggestedFields;
+}
+
+export interface ReportDocumentSavePayload extends ReportDocumentPayload {
+  save_profile?: boolean;
+}
+
+export interface ReportDocumentSaveResponse {
+  detail: string;
+  draft: FinalizedReportDocumentDraft;
+  profile: ReportDocumentProfile | null;
+}
+
+export interface ReportMapRenderPayload extends ReportDocumentMapOptions {
+  map_title?: string;
+}
+
+export interface ReportMapRenderResponse {
+  image_data_url: string;
+  scale_text: string;
+  zone_count: number;
+  snapshot_zone_count: number | null;
+  data_drift_warning: string | null;
+}
+
+export interface ReportExportWordPayload extends ReportDocumentPayload {
+  save_draft?: boolean;
+  save_profile?: boolean;
+  chart_image_base64?: string | null;
+}
+
+

@@ -407,3 +407,81 @@ class FinalizedReport(models.Model):
 
     def __str__(self):
         return f"{self.code} ({self.report_type} v{self.version_number})"
+
+
+class ReportDocumentProfile(models.Model):
+    """Hồ sơ thông tin hành chính cố định của người dùng khi soạn thảo văn bản báo cáo."""
+
+    id = models.BigAutoField(primary_key=True)
+    user = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        related_name="report_document_profile",
+    )
+    parent_agency = models.CharField(max_length=255, blank=True, default="")
+    issuing_agency = models.CharField(max_length=255, blank=True, default="")
+    location_name = models.CharField(max_length=120, blank=True, default="")
+    signer_title = models.CharField(max_length=200, blank=True, default="")
+    signer_name = models.CharField(max_length=150, blank=True, default="")
+    default_recipients = models.TextField(blank=True, default="")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "report_document_profiles"
+
+    def __str__(self):
+        return f"ReportDocumentProfile(user={self.user_id})"
+
+
+class FinalizedReportDocument(models.Model):
+    """Bản soạn thảo văn bản hành chính gắn với từng (finalized_report, author)."""
+
+    id = models.BigAutoField(primary_key=True)
+    finalized_report = models.ForeignKey(
+        FinalizedReport,
+        on_delete=models.CASCADE,
+        related_name="word_documents",
+    )
+    author = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="report_word_documents",
+    )
+    parent_agency = models.CharField(max_length=255, blank=True, default="")
+    issuing_agency = models.CharField(max_length=255, blank=True, default="")
+    doc_number = models.CharField(max_length=80, blank=True, default="")
+    location_name = models.CharField(max_length=120, blank=True, default="")
+    issued_date = models.DateField(null=True, blank=True)
+    doc_title = models.CharField(max_length=120, blank=True, default="BÁO CÁO")
+    subject = models.CharField(max_length=500, blank=True, default="")
+    recipient_to = models.TextField(blank=True, default="")
+    opening_text = models.TextField(blank=True, default="")
+    summary_comment = models.TextField(blank=True, default="")
+    recommendations = models.TextField(blank=True, default="")
+    recipients_list = models.TextField(blank=True, default="")
+    signer_title = models.CharField(max_length=200, blank=True, default="")
+    signer_name = models.CharField(max_length=150, blank=True, default="")
+    include_map = models.BooleanField(default=True)
+    map_options = models.JSONField(default=dict, blank=True)
+    landscape_table = models.BooleanField(default=False)
+    include_chart = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "finalized_report_documents"
+        indexes = [
+            models.Index(
+                fields=["author", "-updated_at"],
+                name="idx_report_doc_author_updated",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["finalized_report", "author"],
+                name="uq_finalized_report_doc_author",
+            ),
+        ]
+
+    def __str__(self):
+        return f"ReportDoc#{self.id} report={self.finalized_report_id} author={self.author_id}"

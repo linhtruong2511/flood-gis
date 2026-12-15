@@ -35,6 +35,8 @@ from .search import search_flood_zones
 from .serializers import (
     AuditLogSerializer,
     FinalizedReportDetailSerializer,
+    FinalizedReportDocumentSerializer,
+    FinalizedReportDocumentWriteSerializer,
     FinalizedReportListSerializer,
     FloodEventSerializer,
     FloodEventWriteSerializer,
@@ -42,6 +44,10 @@ from .serializers import (
     FloodZoneDetailSerializer,
     FloodZoneListGeoSerializer,
     FloodZoneSerializer,
+    PreviousReportDocumentSerializer,
+    ReportDocumentProfileSerializer,
+    ReportMapRenderSerializer,
+    ReportWordExportSerializer,
 )
 from .services import (
     MAX_BUFFER_M,
@@ -50,20 +56,24 @@ from .services import (
     cancel_flood_zone,
     create_flood_event,
     delete_flood_event,
+    export_finalized_report_word,
     finalize_flood_report,
     generate_flood_report,
     get_finalized_report_for_user,
     get_flood_events_queryset,
     get_flood_zone_spatial_impact,
     get_flood_zones_queryset,
+    get_report_document_editor_context,
     get_user_notifications_queryset,
     list_finalized_reports,
     list_managed_flood_zones,
     list_user_notifications,
     mark_all_notifications_read,
     mark_notification_read,
+    render_report_map,
     restore_flood_zone,
     save_or_update_flood_zone,
+    save_report_document_draft,
     set_flood_event_visibility,
     update_flood_event,
     upload_flood_zone_photo,
@@ -585,6 +595,145 @@ class FloodReportViewSet(ViewSet):
             finalized_meta=finalized_meta,
         )
         response = HttpResponse(data_bytes, content_type=content_type)
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
+    def _get_authorized_finalized_report(self, request, report_id) -> FinalizedReport | Response:
+        report = (
+            FinalizedReport.objects.select_related("finalized_by")
+            .filter(id=report_id)
+            .first()
+        )
+        if report is None:
+            return Response(
+                {"detail": "Không tìm thấy phiên bản báo cáo đã chốt."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        get_finalized_report_for_user(user=request.user, report=report)
+        return report
+
+    @action(
+        detail=False,
+        methods=["get", "put"],
+        url_path=r"finalized/(?P<report_id>[0-9]+)/document-editor",
+    )
+    def document_editor(self, request, report_id=None):
+        """Tải hoặc lưu hồ sơ văn bản hành chính của phiên bản báo cáo đã chốt."""
+        report_or_resp = self._get_authorized_finalized_report(request, report_id)
+        if isinstance(report_or_resp, Response):
+            return report_or_resp
+        report = report_or_resp
+
+        if request.method == "GET":
+            ctx = get_report_document_editor_context(user=request.user, report=report)
+            return Response(
+                {
+                    "report": FinalizedReportDetailSerializer(ctx["report"]).data,
+                    "profile": (
+                        ReportDocumentProfileSerializer(ctx["profile"]).data
+                        if ctx["profile"] is not None
+                        else None
+                    ),
+                    "draft": (
+                        FinalizedReportDocumentSerializer(ctx["draft"]).data
+                        if ctx["draft"] is not None
+                        else None
+                    ),
+                    "previous_draft": (
+                        PreviousReportDocumentSerializer(ctx["previous_draft"]).data
+                        if ctx["previous_draft"] is not None
+                        else None
+                    ),
+                    "suggested_fields": ctx["suggested_fields"],
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        serializer = FinalizedReportDocumentWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        validated = dict(serializer.validated_data)
+        save_profile = bool(validated.pop("save_profile", True))
+        saved = save_report_document_draft(
+            user=request.user,
+            report=report,
+            validated_data=validated,
+            save_profile=save_profile,
+        )
+        return Response(
+            {
+                "detail": "Đã lưu bản nháp văn bản báo cáo.",
+                "draft": FinalizedReportDocumentSerializer(saved["draft"]).data,
+                "profile": (
+                    ReportDocumentProfileSerializer(saved["profile"]).data
+                    if saved["profile"] is not None
+                    else None
+                ),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path=r"finalized/(?P<report_id>[0-9]+)/render-map",
+    )
+    def render_map(self, request, report_id=None):
+        """Dựng ảnh bản đồ PNG 300 DPI chuẩn quy chuẩn nhà nước cho báo cáo đã chốt."""
+        report_or_resp = self._get_authorized_finalized_report(request, report_id)
+        if isinstance(report_or_resp, Response):
+            return report_or_resp
+        report = report_or_resp
+
+        serializer = ReportMapRenderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        opts = serializer.validated_data
+        rendered = render_report_map(
+            report,
+            show_water=opts["show_water"],
+            show_roads=opts["show_roads"],
+            show_labels=opts["show_labels"],
+            show_zone_labels=opts["show_zone_labels"],
+            map_title=opts.get("map_title"),
+        )
+        return Response(
+            {
+                "image_data_url": rendered["image_data_url"],
+                "scale_text": rendered["scale_text"],
+                "zone_count": rendered["zone_count"],
+                "snapshot_zone_count": rendered["snapshot_zone_count"],
+                "data_drift_warning": rendered["data_drift_warning"],
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path=r"finalized/(?P<report_id>[0-9]+)/export-word",
+    )
+    def export_word(self, request, report_id=None):
+        """Xuất tệp Word (.docx) chuẩn Nghị định 30/2020/NĐ-CP từ báo cáo đã chốt."""
+        report_or_resp = self._get_authorized_finalized_report(request, report_id)
+        if isinstance(report_or_resp, Response):
+            return report_or_resp
+        report = report_or_resp
+
+        serializer = ReportWordExportSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        validated = dict(serializer.validated_data)
+        save_draft = bool(validated.pop("save_draft", True))
+        save_profile = bool(validated.pop("save_profile", True))
+        chart_image_base64 = validated.pop("chart_image_base64", None)
+
+        docx_bytes, content_type, filename = export_finalized_report_word(
+            user=request.user,
+            report=report,
+            validated_data=validated,
+            save_draft=save_draft,
+            save_profile=save_profile,
+            chart_image_base64=chart_image_base64,
+        )
+        response = HttpResponse(docx_bytes, content_type=content_type)
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
         return response
 

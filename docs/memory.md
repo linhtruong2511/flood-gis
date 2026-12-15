@@ -161,3 +161,15 @@
 - **Giao diện Quản lý dữ liệu nền (`BasemapManagePage.tsx`)**:
   - Bảng danh sách bộ dữ liệu; Modal Chi tiết (`BasemapDatasetDetailModal.tsx`) không nhúng bản đồ mà hiển thị cấu trúc cột, phân bố danh mục, lịch sử nạp và nút **"Mở bản đồ dữ liệu"**; Modal Bản đồ (`BasemapDatasetMapModal.tsx`) tải đối tượng động theo khung nhìn (`bbox` + `zoom`) hiện tại; Modal Nạp dữ liệu (`BasemapImportModal.tsx`) cho chọn dataset đích, chế độ `REPLACE`/`APPEND`, ánh xạ cột và xem trước mẫu.
 
+## 2026-12-15: Kiến trúc Soạn thảo văn bản hành chính, Nhúng bản đồ 300 DPI, In & Xuất Word từ Báo cáo đã chốt
+- **Nguyên tắc bất biến số liệu (`BR-11`) & Tách 2 lớp lưu trữ (`0006_reportdocumentprofile_finalizedreportdocument.py`)**:
+  - Việc chỉnh sửa trên web chỉ giới hạn ở thông tin hành chính và văn bản diễn giải/nhận xét/kiến nghị (`FinalizedReportDocument`, duy nhất theo `(finalized_report, author)`); toàn bộ bảng số liệu và KPI trong xem trước, bản in và `.docx` đều lấy nguyên bản từ `FinalizedReport.result_snapshot`.
+  - Tách thông tin cố định của đơn vị/người ký (`ReportDocumentProfile`, 1-1 theo `User`) khỏi nội dung đặc thù từng văn bản (`doc_number`, `issued_date`, `subject`, `summary_comment`, `recommendations`) để tránh xuất nhầm số hiệu/nhận xét kỳ cũ; hỗ trợ kế thừa chủ động từ `previous_draft` và tự sinh gợi ý nhận xét từ `result_snapshot`.
+- **Dựng ảnh bản đồ chuyên đề chuẩn nhà nước (`backend/app/flood/services/report_map_service.py`)**:
+  - Thay vì chụp tile OSM/Esri phía trình duyệt (rủi ro CORS, độ phân giải thấp, thiếu chuẩn hành chính), backend dùng `matplotlib` + `GEOSGeometry` vẽ trực tiếp từ PostGIS trên hệ chiếu phẳng Việt Nam `EPSG:3405` ở độ phân giải 300 DPI (cài `fonts-liberation` trong container `api` để hỗ trợ serif tiếng Việt).
+  - Bản đồ có đầy đủ: tiêu đề, khung nét đôi, lưới tọa độ kinh-vĩ tuyến `WGS 84`, mũi tên hướng Bắc (`B`), thanh tỷ lệ + tỷ lệ số `1 : N` tính theo kích thước thực tế trên giấy A4, chú giải (`Legend`) đồng bộ `FLOOD_SEVERITY_STYLES`, nguồn & mã chốt; đồng thời đối chiếu số vùng ngập hiện tại với `result_snapshot` để trả `data_drift_warning` khi dữ liệu thay đổi sau thời điểm chốt.
+- **Xuất Word NĐ 30/2020/NĐ-CP & In trực tiếp (`report_word_service.py`, `AdministrativeReportPreview.tsx`, `reportPrint.ts`)**:
+  - Backend sinh `.docx` bằng `python-docx` chuẩn Nghị định 30/2020/NĐ-CP (A4, lề `20/20/30/15 mm`, `Times New Roman`, ẩn số trang trang 1, bảng DXA không viền, lặp tiêu đề bảng `w:tblHeader`, chống ngắt dòng `w:cantSplit`, hỗ trợ xoay ngang bảng rộng `landscape_table`, nhúng biểu đồ PNG của `MONTHLY_TREND` chuyển từ SVG Canvas phía frontend).
+  - Chức năng **In (Print)** dựng tài liệu HTML/CSS độc lập trong `iframe` ẩn từ bản xem trước `AdministrativeReportPreview` chuẩn A4 (không cài thêm LibreOffice vào Docker), bảo đảm đồng nhất giữa Xem trước, Bản in và Word.
+
+

@@ -8,6 +8,7 @@ import {
   Download,
   Eye,
   FileBarChart2,
+  FileText,
   Loader2,
   Lock,
   RefreshCw,
@@ -18,6 +19,7 @@ import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import AdminLayout from '../components/admin/AdminLayout';
 import ExportDataModal from '../components/map/ExportDataModal';
+import FinalizedReportWordModal from '../components/reports/FinalizedReportWordModal';
 import ReportResultView from '../components/reports/ReportResultView';
 import {
   REPORT_ADMIN_LEVEL_OPTIONS,
@@ -106,6 +108,15 @@ export default function ReportsPage() {
   >(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+
+  // Modal soạn văn bản Word / In chuẩn Nghị định 30/2020/NĐ-CP
+  const [wordModalContext, setWordModalContext] = useState<{
+    reportId: number;
+    summary: Pick<
+      FinalizedReportListItem,
+      'code' | 'version_number' | 'report_type' | 'report_type_label'
+    >;
+  } | null>(null);
 
   useEffect(() => {
     if (!canManageZones) {
@@ -443,14 +454,38 @@ export default function ReportsPage() {
             <div className="alert alert-success admin-alert-row" role="status">
               <CheckCircle2 size={16} />
               <span>{builderNotice}</span>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                style={{ marginLeft: 'auto' }}
-                onClick={() => setActiveTab('finalized')}
+              <div
+                style={{
+                  marginLeft: 'auto',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                }}
               >
-                Xem trong Phiên bản đã chốt
-              </button>
+                {selectedFinalized && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() =>
+                      setWordModalContext({
+                        reportId: selectedFinalized.id,
+                        summary: selectedFinalized,
+                      })
+                    }
+                  >
+                    <FileText size={14} />
+                    <span>Soạn Word / In</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => setActiveTab('finalized')}
+                >
+                  Xem trong Phiên bản đã chốt
+                </button>
+              </div>
             </div>
           )}
 
@@ -799,6 +834,19 @@ export default function ReportsPage() {
                               </button>
                               <button
                                 type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() =>
+                                  setWordModalContext({
+                                    reportId: item.id,
+                                    summary: item,
+                                  })
+                                }
+                              >
+                                <FileText size={13} />
+                                <span>Soạn Word / In</span>
+                              </button>
+                              <button
+                                type="button"
                                 className="btn btn-outline btn-sm"
                                 onClick={() => {
                                   setExportError(null);
@@ -846,19 +894,56 @@ export default function ReportsPage() {
           </div>
 
           {selectedFinalized && (
-            <ReportResultView
-              reportType={selectedFinalized.report_type}
-              parametersDisplay={selectedFinalized.result_snapshot.parameters_display}
-              summary={selectedFinalized.result_snapshot.summary}
-              rows={selectedFinalized.result_snapshot.rows}
-              notice={selectedFinalized.result_snapshot.notice}
-              finalizedMeta={{
-                code: selectedFinalized.code,
-                version_number: selectedFinalized.version_number,
-                finalized_by_username: selectedFinalized.finalized_by_username,
-                finalized_at: selectedFinalized.finalized_at,
-              }}
-            />
+            <div className="report-finalized-detail-wrap">
+              <div className="report-finalized-detail-bar">
+                <div className="report-finalized-detail-info">
+                  <strong>
+                    Chi tiết {selectedFinalized.code} (v{selectedFinalized.version_number})
+                  </strong>
+                  <span>{selectedFinalized.report_type_label}</span>
+                </div>
+                <div className="admin-row-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() =>
+                      setWordModalContext({
+                        reportId: selectedFinalized.id,
+                        summary: selectedFinalized,
+                      })
+                    }
+                  >
+                    <FileText size={14} />
+                    <span>Soạn Word / In</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => {
+                      setExportError(null);
+                      setExportModalContext({ mode: 'finalized', report: selectedFinalized });
+                    }}
+                  >
+                    <Download size={14} />
+                    <span>Xuất CSV</span>
+                  </button>
+                </div>
+              </div>
+
+              <ReportResultView
+                reportType={selectedFinalized.report_type}
+                parametersDisplay={selectedFinalized.result_snapshot.parameters_display}
+                summary={selectedFinalized.result_snapshot.summary}
+                rows={selectedFinalized.result_snapshot.rows}
+                notice={selectedFinalized.result_snapshot.notice}
+                finalizedMeta={{
+                  code: selectedFinalized.code,
+                  version_number: selectedFinalized.version_number,
+                  finalized_by_username: selectedFinalized.finalized_by_username,
+                  finalized_at: selectedFinalized.finalized_at,
+                }}
+              />
+            </div>
           )}
         </>
       )}
@@ -885,6 +970,12 @@ export default function ReportsPage() {
           }
         }}
         onExport={handleRunExport}
+      />
+
+      <FinalizedReportWordModal
+        reportId={wordModalContext?.reportId ?? null}
+        initialSummary={wordModalContext?.summary ?? null}
+        onClose={() => setWordModalContext(null)}
       />
     </div>
   );

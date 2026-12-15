@@ -24,6 +24,12 @@ import type {
   FloodZoneSearchResponse,
   FloodZoneWritePayload,
   FloodZoneWriteResponse,
+  ReportDocumentEditorResponse,
+  ReportDocumentSavePayload,
+  ReportDocumentSaveResponse,
+  ReportExportWordPayload,
+  ReportMapRenderPayload,
+  ReportMapRenderResponse,
 } from '../types/gis';
 import { parseContentDispositionFilename } from '../utils/export';
 
@@ -502,6 +508,73 @@ export async function exportFinalizedReportCsv(
     filename: parseContentDispositionFilename(
       contentDisposition,
       `finalized_report_${reportId}.csv`
+    ),
+  };
+}
+
+/**
+ * Tải dữ liệu trình soạn thảo văn bản hành chính của phiên bản báo cáo đã chốt.
+ */
+export async function fetchFinalizedReportDocumentEditor(
+  reportId: number,
+  signal?: AbortSignal
+): Promise<ReportDocumentEditorResponse> {
+  const { data } = await api.get<ReportDocumentEditorResponse>(
+    `/flood/reports/finalized/${reportId}/document-editor/`,
+    { signal }
+  );
+  return data;
+}
+
+/**
+ * Lưu nháp văn bản hành chính và tùy chọn ghi nhớ thông tin đơn vị/người ký.
+ */
+export async function saveFinalizedReportDocumentEditor(
+  reportId: number,
+  payload: ReportDocumentSavePayload
+): Promise<ReportDocumentSaveResponse> {
+  const { data } = await api.put<ReportDocumentSaveResponse>(
+    `/flood/reports/finalized/${reportId}/document-editor/`,
+    payload
+  );
+  return data;
+}
+
+/**
+ * Kết xuất ảnh bản đồ hiện trạng vùng ngập (PNG 300 DPI) cho báo cáo đã chốt.
+ */
+export async function renderFinalizedReportMap(
+  reportId: number,
+  payload: ReportMapRenderPayload,
+  signal?: AbortSignal
+): Promise<ReportMapRenderResponse> {
+  const { data } = await api.post<ReportMapRenderResponse>(
+    `/flood/reports/finalized/${reportId}/render-map/`,
+    payload,
+    { signal }
+  );
+  return data;
+}
+
+/**
+ * Xuất file Word (.docx) chuẩn Nghị định 30/2020/NĐ-CP từ phiên bản báo cáo đã chốt.
+ */
+export async function exportFinalizedReportWord(
+  reportId: number,
+  payload: ReportExportWordPayload,
+  signal?: AbortSignal
+): Promise<ExportFileResult> {
+  const response = await api.post<Blob>(
+    `/flood/reports/finalized/${reportId}/export-word/`,
+    payload,
+    { responseType: 'blob', signal }
+  );
+  const contentDisposition = response.headers['content-disposition'] as string | undefined;
+  return {
+    blob: response.data,
+    filename: parseContentDispositionFilename(
+      contentDisposition,
+      `bao_cao_${reportId}.docx`
     ),
   };
 }
