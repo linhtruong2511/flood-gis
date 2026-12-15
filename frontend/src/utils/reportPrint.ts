@@ -249,62 +249,26 @@ function buildPrintStyles(landscape: boolean): string {
       font-style: italic;
     }
 
-    .nd30-meta-list {
+    .nd30-plain-list {
       margin: 4pt 0 8pt;
-      padding: 6pt 10pt;
-      border: 0.75pt solid #475569;
-      background: #f8fafc;
-      font-size: 11.5pt;
-      line-height: 1.4;
-      break-inside: avoid;
-      page-break-inside: avoid;
+      padding-left: 1.25cm;
+      list-style-type: '-  ';
+      font-size: 12.5pt;
+      line-height: 1.45;
     }
 
-    .nd30-meta-list div {
-      margin: 1.5pt 0;
-    }
-
-    .nd30-kpi-table {
-      width: 100%;
-      border-collapse: collapse;
-      margin: 6pt 0 10pt;
-      font-size: 11.5pt;
-      break-inside: avoid;
-      page-break-inside: avoid;
-    }
-
-    .nd30-kpi-table td {
-      border: 0.75pt solid #000000;
-      padding: 5pt 7pt;
-      vertical-align: top;
-    }
-
-    .nd30-kpi-label {
-      display: block;
-      font-size: 10pt;
-      color: #1e293b;
-    }
-
-    .nd30-kpi-value {
-      display: block;
-      font-size: 12pt;
-      font-weight: 700;
-      margin-top: 2pt;
-    }
-
-    .nd30-kpi-sub {
-      display: block;
-      font-size: 9.5pt;
-      color: #334155;
-      margin-top: 1pt;
+    .nd30-plain-list li {
+      margin: 2.5pt 0;
+      text-align: justify;
     }
 
     .nd30-data-table {
       width: 100%;
+      table-layout: fixed;
       border-collapse: collapse;
       margin: 6pt 0 8pt;
-      font-size: 10.5pt;
-      line-height: 1.3;
+      font-size: 9.5pt;
+      line-height: 1.28;
     }
 
     .nd30-data-table thead {
@@ -319,8 +283,10 @@ function buildPrintStyles(landscape: boolean): string {
     .nd30-data-table th,
     .nd30-data-table td {
       border: 0.75pt solid #000000;
-      padding: 4pt 5pt;
+      padding: 3.5pt 4pt;
       vertical-align: middle;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
     }
 
     .nd30-data-table th {
@@ -329,8 +295,12 @@ function buildPrintStyles(landscape: boolean): string {
       text-align: center;
     }
 
-    .nd30-data-table td.num,
     .nd30-data-table th.num {
+      text-align: center;
+      white-space: normal;
+    }
+
+    .nd30-data-table td.num {
       text-align: right;
       white-space: nowrap;
     }
@@ -372,7 +342,7 @@ function buildPrintStyles(landscape: boolean): string {
       max-height: ${landscape ? '135mm' : '185mm'};
       width: auto;
       height: auto;
-      border: 0.75pt solid #000000;
+      border: none;
       display: block;
       margin: 0 auto;
     }

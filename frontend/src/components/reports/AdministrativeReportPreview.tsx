@@ -313,25 +313,24 @@ export default function AdministrativeReportPreview({
               documentData.opening_text,
               'Chưa có nội dung mở đầu. Nhập lời văn hoặc bấm "Gợi ý nhận xét từ số liệu".'
             )}
-            <div className="nd30-meta-list">
-              <div>
-                <strong>Mã phiên bản đã chốt:</strong> {report.code} (v{report.version_number}) •{' '}
-                <strong>Chốt lúc:</strong> {formatDateTime(report.finalized_at)} bởi{' '}
-                {report.finalized_by_username}
-              </div>
-              <div>
-                <strong>Loại báo cáo:</strong> {params.report_type_label} •{' '}
-                <strong>Phạm vi:</strong> {params.admin_level_label} ({params.scope_summary})
-              </div>
-              <div>
-                <strong>Kỳ dữ liệu:</strong>{' '}
-                {params.flood_event_label || 'Theo khoảng thời gian'}
+            <ul className="nd30-plain-list">
+              <li>
+                Mã hồ sơ thống kê: <strong>{report.code}</strong> (Phiên bản v{report.version_number}
+                , chốt lúc {formatDateTime(report.finalized_at)} bởi {report.finalized_by_username}).
+              </li>
+              <li>
+                Loại báo cáo: {params.report_type_label}; Cấp hành chính: {params.admin_level_label}
+                ; Phạm vi: {params.scope_summary}.
+              </li>
+              <li>
+                Kỳ dữ liệu: {params.flood_event_label || 'Theo khoảng thời gian'}
                 {(params.date_from || params.date_to) &&
-                  ` (${params.date_from || '—'} đến ${params.date_to || '—'})`}
+                  ` (từ ${params.date_from || '—'} đến ${params.date_to || '—'})`}
                 {params.repeated_min_events != null &&
-                  ` • Ngưỡng ngập lặp lại: từ ${params.repeated_min_events} đợt trở lên`}
-              </div>
-            </div>
+                  `; ngưỡng ngập lặp lại từ ${params.repeated_min_events} đợt trở lên`}
+                .
+              </li>
+            </ul>
           </section>
 
           {/* Mục II: Kết quả thống kê (bất biến từ snapshot) */}
@@ -340,41 +339,36 @@ export default function AdministrativeReportPreview({
 
             {reportType === 'BY_ADMIN_UNIT' && (
               <>
-                <table className="nd30-kpi-table">
-                  <tbody>
-                    <tr>
-                      <td>
-                        <span className="nd30-kpi-label">Đơn vị bị ngập</span>
-                        <span className="nd30-kpi-value">{asNumber(summary.total_admin_units)}</span>
-                      </td>
-                      <td>
-                        <span className="nd30-kpi-label">Số vùng ngập</span>
-                        <span className="nd30-kpi-value">{asNumber(summary.total_zones)}</span>
-                      </td>
-                      <td>
-                        <span className="nd30-kpi-label">Tổng diện tích ngập (đã gộp)</span>
-                        <span className="nd30-kpi-value">
-                          {formatNumber(asNumber(summary.total_flooded_area_ha), 2)} ha
-                        </span>
-                        <span className="nd30-kpi-sub">
-                          Tỷ lệ {formatNumber(asNumber(summary.flooded_ratio_pct), 2)}% phạm vi
-                        </span>
-                      </td>
-                      <td>
-                        <span className="nd30-kpi-label">Độ sâu lớn nhất</span>
-                        <span className="nd30-kpi-value">{asNumber(summary.max_depth_cm)} cm</span>
-                      </td>
-                      <td>
-                        <span className="nd30-kpi-label">Tổng giờ ngập</span>
-                        <span className="nd30-kpi-value">
-                          {formatNumber(asNumber(summary.total_flood_hours), 2)} giờ
-                        </span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                <ul className="nd30-plain-list">
+                  <li>
+                    Số đơn vị hành chính bị ngập: <strong>{asNumber(summary.total_admin_units)}</strong>{' '}
+                    đơn vị; tổng số vùng ngập ghi nhận: <strong>{asNumber(summary.total_zones)}</strong>{' '}
+                    vùng.
+                  </li>
+                  <li>
+                    Tổng diện tích ngập (đã gộp phần chồng lấn):{' '}
+                    <strong>{formatNumber(asNumber(summary.total_flooded_area_ha), 2)} ha</strong>{' '}
+                    (tỷ lệ {formatNumber(asNumber(summary.flooded_ratio_pct), 2)}% diện tích phạm vi).
+                  </li>
+                  <li>
+                    Độ sâu ngập lớn nhất: <strong>{asNumber(summary.max_depth_cm)} cm</strong>; tổng
+                    thời gian ngập cộng dồn:{' '}
+                    <strong>{formatNumber(asNumber(summary.total_flood_hours), 2)} giờ</strong>.
+                  </li>
+                </ul>
 
                 <table className="nd30-data-table">
+                  <colgroup>
+                    <col style={{ width: '5%' }} />
+                    <col style={{ width: '21%' }} />
+                    <col style={{ width: '10%' }} />
+                    <col style={{ width: '7%' }} />
+                    <col style={{ width: '10%' }} />
+                    <col style={{ width: '8%' }} />
+                    <col style={{ width: '9%' }} />
+                    <col style={{ width: '10%' }} />
+                    <col style={{ width: '20%' }} />
+                  </colgroup>
                   <thead>
                     <tr>
                       <th className="center">STT</th>
@@ -385,10 +379,7 @@ export default function AdministrativeReportPreview({
                       <th className="num">Tỷ lệ (%)</th>
                       <th className="num">Sâu max (cm)</th>
                       <th className="num">Giờ ngập</th>
-                      <th className="num">Nhẹ</th>
-                      <th className="num">TB</th>
-                      <th className="num">Nặng</th>
-                      <th className="num">Rất nặng</th>
+                      <th className="center">Nhẹ / TB / Nặng / R.nặng</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -413,11 +404,11 @@ export default function AdministrativeReportPreview({
                         </td>
                         <td className="num">{formatNumber(row.flooded_ratio_pct, 2)}%</td>
                         <td className="num">{row.max_depth_cm}</td>
-                        <td className="num">{formatNumber(row.total_flood_hours, 2)}</td>
-                        <td className="num">{row.severity_counts.LIGHT}</td>
-                        <td className="num">{row.severity_counts.MODERATE}</td>
-                        <td className="num">{row.severity_counts.SEVERE}</td>
-                        <td className="num">{row.severity_counts.EXTREME}</td>
+                        <td className="num">{formatNumber(row.total_flood_hours, 1)}</td>
+                        <td className="center">
+                          {row.severity_counts.LIGHT} / {row.severity_counts.MODERATE} /{' '}
+                          {row.severity_counts.SEVERE} / {row.severity_counts.EXTREME}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -427,47 +418,20 @@ export default function AdministrativeReportPreview({
 
             {reportType === 'BY_FLOOD_EVENT' && (
               <>
-                <table className="nd30-kpi-table">
-                  <tbody>
-                    <tr>
-                      <td>
-                        <span className="nd30-kpi-label">Số đợt ngập</span>
-                        <span className="nd30-kpi-value">{asNumber(summary.total_events)}</span>
-                        <span className="nd30-kpi-sub">{asNumber(summary.total_zones)} vùng ngập</span>
-                      </td>
-                      <td>
-                        <span className="nd30-kpi-label">Tổng diện tích ngập (đã gộp)</span>
-                        <span className="nd30-kpi-value">
-                          {formatNumber(asNumber(summary.total_area_ha), 2)} ha
-                        </span>
-                      </td>
-                      <td>
-                        <span className="nd30-kpi-label">Số xã bị ảnh hưởng</span>
-                        <span className="nd30-kpi-value">
-                          {asNumber(summary.affected_communes_count)}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="nd30-kpi-label">Đường bị ngập</span>
-                        <span className="nd30-kpi-value">
-                          {formatNumber(asNumber(summary.flooded_roads_km), 3)} km
-                        </span>
-                        <span className="nd30-kpi-sub">
-                          {asNumber(summary.affected_roads_count)} đoạn đường
-                        </span>
-                      </td>
-                      <td>
-                        <span className="nd30-kpi-label">Công trình / POI</span>
-                        <span className="nd30-kpi-value">
-                          {asNumber(summary.affected_buildings_count)} công trình
-                        </span>
-                        <span className="nd30-kpi-sub">
-                          {asNumber(summary.affected_pois_count)} điểm tiện ích
-                        </span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                <ul className="nd30-plain-list">
+                  <li>
+                    Số đợt ngập thống kê: <strong>{asNumber(summary.total_events)}</strong> đợt (
+                    {asNumber(summary.total_zones)} vùng ngập); tổng diện tích ngập đã gộp:{' '}
+                    <strong>{formatNumber(asNumber(summary.total_area_ha), 2)} ha</strong>.
+                  </li>
+                  <li>
+                    Thiệt hại phạm vi &amp; hạ tầng: <strong>{asNumber(summary.affected_communes_count)}</strong>{' '}
+                    xã/phường bị ảnh hưởng; <strong>{formatNumber(asNumber(summary.flooded_roads_km), 3)} km</strong>{' '}
+                    đường giao thông ({asNumber(summary.affected_roads_count)} đoạn);{' '}
+                    <strong>{asNumber(summary.affected_buildings_count)}</strong> công trình và{' '}
+                    <strong>{asNumber(summary.affected_pois_count)}</strong> điểm tiện ích (POI).
+                  </li>
+                </ul>
 
                 <table className="nd30-data-table">
                   <thead>
@@ -519,37 +483,18 @@ export default function AdministrativeReportPreview({
 
             {reportType === 'REPEATED_FLOOD' && (
               <>
-                <table className="nd30-kpi-table">
-                  <tbody>
-                    <tr>
-                      <td>
-                        <span className="nd30-kpi-label">Ngưỡng lặp lại</span>
-                        <span className="nd30-kpi-value">≥ {asNumber(summary.min_events)} đợt</span>
-                        <span className="nd30-kpi-sub">
-                          Trong {asNumber(summary.total_event_buckets)} đợt/lần ngập
-                        </span>
-                      </td>
-                      <td>
-                        <span className="nd30-kpi-label">Tổng diện tích ngập lặp lại</span>
-                        <span className="nd30-kpi-value">
-                          {formatNumber(asNumber(summary.total_repeated_area_ha), 2)} ha
-                        </span>
-                      </td>
-                      <td>
-                        <span className="nd30-kpi-label">Số đợt chồng lớn nhất</span>
-                        <span className="nd30-kpi-value">
-                          {asNumber(summary.max_overlap_events)} đợt
-                        </span>
-                      </td>
-                      <td>
-                        <span className="nd30-kpi-label">Đơn vị có ngập lặp lại</span>
-                        <span className="nd30-kpi-value">
-                          {asNumber(summary.affected_admin_units_count)}
-                        </span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                <ul className="nd30-plain-list">
+                  <li>
+                    Ngưỡng phân tích ngập lặp lại: từ <strong>{asNumber(summary.min_events)} đợt</strong>{' '}
+                    trở lên (trong tổng số {asNumber(summary.total_event_buckets)} đợt/lần ngập).
+                  </li>
+                  <li>
+                    Tổng diện tích ngập lặp lại:{' '}
+                    <strong>{formatNumber(asNumber(summary.total_repeated_area_ha), 2)} ha</strong> tại{' '}
+                    <strong>{asNumber(summary.affected_admin_units_count)}</strong> đơn vị hành chính;
+                    số đợt chồng lặp lớn nhất: <strong>{asNumber(summary.max_overlap_events)} đợt</strong>.
+                  </li>
+                </ul>
 
                 {rows.length > 0 ? (
                   <table className="nd30-data-table">
@@ -596,32 +541,17 @@ export default function AdministrativeReportPreview({
 
             {reportType === 'MONTHLY_TREND' && (
               <>
-                <table className="nd30-kpi-table">
-                  <tbody>
-                    <tr>
-                      <td>
-                        <span className="nd30-kpi-label">Số tháng thống kê</span>
-                        <span className="nd30-kpi-value">{asNumber(summary.total_months)}</span>
-                        <span className="nd30-kpi-sub">{asNumber(summary.total_zones)} vùng ngập</span>
-                      </td>
-                      <td>
-                        <span className="nd30-kpi-label">Tổng diện tích ngập toàn kỳ (đã gộp)</span>
-                        <span className="nd30-kpi-value">
-                          {formatNumber(asNumber(summary.total_union_area_ha), 2)} ha
-                        </span>
-                      </td>
-                      <td>
-                        <span className="nd30-kpi-label">Tháng ngập cao điểm</span>
-                        <span className="nd30-kpi-value">
-                          {(summary.peak_month as string) || '—'}
-                        </span>
-                        <span className="nd30-kpi-sub">
-                          {formatNumber(asNumber(summary.peak_area_ha), 2)} ha
-                        </span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                <ul className="nd30-plain-list">
+                  <li>
+                    Số tháng thống kê: <strong>{asNumber(summary.total_months)}</strong> tháng (
+                    {asNumber(summary.total_zones)} vùng ngập); tổng diện tích ngập hợp nhất toàn kỳ:{' '}
+                    <strong>{formatNumber(asNumber(summary.total_union_area_ha), 2)} ha</strong>.
+                  </li>
+                  <li>
+                    Tháng ngập cao điểm: <strong>{(summary.peak_month as string) || '—'}</strong> (diện
+                    tích ngập {formatNumber(asNumber(summary.peak_area_ha), 2)} ha).
+                  </li>
+                </ul>
 
                 {documentData.include_chart && (
                   <PrintableMonthlyChart
@@ -684,8 +614,8 @@ export default function AdministrativeReportPreview({
                       alt={`Bản đồ hiện trạng vùng ngập báo cáo ${report.code}`}
                     />
                     <figcaption className="nd30-figure-caption">
-                      Hình: Bản đồ hiện trạng vùng ngập lụt ({mapResult.zone_count} vùng ngập
-                      {mapResult.scale_text ? ` • Tỷ lệ: ${mapResult.scale_text}` : ''})
+                      Hình: Bản đồ hiện trạng ngập lụt
+                      {mapResult.scale_text ? ` (Tỷ lệ ${mapResult.scale_text})` : ''}
                     </figcaption>
                   </figure>
                 ) : (

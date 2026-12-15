@@ -23,6 +23,10 @@
   - `components/reports/FinalizedReportWordModal.tsx`: Studio 2 cột cho phép nhập text hành chính (khóa sửa số liệu theo BR-11), thanh **Nhập nhanh** (nạp mẫu đơn vị, kế thừa từ `previous_draft`, gợi ý nhận xét từ số liệu, lưu nháp), bật/tắt lớp bản đồ, In và tải `.docx`.
   - `pages/ReportsPage.tsx`, `index.css`: Gắn nút **"Soạn Word / In"** tại danh sách & chi tiết báo cáo đã chốt và style tương ứng.
 
+- **Chỉnh sửa bố cục bản đồ & bỏ hiệu ứng card (`report_map_service.py`, `report_word_service.py`, `AdministrativeReportPreview.tsx`, `reportPrint.ts`, `index.css`)**:
+  - Bỏ dòng phụ dưới tiêu đề bản đồ, chuẩn hóa tiêu đề thành `BẢN ĐỒ HIỆN TRẠNG NGẬP LỤT TRÊN ĐỊA BÀN ...`; căn tỷ lệ `fig`/`ax` khớp chính xác vùng dữ liệu (`padding_ratio=0.07`, kẹp tỷ lệ `[0.88, 1.38]`) và vẽ khung ngoài nét đôi đối xứng theo `ax.get_position()`, giữ nhãn địa danh cách mép khung tối thiểu `9%`.
+  - Loại bỏ toàn bộ hiệu ứng card/khung hộp ở mục I và mục KPI trong `AdministrativeReportPreview.tsx` + `reportPrint.ts` (liệt kê gạch đầu dòng văn bản hành chính); cố định độ rộng bảng `table-layout: fixed` (`9.5pt` trên xem trước/in, `10pt` trên `.docx` >= 9 cột) và gộp cột `Nhẹ / TB / Nặng / R.nặng` để không tràn lề phải trang A4.
+
 ## Kiểm tra đã chạy
 - `docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py check` → Pass (`0 silenced`).
 - `docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood` → Pass (`Ran 54 tests in 31.968s - OK`).

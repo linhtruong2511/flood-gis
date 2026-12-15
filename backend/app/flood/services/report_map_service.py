@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import textwrap
 from typing import Any
 
 import matplotlib
@@ -229,9 +230,11 @@ def _choose_nice_scale(extent_width_m: float, physical_width_m: float = 0.155) -
 def _expand_extent(
     bbox: tuple[float, float, float, float],
     *,
-    padding_ratio: float = 0.18,
-    target_aspect: float = 1.45,
-) -> tuple[float, float, float, float]:
+    padding_ratio: float = 0.07,
+    min_aspect: float = 0.88,
+    max_aspect: float = 1.38,
+) -> tuple[tuple[float, float, float, float], float]:
+    """Mở rộng bounding box cân đối quanh vùng dữ liệu và trả về (extent, map_aspect)."""
     xmin, ymin, xmax, ymax = bbox
     width = max(xmax - xmin, 400.0)
     height = max(ymax - ymin, 300.0)
@@ -241,18 +244,58 @@ def _expand_extent(
     width *= 1.0 + 2.0 * padding_ratio
     height *= 1.0 + 2.0 * padding_ratio
 
-    current_aspect = width / height
-    if current_aspect < target_aspect:
+    raw_aspect = width / height
+    target_aspect = min(max_aspect, max(min_aspect, raw_aspect))
+    if raw_aspect < target_aspect:
         width = height * target_aspect
-    elif current_aspect > target_aspect:
+    elif raw_aspect > target_aspect:
         height = width / target_aspect
 
     return (
-        cx - width * 0.5,
-        cy - height * 0.5,
-        cx + width * 0.5,
-        cy + height * 0.5,
+        (
+            cx - width * 0.5,
+            cy - height * 0.5,
+            cx + width * 0.5,
+            cy + height * 0.5,
+        ),
+        target_aspect,
     )
+
+
+def _resolve_area_title_phrase(
+    scope_features: list[dict[str, Any]],
+    params_display: dict[str, Any],
+) -> str:
+    """Rút gọn tên địa bàn ngắn gọn cho tiêu đề bản đồ hành chính."""
+    if scope_features:
+        provinces = sorted(
+            {
+                (item.get("province_name") or "").strip()
+                for item in scope_features
+                if (item.get("province_name") or "").strip()
+            }
+        )
+        communes = sorted(
+            {
+                (item.get("commune_name") or "").strip()
+                for item in scope_features
+                if (item.get("commune_name") or "").strip()
+            }
+        )
+        if len(communes) == 1 and provinces:
+            return f"{communes[0]}, {provinces[0]}"
+        if len(communes) <= 2 and provinces:
+            return f"{', '.join(communes)} ({provinces[0]})"
+        if len(provinces) == 1:
+            return provinces[0]
+        if len(provinces) > 1:
+            return ", ".join(provinces[:3]) + ("..." if len(provinces) > 3 else "")
+
+    scope_summary = str(params_display.get("scope_summary") or "").strip()
+    if scope_summary and "(" in scope_summary:
+        # VD: "62 xã/phường (Phường Bạch Mai (Thành phố Hà Nội), ...)" -> ưu tiên tên địa bàn
+        return "KHU VỰC THỐNG KÊ"
+    return scope_summary or "KHU VỰC QUẢN LÝ"
 
 
 def _fetch_repeated_overlap_geoms(
@@ -343,26 +386,37 @@ def _fetch_repeated_overlap_geoms(
         return [json.loads(row[0]) for row in cursor.fetchall() if row[0]]
 
 
-def _draw_north_arrow(ax) -> None:
+def _draw_north_arrow(ax, *, map_aspect: float = 1.15) -> None:
     """Vẽ mũi tên hướng Bắc ('B') trong hộp nền trắng mờ ở góc trên phải."""
+    box_h = 0.135
+    box_w = box_h * 0.56 / max(map_aspect, 0.7)
+    x1 = 0.976
+    y1 = 0.972
+    x0 = x1 - box_w
+    y0 = y1 - box_h
+    cx = (x0 + x1) * 0.5
+
     box = FancyBboxPatch(
-        (0.905, 0.80),
-        0.075,
-        0.165,
-        boxstyle="round,pad=0.008,rounding_size=0.01",
+        (x0, y0),
+        box_w,
+        box_h,
+        boxstyle="round,pad=0.004,rounding_size=0.008",
         transform=ax.transAxes,
         facecolor="#ffffff",
         edgecolor="#334155",
-        linewidth=0.8,
-        alpha=0.88,
+        linewidth=0.75,
+        alpha=0.90,
         zorder=15,
     )
     ax.add_patch(box)
 
-    cx = 0.9425
-    top_y = 0.915
-    tip_left = np.array([[cx, top_y], [cx - 0.018, 0.825], [cx, 0.848]])
-    tip_right = np.array([[cx, top_y], [cx + 0.018, 0.825], [cx, 0.848]])
+    top_y = y0 + box_h * 0.72
+    base_y = y0 + box_h * 0.14
+    notch_y = y0 + box_h * 0.28
+    half_w = box_w * 0.25
+
+    tip_left = np.array([[cx, top_y], [cx - half_w, base_y], [cx, notch_y]])
+    tip_right = np.array([[cx, top_y], [cx + half_w, base_y], [cx, notch_y]])
     ax.add_patch(
         MplPolygon(
             tip_left,
@@ -370,7 +424,7 @@ def _draw_north_arrow(ax) -> None:
             transform=ax.transAxes,
             facecolor="#0f172a",
             edgecolor="#0f172a",
-            linewidth=0.7,
+            linewidth=0.65,
             zorder=16,
         )
     )
@@ -381,18 +435,18 @@ def _draw_north_arrow(ax) -> None:
             transform=ax.transAxes,
             facecolor="#ffffff",
             edgecolor="#0f172a",
-            linewidth=0.7,
+            linewidth=0.65,
             zorder=16,
         )
     )
     ax.text(
         cx,
-        0.942,
+        y0 + box_h * 0.87,
         "B",
         transform=ax.transAxes,
         ha="center",
         va="center",
-        fontsize=9.5,
+        fontsize=8.8,
         fontweight="bold",
         color="#0f172a",
         zorder=17,
@@ -401,37 +455,37 @@ def _draw_north_arrow(ax) -> None:
 
 def _draw_scale_bar(ax, *, extent_width_m: float, scale_text: str) -> None:
     """Vẽ thanh tỷ lệ đoạn đen-trắng và tỷ lệ số ở góc dưới trái bản đồ."""
-    target_m = extent_width_m * 0.25
+    target_m = extent_width_m * 0.24
     bar_m = min(NICE_SCALE_BAR_METERS, key=lambda cand: abs(cand - target_m))
-    bar_frac = max(0.10, min(0.36, bar_m / extent_width_m))
+    bar_frac = max(0.14, min(0.32, bar_m / extent_width_m))
 
-    pad_x = 0.025
-    pad_y = 0.032
-    box_w = bar_frac + 0.075
-    box_h = 0.115
+    pad_x = 0.026
+    pad_y = 0.030
+    box_w = max(bar_frac + 0.06, 0.23)
+    box_h = 0.102
 
     bg = FancyBboxPatch(
-        (pad_x - 0.01, pad_y - 0.012),
+        (pad_x - 0.010, pad_y - 0.010),
         box_w,
         box_h,
-        boxstyle="round,pad=0.006,rounding_size=0.008",
+        boxstyle="round,pad=0.004,rounding_size=0.006",
         transform=ax.transAxes,
         facecolor="#ffffff",
         edgecolor="#334155",
         linewidth=0.7,
-        alpha=0.88,
+        alpha=0.90,
         zorder=15,
     )
     ax.add_patch(bg)
 
     ax.text(
         pad_x,
-        pad_y + 0.074,
+        pad_y + 0.062,
         f"Tỷ lệ {scale_text}",
         transform=ax.transAxes,
         ha="left",
         va="bottom",
-        fontsize=7.8,
+        fontsize=7.6,
         fontweight="bold",
         color="#0f172a",
         zorder=16,
@@ -439,8 +493,8 @@ def _draw_scale_bar(ax, *, extent_width_m: float, scale_text: str) -> None:
 
     seg_count = 4
     seg_w = bar_frac / seg_count
-    bar_y = pad_y + 0.032
-    bar_h = 0.020
+    bar_y = pad_y + 0.028
+    bar_h = 0.018
     for idx in range(seg_count):
         fill = "#0f172a" if idx % 2 == 0 else "#ffffff"
         rect = Rectangle(
@@ -450,7 +504,7 @@ def _draw_scale_bar(ax, *, extent_width_m: float, scale_text: str) -> None:
             transform=ax.transAxes,
             facecolor=fill,
             edgecolor="#0f172a",
-            linewidth=0.7,
+            linewidth=0.65,
             zorder=16,
         )
         ax.add_patch(rect)
@@ -468,12 +522,12 @@ def _draw_scale_bar(ax, *, extent_width_m: float, scale_text: str) -> None:
     ):
         ax.text(
             pos_x,
-            pad_y + 0.004,
+            pad_y + 0.002,
             lbl,
             transform=ax.transAxes,
             ha="center",
             va="bottom",
-            fontsize=6.8,
+            fontsize=6.6,
             color="#0f172a",
             zorder=16,
         )
@@ -722,7 +776,9 @@ def render_report_map(
         if bbox is None:
             bbox = DEFAULT_FALLBACK_BBOX_3405
 
-        xmin, ymin, xmax, ymax = _expand_extent(bbox, padding_ratio=0.18, target_aspect=1.45)
+        (xmin, ymin, xmax, ymax), map_aspect = _expand_extent(
+            bbox, padding_ratio=0.07, min_aspect=0.88, max_aspect=1.38
+        )
 
         context_features: list[dict[str, Any]] = []
         province_borders: list[dict[str, Any]] = []
@@ -865,9 +921,28 @@ def render_report_map(
             scope_commune_ids=scope_commune_ids,
         )
 
-    # Dựng hình matplotlib 300 DPI
-    fig = plt.figure(figsize=(8.2, 6.9), dpi=300, facecolor="#ffffff")
-    ax = fig.add_axes([0.085, 0.25, 0.83, 0.62], facecolor="#f8fafc")
+    # Dựng hình matplotlib 300 DPI với tỷ lệ khung khớp chính xác vùng dữ liệu để không bị lệch/co hẹp
+    resolved_title = (map_title or "").strip()
+    if not resolved_title:
+        area_phrase = _resolve_area_title_phrase(scope_features, params_display)
+        resolved_title = f"BẢN ĐỒ HIỆN TRẠNG NGẬP LỤT TRÊN ĐỊA BÀN {area_phrase.upper()}"
+    wrapped_title = textwrap.fill(resolved_title, width=58)
+    title_lines_count = wrapped_title.count("\n") + 1
+
+    fig_w_in = 7.6
+    ax_w_frac = 0.80
+    ax_w_in = fig_w_in * ax_w_frac
+    ax_h_in = ax_w_in / map_aspect
+    top_pad_in = 0.72 + (title_lines_count - 1) * 0.22
+    bottom_pad_in = 1.56
+    fig_h_in = top_pad_in + ax_h_in + bottom_pad_in
+
+    ax_x0 = (1.0 - ax_w_frac) * 0.5
+    ax_y0 = bottom_pad_in / fig_h_in
+    ax_h_frac = ax_h_in / fig_h_in
+
+    fig = plt.figure(figsize=(fig_w_in, fig_h_in), dpi=300, facecolor="#ffffff")
+    ax = fig.add_axes([ax_x0, ax_y0, ax_w_frac, ax_h_frac], facecolor="#f8fafc")
     ax.set_xlim(xmin, xmax)
     ax.set_ylim(ymin, ymax)
     ax.set_aspect("equal", adjustable="box")
@@ -985,9 +1060,9 @@ def render_report_map(
             if not xy or not name:
                 continue
             lx, ly = xy
-            if not (xmin + 0.03 * (xmax - xmin) <= lx <= xmax - 0.03 * (xmax - xmin)):
+            if not (xmin + 0.09 * (xmax - xmin) <= lx <= xmax - 0.09 * (xmax - xmin)):
                 continue
-            if not (ymin + 0.03 * (ymax - ymin) <= ly <= ymax - 0.03 * (ymax - ymin)):
+            if not (ymin + 0.09 * (ymax - ymin) <= ly <= ymax - 0.09 * (ymax - ymin)):
                 continue
             if any((lx - px) ** 2 + (ly - py) ** 2 < min_dist_sq for px, py in placed_points):
                 continue
@@ -1002,6 +1077,7 @@ def render_report_map(
                 fontsize=7.2 if is_scope else 6.4,
                 fontweight="bold" if is_scope else "normal",
                 color="#0f172a" if is_scope else "#475569",
+                clip_on=True,
                 bbox={
                     "boxstyle": "round,pad=0.15",
                     "facecolor": "#ffffff",
@@ -1066,60 +1142,42 @@ def render_report_map(
     extent_width_m = xmax - xmin
     scale_text = _choose_nice_scale(extent_width_m)
     _draw_wgs84_graticule_and_neatline(ax, xmin=xmin, ymin=ymin, xmax=xmax, ymax=ymax)
-    _draw_north_arrow(ax)
+    _draw_north_arrow(ax, map_aspect=map_aspect)
     _draw_scale_bar(ax, extent_width_m=extent_width_m, scale_text=scale_text)
 
-    # 11. Khung ngoài nét đôi (bao quanh vùng bản đồ + nhãn tọa độ)
+    # 11. Khung ngoài nét đôi bám đối xứng tuyệt đối theo vị trí thực của ax
+    ax_pos = ax.get_position()
+    pad_lr = 0.36 / fig_w_in
+    pad_tb = 0.29 / fig_h_in
+    outer_x0 = ax_pos.x0 - pad_lr
+    outer_y0 = ax_pos.y0 - pad_tb
+    outer_w = ax_pos.width + 2.0 * pad_lr
+    outer_h = ax_pos.height + 2.0 * pad_tb
     outer_frame = Rectangle(
-        (0.025, 0.185),
-        0.95,
-        0.745,
+        (outer_x0, outer_y0),
+        outer_w,
+        outer_h,
         transform=fig.transFigure,
         facecolor="none",
         edgecolor="#0f172a",
-        linewidth=1.5,
+        linewidth=1.45,
         zorder=20,
     )
     fig.add_artist(outer_frame)
 
-    # 12. Tiêu đề bản đồ phía trên
-    resolved_title = (map_title or "").strip()
-    if not resolved_title:
-        rtype_label = params_display.get("report_type_label") or REPORT_TYPE_LABELS.get(
-            report.report_type, "HIỆN TRẠNG NGẬP LỤT"
-        )
-        resolved_title = f"BẢN ĐỒ HIỆN TRẠNG NGẬP LỤT — {rtype_label.upper()}"
-
+    # 12. Tiêu đề bản đồ duy nhất phía trên (không có dòng phụ dài)
+    title_y = outer_y0 + outer_h + (0.13 / fig_h_in) + (title_lines_count - 1) * (0.18 / fig_h_in)
     fig.text(
         0.5,
-        0.968,
-        resolved_title,
+        min(0.985, title_y + 0.015),
+        wrapped_title,
         ha="center",
-        va="top",
-        fontsize=11.0,
+        va="bottom" if title_lines_count == 1 else "center",
+        fontsize=10.6,
         fontweight="bold",
         color="#0f172a",
+        linespacing=1.25,
     )
-    subtitle_parts = []
-    if params_display.get("scope_summary"):
-        subtitle_parts.append(f"Phạm vi: {params_display['scope_summary']}")
-    if params_display.get("flood_event_label"):
-        subtitle_parts.append(f"Đợt ngập: {params_display['flood_event_label']}")
-    elif params_display.get("date_from") or params_display.get("date_to"):
-        subtitle_parts.append(
-            f"Kỳ: {params_display.get('date_from') or '—'} đến {params_display.get('date_to') or '—'}"
-        )
-    if subtitle_parts:
-        fig.text(
-            0.5,
-            0.941,
-            " | ".join(subtitle_parts),
-            ha="center",
-            va="top",
-            fontsize=7.8,
-            style="italic",
-            color="#334155",
-        )
 
     # 13. Bảng chú giải (Legend) bên dưới khung bản đồ
     legend_handles: list[Any] = [
@@ -1160,18 +1218,18 @@ def render_report_map(
 
     legend = fig.legend(
         handles=legend_handles,
-        loc="lower center",
-        bbox_to_anchor=(0.5, 0.048),
+        loc="upper center",
+        bbox_to_anchor=(0.5, outer_y0 - (0.10 / fig_h_in)),
         ncol=4,
         frameon=True,
-        facecolor="#f8fafc",
-        edgecolor="#cbd5e1",
-        fontsize=6.9,
-        title="CHÚ GIẢI BẢN ĐỒ",
-        title_fontsize=7.5,
-        handlelength=1.8,
-        columnspacing=1.2,
-        borderpad=0.5,
+        facecolor="#ffffff",
+        edgecolor="#94a3b8",
+        fontsize=6.8,
+        title="CHÚ GIẢI",
+        title_fontsize=7.3,
+        handlelength=1.7,
+        columnspacing=1.1,
+        borderpad=0.45,
     )
     legend.get_title().set_fontweight("bold")
 
@@ -1182,11 +1240,11 @@ def render_report_map(
     )
     fig.text(
         0.5,
-        0.015,
+        0.016,
         footer_text,
         ha="center",
         va="bottom",
-        fontsize=6.6,
+        fontsize=6.5,
         color="#334155",
     )
 

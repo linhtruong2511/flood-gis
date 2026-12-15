@@ -395,7 +395,7 @@ def _build_table_spec(
             "Giờ ngập",
             "Nhẹ / TB / Nặng / R.nặng",
         ]
-        ratios = [0.055, 0.165, 0.125, 0.075, 0.105, 0.105, 0.08, 0.085, 0.085, 0.12]
+        ratios = [0.055, 0.165, 0.125, 0.070, 0.105, 0.105, 0.080, 0.085, 0.080, 0.130]
         aligns = ["C", "L", "L", "R", "R", "R", "R", "R", "R", "C"]
         table_rows: list[list[str]] = []
         for idx, r in enumerate(rows_data, start=1):
@@ -587,6 +587,9 @@ def _render_report_data_table(doc: Document, report: FinalizedReport, *, usable_
         "R": WD_ALIGN_PARAGRAPH.RIGHT,
     }
 
+    table_font_pt = 10.0 if usable_dxa <= PORTRAIT_USABLE_DXA and len(headers) >= 9 else 11.0
+    cell_lr_dxa = 45 if usable_dxa <= PORTRAIT_USABLE_DXA and len(headers) >= 9 else 65
+
     # Dòng tiêu đề
     hdr_row = table.rows[0]
     _set_row_tbl_header(hdr_row)
@@ -595,14 +598,14 @@ def _render_report_data_table(doc: Document, report: FinalizedReport, *, usable_
         cell = hdr_row.cells[col_idx]
         cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
         _set_cell_shading(cell, "F1F5F9")
-        _set_cell_margins(cell, top_dxa=70, bottom_dxa=70, left_dxa=65, right_dxa=65)
+        _set_cell_margins(cell, top_dxa=65, bottom_dxa=65, left_dxa=cell_lr_dxa, right_dxa=cell_lr_dxa)
         p = cell.paragraphs[0]
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p.paragraph_format.space_before = Pt(0)
         p.paragraph_format.space_after = Pt(0)
-        p.paragraph_format.line_spacing = 1.1
+        p.paragraph_format.line_spacing = 1.08
         run = p.add_run(header_text)
-        _set_run_font(run, size_pt=11, bold=True)
+        _set_run_font(run, size_pt=table_font_pt, bold=True)
 
     # Các dòng dữ liệu
     for row_idx, row_vals in enumerate(body_rows, start=1):
@@ -611,14 +614,14 @@ def _render_report_data_table(doc: Document, report: FinalizedReport, *, usable_
         for col_idx, val in enumerate(row_vals):
             cell = row.cells[col_idx]
             cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-            _set_cell_margins(cell, top_dxa=55, bottom_dxa=55, left_dxa=65, right_dxa=65)
+            _set_cell_margins(cell, top_dxa=50, bottom_dxa=50, left_dxa=cell_lr_dxa, right_dxa=cell_lr_dxa)
             p = cell.paragraphs[0]
             p.alignment = align_map[aligns[col_idx]]
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after = Pt(0)
-            p.paragraph_format.line_spacing = 1.1
+            p.paragraph_format.line_spacing = 1.08
             run = p.add_run(val)
-            _set_run_font(run, size_pt=11, bold=False)
+            _set_run_font(run, size_pt=table_font_pt, bold=False)
 
     # Dòng tổng hợp
     if total_row:
@@ -628,14 +631,14 @@ def _render_report_data_table(doc: Document, report: FinalizedReport, *, usable_
             cell = trow.cells[col_idx]
             cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
             _set_cell_shading(cell, "F8FAFC")
-            _set_cell_margins(cell, top_dxa=65, bottom_dxa=65, left_dxa=65, right_dxa=65)
+            _set_cell_margins(cell, top_dxa=60, bottom_dxa=60, left_dxa=cell_lr_dxa, right_dxa=cell_lr_dxa)
             p = cell.paragraphs[0]
             p.alignment = align_map[aligns[col_idx]]
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after = Pt(0)
-            p.paragraph_format.line_spacing = 1.1
+            p.paragraph_format.line_spacing = 1.08
             run = p.add_run(val)
-            _set_run_font(run, size_pt=11, bold=True)
+            _set_run_font(run, size_pt=table_font_pt, bold=True)
 
 
 def _render_kpi_summary_paragraphs(doc: Document, report: FinalizedReport) -> None:
@@ -931,7 +934,7 @@ def build_report_docx(
         p_map_cap.paragraph_format.space_after = Pt(8)
         _set_run_font(
             p_map_cap.add_run(
-                f"Hình {fig_idx}: Bản đồ hiện trạng vùng ngập lụt trong kỳ báo cáo{scale_suffix}"
+                f"Hình {fig_idx}: Bản đồ hiện trạng ngập lụt{scale_suffix}"
             ),
             size_pt=12,
             italic=True,

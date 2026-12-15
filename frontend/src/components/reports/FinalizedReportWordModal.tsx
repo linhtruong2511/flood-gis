@@ -171,7 +171,7 @@ export default function FinalizedReportWordModal({
   const mapAbortRef = useRef<AbortController | null>(null);
 
   const requestMapRender = useCallback(
-    async (targetReportId: number, options: ReportDocumentMapOptions, subjectTitle?: string) => {
+    async (targetReportId: number, options: ReportDocumentMapOptions) => {
       if (mapAbortRef.current) {
         mapAbortRef.current.abort();
       }
@@ -181,14 +181,7 @@ export default function FinalizedReportWordModal({
       setMapLoading(true);
       setMapError(null);
       try {
-        const res = await renderFinalizedReportMap(
-          targetReportId,
-          {
-            ...options,
-            map_title: subjectTitle?.trim() || undefined,
-          },
-          controller.signal
-        );
+        const res = await renderFinalizedReportMap(targetReportId, options, controller.signal);
         if (controller.signal.aborted) return;
         setMapResult(res);
         setRenderedMapOptionsSig(JSON.stringify(options));
@@ -232,7 +225,7 @@ export default function FinalizedReportWordModal({
         setForm(initial);
         setHasUnsavedChanges(false);
         if (initial.include_map) {
-          void requestMapRender(reportId, initial.map_options, initial.subject);
+          void requestMapRender(reportId, initial.map_options);
         }
       })
       .catch((err) => {
@@ -295,7 +288,7 @@ export default function FinalizedReportWordModal({
     if (checked && reportId !== null) {
       const currentSig = JSON.stringify(form.map_options);
       if (!mapResult || renderedMapOptionsSig !== currentSig) {
-        void requestMapRender(reportId, form.map_options, form.subject);
+        void requestMapRender(reportId, form.map_options);
       }
     }
   };
@@ -841,9 +834,7 @@ export default function FinalizedReportWordModal({
                       <button
                         type="button"
                         className="btn btn-outline btn-sm"
-                        onClick={() =>
-                          void requestMapRender(reportId, form.map_options, form.subject)
-                        }
+                        onClick={() => void requestMapRender(reportId, form.map_options)}
                         disabled={mapLoading}
                       >
                         {mapLoading ? (
