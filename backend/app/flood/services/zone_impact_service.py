@@ -2,6 +2,7 @@ from datetime import datetime, timezone as dt_timezone
 import json
 import logging
 import math
+import time
 
 from django.contrib.gis.db.models.functions import (
     Area,
@@ -26,8 +27,25 @@ from flood.models import FloodZone
 logger = logging.getLogger(__name__)
 
 IMPACT_CACHE_TIMEOUT_SECONDS = 300
+BASEMAP_CACHE_VERSION_KEY = "basemap:impact_cache_version"
 MAX_BUFFER_M = 5000.0
 _NON_CRITICAL_RANK = 999
+
+
+def get_basemap_cache_version() -> str:
+    """Lấy phiên bản dữ liệu nền hiện tại để vô hiệu hóa cache tác động khi nền thay đổi."""
+    version = cache.get(BASEMAP_CACHE_VERSION_KEY)
+    if version is None:
+        version = "1"
+        cache.set(BASEMAP_CACHE_VERSION_KEY, version, timeout=None)
+    return str(version)
+
+
+def bump_basemap_cache_version() -> str:
+    """Tăng phiên bản cache dữ liệu nền sau khi nạp hoặc cập nhật bảng nền."""
+    new_version = str(time.time_ns())
+    cache.set(BASEMAP_CACHE_VERSION_KEY, new_version, timeout=None)
+    return new_version
 
 CRITICAL_ROAD_FCLASS_RANKS: dict[str, int] = {
     "motorway": 10,
@@ -605,8 +623,9 @@ def _build_impact_cache_key(
     )
     limit_part = "all" if limit is None else str(limit)
     buffer_part = f"{round(float(buffer_m), 2):g}"
+    basemap_ver = get_basemap_cache_version()
     return (
-        f"flood_zone_impact:v4:zone={zone_id}"
+        f"flood_zone_impact:v4:bm={basemap_ver}:zone={zone_id}"
         f":updated={updated_part}"
         f":geom={int(bool(include_geom))}"
         f":limit={limit_part}"

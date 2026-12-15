@@ -2,13 +2,22 @@ import json
 
 from rest_framework import viewsets
 from rest_framework.decorators import action
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_gis.filters import InBBoxFilter
 from django.contrib.gis.db.models import Union
+from core.permissions import IsAdminRole
 from core.utils import parse_bool_query_param, parse_optional_int
 from users.services import get_user_allowed_commune_gids
+from .services import (
+    get_base_layer_dataset_detail,
+    get_base_layer_dataset_features,
+    import_basemap_upload,
+    inspect_basemap_upload,
+    list_base_layer_datasets,
+)
 from .models import (
     AdministrativeBoundary,
     Buildings,
@@ -127,3 +136,80 @@ class AdminUnitListView(APIView):
             for unit in qs
         ]
         return Response(items)
+
+
+def _extract_uploaded_files(request) -> list:
+    files = list(request.FILES.getlist("files"))
+    if not files:
+        single = request.FILES.get("file")
+        if single is not None:
+            files = [single]
+    return files
+
+
+class BasemapDatasetListView(APIView):
+    """Danh sách các bộ dữ liệu nền cho trang Quản lý dữ liệu nền của Quản trị viên."""
+
+    permission_classes = [IsAdminRole]
+
+    def get(self, request):
+        return Response(list_base_layer_datasets())
+
+
+class BasemapDatasetDetailView(APIView):
+    """Chi tiết thông tin, cấu trúc cột và lịch sử cập nhật của một bộ dữ liệu nền."""
+
+    permission_classes = [IsAdminRole]
+
+    def get(self, request, layer_key: str):
+        return Response(get_base_layer_dataset_detail(layer_key))
+
+
+class BasemapDatasetFeaturesView(APIView):
+    """Truy vấn đối tượng GeoJSON theo khung nhìn viewport (bbox) hiện tại của bản đồ."""
+
+    permission_classes = [IsAdminRole]
+
+    def get(self, request, layer_key: str):
+        payload = get_base_layer_dataset_features(
+            layer_key,
+            bbox_raw=request.query_params.get("bbox"),
+            zoom_raw=request.query_params.get("zoom"),
+            limit_raw=request.query_params.get("limit"),
+        )
+        return Response(payload)
+
+
+class BasemapDatasetInspectView(APIView):
+    """Kiểm tra tự động định dạng tệp, hệ tọa độ, ánh xạ cột và mẫu dữ liệu trước khi nạp."""
+
+    permission_classes = [IsAdminRole]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, layer_key: str):
+        payload = inspect_basemap_upload(
+            layer_key=layer_key,
+            uploaded_files=_extract_uploaded_files(request),
+            source_srid_raw=request.data.get("source_srid"),
+            import_mode_raw=request.data.get("import_mode"),
+        )
+        return Response(payload)
+
+
+class BasemapDatasetImportView(APIView):
+    """Nạp dữ liệu nền từ SHP (zip/bộ tệp/đơn lẻ), KML, GeoJSON hoặc CSV vào PostGIS."""
+
+    permission_classes = [IsAdminRole]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, layer_key: str):
+        payload = import_basemap_upload(
+            layer_key=layer_key,
+            uploaded_files=_extract_uploaded_files(request),
+            performed_by=request.user,
+            import_mode_raw=request.data.get("import_mode"),
+            data_source_raw=request.data.get("data_source"),
+            source_srid_raw=request.data.get("source_srid"),
+            column_mapping_raw=request.data.get("column_mapping"),
+        )
+        return Response(payload)

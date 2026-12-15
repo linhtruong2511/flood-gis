@@ -1,5 +1,14 @@
 import api from './api';
-import type { AdminUnitOption, GeoJsonData } from '../types/gis';
+import type {
+  AdminUnitOption,
+  BasemapDatasetDetail,
+  BasemapDatasetFeaturesResponse,
+  BasemapDatasetItem,
+  BasemapImportResponse,
+  BasemapInspectResponse,
+  BasemapLayerKey,
+  GeoJsonData,
+} from '../types/gis';
 
 /**
  * Tải GeoJSON FeatureCollection cho 1 lớp basemap.
@@ -47,5 +56,64 @@ export async function fetchAssignedAdminUnits(
     },
     signal,
   });
+  return data;
+}
+
+export async function fetchBasemapDatasets(
+  signal?: AbortSignal
+): Promise<BasemapDatasetItem[]> {
+  const { data } = await api.get<BasemapDatasetItem[]>('/basemap/datasets/', { signal });
+  return data;
+}
+
+export async function fetchBasemapDatasetDetail(
+  layerKey: BasemapLayerKey,
+  signal?: AbortSignal
+): Promise<BasemapDatasetDetail> {
+  const { data } = await api.get<BasemapDatasetDetail>(`/basemap/datasets/${layerKey}/`, {
+    signal,
+  });
+  return data;
+}
+
+export async function fetchBasemapDatasetFeatures(
+  layerKey: BasemapLayerKey,
+  params: { bbox?: string; zoom?: number; limit?: number },
+  signal?: AbortSignal
+): Promise<BasemapDatasetFeaturesResponse> {
+  const { data } = await api.get<BasemapDatasetFeaturesResponse>(
+    `/basemap/datasets/${layerKey}/features/`,
+    { params, signal }
+  );
+  return data;
+}
+
+export async function inspectBasemapUpload(
+  layerKey: BasemapLayerKey,
+  formData: FormData,
+  signal?: AbortSignal
+): Promise<BasemapInspectResponse> {
+  const { data } = await api.post<BasemapInspectResponse>(
+    `/basemap/datasets/${layerKey}/inspect/`,
+    formData,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      signal,
+    }
+  );
+  return data;
+}
+
+export async function importBasemapUpload(
+  layerKey: BasemapLayerKey,
+  formData: FormData
+): Promise<BasemapImportResponse> {
+  const { data } = await api.post<BasemapImportResponse>(
+    `/basemap/datasets/${layerKey}/import/`,
+    formData,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }
+  );
   return data;
 }

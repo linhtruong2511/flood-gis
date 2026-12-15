@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   BarChart3,
   CalendarCog,
+  Database,
   History,
   Layers,
   LogOut,
@@ -36,6 +37,11 @@ const ADMIN_NAV_ITEMS = [
     to: '/reports',
     label: 'Thống kê, báo cáo',
     icon: BarChart3,
+  },
+  {
+    to: '/admin-basemaps',
+    label: 'Quản lý dữ liệu nền',
+    icon: Database,
   },
   {
     to: '/admin-users',

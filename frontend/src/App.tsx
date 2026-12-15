@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute';
 import AdminUsersPage from './pages/AdminUsersPage';
 import AuditLogsPage from './pages/AuditLogsPage';
+import BasemapManagePage from './pages/BasemapManagePage';
 import FloodEventsPage from './pages/FloodEventsPage';
 import FloodZonesManagePage from './pages/FloodZonesManagePage';
 import LoginPage from './pages/LoginPage';
@@ -43,6 +44,14 @@ export default function App() {
         element={
           <ProtectedRoute>
             <ReportsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin-basemaps"
+        element={
+          <ProtectedRoute>
+            <BasemapManagePage />
           </ProtectedRoute>
         }
       />

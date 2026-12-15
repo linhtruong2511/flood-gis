@@ -29,6 +29,8 @@ from .zone_impact_service import (
     IMPACT_CACHE_TIMEOUT_SECONDS,
     MAX_BUFFER_M,
     _build_impact_cache_key,
+    bump_basemap_cache_version,
+    get_basemap_cache_version,
     get_flood_zone_spatial_impact,
 )
 from .zone_service import (
@@ -54,6 +56,7 @@ __all__ = [
     "REPORT_TYPE_LABELS",
     "ZoneWorkflowConflict",
     "_build_impact_cache_key",
+    "bump_basemap_cache_version",
     "can_user_edit_zone",
     "cancel_flood_zone",
     "compute_affected_communes_for_geom",
@@ -64,6 +67,7 @@ __all__ = [
     "find_out_of_range_zones",
     "generate_flood_report",
     "generate_unique_flood_zone_code",
+    "get_basemap_cache_version",
     "get_finalized_report_for_user",
     "get_flood_events_queryset",
     "get_flood_zone_spatial_impact",

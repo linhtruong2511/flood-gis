@@ -149,4 +149,15 @@
   - Khi `OFFICER` đăng nhập, bản đồ tự động căn khung và vẽ đường viền nét đứt ranh giới đơn vị phụ trách kèm nút **"Về phạm vi"** trên `.map-scope-pill`; khi mở trình biên tập vùng ngập, bật lớp mặt nạ làm mờ vùng ngoài (`fillRule: 'evenodd'`).
   - `FloodZoneEditorDrawer` kiểm tra hình học đang vẽ (`SURVEYED` và `ESTIMATED`) theo thời gian thực: chặn lưu khi nằm hoàn toàn ngoài phạm vi (`OUTSIDE`) hoặc chưa gán đơn vị (`NO_ASSIGNMENTS`), và chỉ cảnh báo vàng khi lấn sang phường bên cạnh (`ENCROACHING`) để vẫn bảo toàn luồng thông báo lấn đơn vị theo BR-10.
 
+## 2026-12-15: Quản lý dữ liệu nền cho Quản trị viên (`/admin-basemaps` & `backend/app/basemap/`)
+- **Quản lý 6 bộ dữ liệu nền chuẩn (`basemap.BaseLayerDataset`, `basemap.BaseLayerImportLog`, migration `0004`)**:
+  - Theo dõi metadata (`data_source`, `feature_count`, `bbox`, `updated_by`, `updated_at`) và lịch sử nạp cho 6 bảng nền thực tế (`administrative_boundary`, `roads`, `buildings`, `poins`, `poins_a`, `water`) thông qua package `backend/app/basemap/services/` (`registry.py`, `dataset_service.py`, `import_service.py`).
+  - Hỗ trợ 5 endpoint chỉ dành cho `ADMIN` (`IsAdminRole`): `GET /api/v1/basemap/datasets/`, `GET /api/v1/basemap/datasets/<layer_key>/`, `GET /api/v1/basemap/datasets/<layer_key>/features/` (lọc theo viewport `bbox`, đơn giản hóa hình học theo `zoom` và giới hạn số lượng trả về), `POST /api/v1/basemap/datasets/<layer_key>/inspect/`, `POST /api/v1/basemap/datasets/<layer_key>/import/`.
+- **Quy trình nạp file đa định dạng & bảo toàn lịch sử hành chính**:
+  - Tự động nhận diện nội dung tệp đầu vào: Shapefile (`.zip`, bộ nhiều tệp `.shp/.shx/.dbf/.prj/.cpg`, hoặc `.shp` đơn lẻ với `SHAPE_RESTORE_SHX=YES`), `KML`, `GeoJSON`, `CSV` (tọa độ `lat`/`lon` chỉ cho phép với lớp điểm `pois`; các lớp đường/đa giác yêu cầu cột `wkt` hoặc `geojson`).
+  - Dùng `ogrinfo -json` kiểm tra schema/CRS/mẫu dòng và `ogr2ogr -f GeoJSONSeq -t_srs EPSG:4326 -dim XY -makevalid` kết hợp `psycopg` `COPY` vào `TEMP TABLE` trong `transaction.atomic()` cho cả hai chế độ `REPLACE` và `APPEND`.
+  - Khi `REPLACE` bảng `administrative_boundary`, không reset sequence `administrative_boundary_gid_seq` và giữ nguyên `gid` cho các `commune_code` khớp duy nhất, đồng thời không chỉnh sửa hay xóa dữ liệu lịch sử (`flood_zones`, `user_administrative_units`, `notifications`, `finalized_reports`, `audit_logs`).
+  - Sau mỗi lần nạp thành công, ghi `AuditLog` (`entity_type='BASE_LAYER'`) và gọi `bump_basemap_cache_version()` (`zone_impact_service.py`) để vô hiệu hóa ngay cache tác động vùng ngập (`flood_zone_impact:v4:bm=<ver>:...`).
+- **Giao diện Quản lý dữ liệu nền (`BasemapManagePage.tsx`)**:
+  - Bảng danh sách bộ dữ liệu; Modal Chi tiết (`BasemapDatasetDetailModal.tsx`) không nhúng bản đồ mà hiển thị cấu trúc cột, phân bố danh mục, lịch sử nạp và nút **"Mở bản đồ dữ liệu"**; Modal Bản đồ (`BasemapDatasetMapModal.tsx`) tải đối tượng động theo khung nhìn (`bbox` + `zoom`) hiện tại; Modal Nạp dữ liệu (`BasemapImportModal.tsx`) cho chọn dataset đích, chế độ `REPLACE`/`APPEND`, ánh xạ cột và xem trước mẫu.
 

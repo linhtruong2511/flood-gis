@@ -924,3 +924,127 @@ export interface FinalizedReportListParams {
   page_size?: number;
 }
 
+export type BasemapLayerKey =
+  | 'administrative_boundary'
+  | 'roads'
+  | 'buildings'
+  | 'pois'
+  | 'pois_a'
+  | 'water';
+
+export type BasemapImportMode = 'REPLACE' | 'APPEND';
+
+export type BasemapFileFormat =
+  | 'SHP_ZIP'
+  | 'SHP_MULTI'
+  | 'SHP_SINGLE'
+  | 'KML'
+  | 'GEOJSON'
+  | 'CSV';
+
+export interface BasemapColumnSpec {
+  name: string;
+  label: string;
+  data_type: 'text' | 'smallint' | 'float';
+  max_length: number | null;
+}
+
+export interface BasemapImportLogItem {
+  id: number;
+  import_mode: BasemapImportMode;
+  file_format: BasemapFileFormat;
+  file_name: string;
+  file_size_bytes: number;
+  data_source: string;
+  source_crs: string;
+  source_feature_count: number;
+  imported_feature_count: number;
+  skipped_feature_count: number;
+  previous_feature_count: number;
+  column_mapping: Record<string, string>;
+  warnings: string[];
+  imported_by_username: string | null;
+  imported_at: string;
+}
+
+export interface BasemapDatasetItem {
+  id: number;
+  layer_key: BasemapLayerKey;
+  name: string;
+  description: string;
+  db_table: string;
+  geometry_type: 'MultiPolygon' | 'MultiLineString' | 'Point';
+  geom_family: 'POLYGON' | 'LINE' | 'POINT';
+  data_source: string;
+  feature_count: number;
+  bbox: [number, number, number, number] | null;
+  updated_by_username: string | null;
+  updated_at: string | null;
+  latest_import: BasemapImportLogItem | null;
+}
+
+export interface BasemapDatasetDetail extends BasemapDatasetItem {
+  breakdown_label: string;
+  breakdown: Array<{ label: string; count: number }>;
+  columns: BasemapColumnSpec[];
+  import_logs: BasemapImportLogItem[];
+}
+
+export interface BasemapDatasetFeaturesMeta {
+  layer_key: BasemapLayerKey;
+  geometry_type: string;
+  bbox: [number, number, number, number];
+  zoom: number | null;
+  limit: number;
+  total_in_bbox: number;
+  returned_count: number;
+  truncated: boolean;
+}
+
+export interface BasemapDatasetFeaturesResponse extends GeoJsonData {
+  meta: BasemapDatasetFeaturesMeta;
+}
+
+export interface BasemapInspectAdminImpact {
+  total_officer_assignments: number;
+  commune_assignments: number;
+  province_assignments: number;
+  matched_commune_assignments: number;
+  unmatched_commune_assignments: number;
+  note: string;
+}
+
+export interface BasemapInspectResponse {
+  layer_key: BasemapLayerKey;
+  dataset_name: string;
+  target_geometry_type: string;
+  detected_format: BasemapFileFormat;
+  file_name: string;
+  file_size_bytes: number;
+  source_layer_name: string;
+  source_geometry_types: string[];
+  source_feature_count: number;
+  source_crs_name: string | null;
+  detected_srid: number | null;
+  effective_srid: number;
+  has_explicit_crs: boolean;
+  extent: [number, number, number, number] | null;
+  source_fields: Array<{ name: string; type: string }>;
+  target_columns: BasemapColumnSpec[];
+  suggested_mapping: Record<string, string | null>;
+  sample_rows: Array<Record<string, unknown>>;
+  warnings: string[];
+  admin_impact: BasemapInspectAdminImpact | null;
+}
+
+export interface BasemapImportResponse {
+  dataset: BasemapDatasetItem;
+  import_log_id: number;
+  import_mode: BasemapImportMode;
+  file_format: BasemapFileFormat;
+  source_feature_count: number;
+  imported_feature_count: number;
+  skipped_feature_count: number;
+  warnings: string[];
+}
+
