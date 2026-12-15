@@ -3213,6 +3213,18 @@ class FloodReportTest(APITestCase):
         )
         self.assertEqual(resp_forbidden_unit.status_code, status.HTTP_403_FORBIDDEN)
 
+        resp_forbidden_province_level = self.client.post(
+            preview_url,
+            {
+                "report_type": "BY_ADMIN_UNIT",
+                "date_from": date_from,
+                "date_to": date_to,
+                "admin_level": "PROVINCE",
+            },
+            format="json",
+        )
+        self.assertEqual(resp_forbidden_province_level.status_code, status.HTTP_403_FORBIDDEN)
+
         resp_officer_default = self.client.post(
             preview_url,
             {

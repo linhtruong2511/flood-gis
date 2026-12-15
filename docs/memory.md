@@ -137,7 +137,7 @@
 - **Quy tắc dữ liệu & Phân quyền báo cáo (`backend/app/flood/services/report_service.py`)**:
   - Chỉ tính các vùng ngập chưa hủy (`is_cancelled=False`) và thuộc đợt ngập `VISIBLE` (hoặc vùng độc lập `flood_event IS NULL`), không tính đợt `HIDDEN` kể cả với `ADMIN` để giữ đồng nhất `parameters_hash`.
   - Áp dụng `BR-05`: gộp vùng (`ST_UnaryUnion` trên `EPSG:3405`) trước khi đo diện tích, độ dài đường (loại trừ `bridge='T'`) và đếm công trình; phần chồng nhau không cộng hai lần. Với `REPEATED_FLOOD`, gộp theo từng `flood_event_id` trước rồi phân rã đa giác (`ST_Boundary` + `ST_Polygonize` + `ST_PointOnSurface`) để lấy diện tích ngập từ `N` đợt trở lên.
-  - `OFFICER` chỉ được lập báo cáo và xem phiên bản đã chốt nằm trong phạm vi `get_user_allowed_commune_gids` (hoặc do chính mình chốt); `ADMIN` xem và lập trên toàn bộ đơn vị.
+  - `OFFICER` chỉ được lập báo cáo ở cấp `COMMUNE` (Xã/Phường) trong phạm vi `get_user_allowed_commune_gids` (chặn `admin_level="PROVINCE"` bằng `403` và chỉ hiện bộ lọc `Tỉnh / Thành phố` trên UI khi phạm vi được giao có từ 2 tỉnh trở lên), đồng thời chỉ xem phiên bản đã chốt cấp `COMMUNE` thuộc phạm vi (hoặc do chính mình chốt); `ADMIN` xem và lập ở cả cấp `COMMUNE` và `PROVINCE` trên toàn bộ đơn vị.
 - **Giao diện & Xuất dữ liệu (`ReportsPage.tsx`, `MonthlyFloodChart.tsx`, `export.py`)**:
   - Tuyến `/reports` dùng `AdminLayout` cho `ADMIN` và `Navbar` cho `OFFICER` (tương tự `/flood-zones`), gồm 2 tab `"Lập báo cáo"` và `"Phiên bản đã chốt"`.
   - Biểu đồ `MONTHLY_TREND` vẽ bằng SVG thuần không thêm thư viện ngoài; xuất bảng thống kê dùng CSV UTF-8 BOM qua `ExportDataModal` (UC007).

@@ -172,14 +172,18 @@ export default function ReportsPage() {
       .sort((a, b) => a.name.localeCompare(b.name, 'vi'));
   }, [scopedAdminUnits]);
 
+  const showProvinceFilter = isAdmin || provinceOptions.length > 1;
+  const effectiveAdminLevel: ReportAdminLevel = isAdmin ? adminLevel : 'COMMUNE';
+  const effectiveProvinceCode = showProvinceFilter ? selectedProvinceCode : '';
+
   const communeOptions = useMemo(() => {
-    const list = selectedProvinceCode
-      ? scopedAdminUnits.filter((u) => u.province_code === selectedProvinceCode)
+    const list = effectiveProvinceCode
+      ? scopedAdminUnits.filter((u) => u.province_code === effectiveProvinceCode)
       : scopedAdminUnits;
     return [...list].sort((a, b) =>
       (a.commune_name || '').localeCompare(b.commune_name || '', 'vi')
     );
-  }, [scopedAdminUnits, selectedProvinceCode]);
+  }, [effectiveProvinceCode, scopedAdminUnits]);
 
   const currentFormSignature = useMemo(
     () =>
@@ -188,20 +192,20 @@ export default function ReportsPage() {
         floodEventId,
         dateFrom,
         dateTo,
-        adminLevel,
-        selectedProvinceCode,
+        adminLevel: effectiveAdminLevel,
+        selectedProvinceCode: effectiveProvinceCode,
         selectedAdminUnitId,
         repeatedMinEvents: reportType === 'REPEATED_FLOOD' ? repeatedMinEvents : '',
       }),
     [
-      adminLevel,
       dateFrom,
       dateTo,
+      effectiveAdminLevel,
+      effectiveProvinceCode,
       floodEventId,
       repeatedMinEvents,
       reportType,
       selectedAdminUnitId,
-      selectedProvinceCode,
     ]
   );
 
@@ -247,8 +251,8 @@ export default function ReportsPage() {
       flood_event_id: parsedEventId,
       date_from: dateFrom || null,
       date_to: dateTo || null,
-      admin_level: adminLevel,
-      province_codes: selectedProvinceCode ? [selectedProvinceCode] : undefined,
+      admin_level: effectiveAdminLevel,
+      province_codes: effectiveProvinceCode ? [effectiveProvinceCode] : undefined,
       admin_unit_ids: selectedAdminUnitId ? [Number(selectedAdminUnitId)] : undefined,
       repeated_min_events: parsedMinEvents,
     };
@@ -391,7 +395,7 @@ export default function ReportsPage() {
     !finalizing;
 
   const content = (
-    <div className="admin-page">
+    <div className="admin-container">
       <div className="admin-page-header">
         <div>
           <h1>Thống kê, báo cáo thiệt hại</h1>
@@ -475,7 +479,9 @@ export default function ReportsPage() {
 
             <div className="report-form-grid">
               <div className="form-group">
-                <label htmlFor="report-flood-event">Đợt ngập (tùy chọn nếu đã chọn thời gian)</label>
+                <label htmlFor="report-flood-event" title="Tùy chọn nếu đã chọn khoảng thời gian">
+                  Đợt ngập (tùy chọn)
+                </label>
                 <select
                   id="report-flood-event"
                   value={floodEventId}
@@ -511,42 +517,48 @@ export default function ReportsPage() {
                 />
               </div>
 
-              <div className="form-group">
-                <label htmlFor="report-admin-level">Cấp tổng hợp hành chính</label>
-                <select
-                  id="report-admin-level"
-                  value={adminLevel}
-                  onChange={(e) => setAdminLevel(e.target.value as ReportAdminLevel)}
-                >
-                  {REPORT_ADMIN_LEVEL_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {isAdmin && (
+                <div className="form-group">
+                  <label htmlFor="report-admin-level">Cấp tổng hợp hành chính</label>
+                  <select
+                    id="report-admin-level"
+                    value={adminLevel}
+                    onChange={(e) => setAdminLevel(e.target.value as ReportAdminLevel)}
+                  >
+                    {REPORT_ADMIN_LEVEL_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
-              <div className="form-group">
-                <label htmlFor="report-province">Tỉnh / Thành phố</label>
-                <select
-                  id="report-province"
-                  value={selectedProvinceCode}
-                  onChange={(e) => {
-                    setSelectedProvinceCode(e.target.value);
-                    setSelectedAdminUnitId('');
-                  }}
-                  disabled={metaLoading}
-                >
-                  <option value="">
-                    {isAdmin ? 'Toàn bộ tỉnh/thành phố' : 'Tất cả tỉnh thuộc phạm vi được giao'}
-                  </option>
-                  {provinceOptions.map((prov) => (
-                    <option key={prov.code} value={prov.code}>
-                      {prov.name}
+              {showProvinceFilter && (
+                <div className="form-group">
+                  <label htmlFor="report-province">Tỉnh / Thành phố</label>
+                  <select
+                    id="report-province"
+                    value={selectedProvinceCode}
+                    onChange={(e) => {
+                      setSelectedProvinceCode(e.target.value);
+                      setSelectedAdminUnitId('');
+                    }}
+                    disabled={metaLoading}
+                  >
+                    <option value="">
+                      {isAdmin
+                        ? 'Toàn bộ tỉnh/thành phố'
+                        : 'Tất cả tỉnh thuộc phạm vi được giao'}
                     </option>
-                  ))}
-                </select>
-              </div>
+                    {provinceOptions.map((prov) => (
+                      <option key={prov.code} value={prov.code}>
+                        {prov.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="form-group">
                 <label htmlFor="report-commune">Xã / Phường</label>

@@ -244,6 +244,8 @@ def validate_and_normalize_report_params(
         raise ValidationError(
             {"admin_level": "Cấp đơn vị hành chính phải là COMMUNE hoặc PROVINCE."}
         )
+    if not is_admin_user(user) and admin_level != "COMMUNE":
+        raise PermissionDenied("Cán bộ chỉ được phép lập báo cáo ở cấp Xã/Phường.")
 
     province_codes = _parse_str_list(
         payload.get("province_codes"),
@@ -1536,7 +1538,10 @@ def _user_can_access_finalized_report(
         return True
     if report.finalized_by_id == user.id:
         return True
-    scope_ids = (report.parameters or {}).get("scope_commune_ids")
+    params = report.parameters or {}
+    if params.get("admin_level") == "PROVINCE":
+        return False
+    scope_ids = params.get("scope_commune_ids")
     if not isinstance(scope_ids, list) or not scope_ids:
         return False
     return set(scope_ids).issubset(allowed_gids)
