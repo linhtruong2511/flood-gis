@@ -764,3 +764,163 @@ export interface FloodNotificationListResponse {
   total_pages: number;
   results: FloodNotificationItem[];
 }
+
+export type FloodReportType =
+  | 'BY_ADMIN_UNIT'
+  | 'BY_FLOOD_EVENT'
+  | 'REPEATED_FLOOD'
+  | 'MONTHLY_TREND';
+
+export type ReportAdminLevel = 'COMMUNE' | 'PROVINCE';
+
+export interface FloodReportRequestPayload {
+  report_type: FloodReportType;
+  flood_event_id?: number | null;
+  date_from?: string | null;
+  date_to?: string | null;
+  admin_level?: ReportAdminLevel;
+  province_codes?: string[];
+  admin_unit_ids?: number[];
+  repeated_min_events?: number | null;
+}
+
+export interface ReportParametersDisplay {
+  report_type_label: string;
+  flood_event_label: string | null;
+  date_from: string | null;
+  date_to: string | null;
+  admin_level_label: string;
+  scope_summary: string;
+  repeated_min_events: number | null;
+}
+
+export interface FloodReportByAdminRow {
+  unit_id: number | null;
+  unit_code: string | null;
+  unit_name: string | null;
+  province_code: string | null;
+  province_name: string | null;
+  commune_count: number;
+  unit_area_ha: number;
+  zone_count: number;
+  flooded_area_ha: number;
+  flooded_ratio_pct: number;
+  max_depth_cm: number;
+  total_flood_hours: number;
+  severity_counts: Record<FloodZoneSeverity, number>;
+}
+
+export interface FloodReportByEventRow {
+  flood_event_id: number | null;
+  event_code: string;
+  event_name: string;
+  event_type: FloodEventType | null;
+  started_at: string | null;
+  ended_at: string | null;
+  zone_count: number;
+  max_depth_cm: number;
+  total_area_ha: number;
+  affected_communes_count: number;
+  affected_roads_count: number;
+  flooded_roads_km: number;
+  affected_buildings_count: number;
+  affected_pois_count: number;
+}
+
+export interface FloodReportRepeatedRow {
+  unit_id: number | null;
+  unit_code: string | null;
+  unit_name: string | null;
+  province_code: string | null;
+  province_name: string | null;
+  unit_area_ha: number;
+  repeated_area_ha: number;
+  repeated_ratio_pct: number;
+  max_overlap_events: number;
+}
+
+export interface FloodReportMonthlyRow {
+  month: string;
+  month_label: string;
+  zone_count: number;
+  event_count: number;
+  max_depth_cm: number;
+  flooded_area_ha: number;
+}
+
+export type FloodReportRow =
+  | FloodReportByAdminRow
+  | FloodReportByEventRow
+  | FloodReportRepeatedRow
+  | FloodReportMonthlyRow;
+
+export interface FloodReportPreviewResponse {
+  report_type: FloodReportType;
+  parameters: {
+    report_type: FloodReportType;
+    flood_event_id: number | null;
+    date_from: string | null;
+    date_to: string | null;
+    admin_level: ReportAdminLevel;
+    scope_commune_ids: number[] | null;
+    repeated_min_events: number | null;
+  };
+  parameters_hash: string;
+  parameters_display: ReportParametersDisplay;
+  generated_at: string;
+  has_data: boolean;
+  empty_message: string | null;
+  summary: Record<string, unknown>;
+  rows: FloodReportRow[];
+  notice: string | null;
+}
+
+export interface FinalizedReportListItem {
+  id: number;
+  code: string;
+  report_type: FloodReportType;
+  report_type_label: string;
+  parameters: FloodReportPreviewResponse['parameters'];
+  parameters_hash: string;
+  parameters_display: ReportParametersDisplay;
+  version_number: number;
+  summary: Record<string, unknown>;
+  finalized_by: number;
+  finalized_by_username: string;
+  finalized_at: string;
+}
+
+export interface FinalizedReportDetailItem extends FinalizedReportListItem {
+  result_snapshot: {
+    report_type: FloodReportType;
+    parameters_display: ReportParametersDisplay;
+    generated_at: string;
+    summary: Record<string, unknown>;
+    rows: FloodReportRow[];
+    notice?: string | null;
+  };
+}
+
+export interface FinalizedReportListResponse {
+  count: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  results: FinalizedReportListItem[];
+}
+
+export interface FinalizedReportFinalizeResponse {
+  detail: string;
+  report: FinalizedReportDetailItem;
+}
+
+export interface FinalizedReportListParams {
+  report_type?: FloodReportType | '';
+  parameters_hash?: string;
+  q?: string;
+  date_from?: string;
+  date_to?: string;
+  page?: number;
+  page_size?: number;
+}
+

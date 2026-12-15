@@ -2,10 +2,16 @@ import api from './api';
 import type {
   AuditLogListParams,
   AuditLogListResponse,
+  FinalizedReportDetailItem,
+  FinalizedReportFinalizeResponse,
+  FinalizedReportListParams,
+  FinalizedReportListResponse,
   FloodEvent,
   FloodEventWritePayload,
   FloodNotificationItem,
   FloodNotificationListResponse,
+  FloodReportPreviewResponse,
+  FloodReportRequestPayload,
   FloodZoneCollection,
   FloodZoneDetail,
   FloodZoneDetailExportPayload,
@@ -392,3 +398,111 @@ export async function exportFloodZoneDetail(
     filename: parseContentDispositionFilename(contentDisposition, fallback),
   };
 }
+
+/**
+ * Tính toán xem trước báo cáo thống kê thiệt hại (UC008, không lưu DB).
+ */
+export async function previewFloodReport(
+  payload: FloodReportRequestPayload,
+  signal?: AbortSignal
+): Promise<FloodReportPreviewResponse> {
+  const { data } = await api.post<FloodReportPreviewResponse>('/flood/reports/preview/', payload, {
+    signal,
+  });
+  return data;
+}
+
+/**
+ * Chốt báo cáo thành phiên bản bất biến và ghi nhật ký (BR-11, UC008 bước 5).
+ */
+export async function finalizeFloodReport(
+  payload: FloodReportRequestPayload
+): Promise<FinalizedReportFinalizeResponse> {
+  const { data } = await api.post<FinalizedReportFinalizeResponse>(
+    '/flood/reports/finalize/',
+    payload
+  );
+  return data;
+}
+
+/**
+ * Xuất CSV bảng thống kê báo cáo đang xem (UC008 Luồng 4a -> UC007).
+ */
+export async function exportLiveFloodReport(
+  payload: FloodReportRequestPayload,
+  signal?: AbortSignal
+): Promise<ExportFileResult> {
+  const response = await api.post<Blob>(
+    '/flood/reports/export/',
+    { ...payload, format: 'csv' },
+    { responseType: 'blob', signal }
+  );
+  const contentDisposition = response.headers['content-disposition'] as string | undefined;
+  return {
+    blob: response.data,
+    filename: parseContentDispositionFilename(
+      contentDisposition,
+      `flood_report_${payload.report_type.toLowerCase()}.csv`
+    ),
+  };
+}
+
+/**
+ * Lấy danh sách phiên bản báo cáo đã chốt (UC008 Luồng 1a).
+ */
+export async function fetchFinalizedReports(
+  params: FinalizedReportListParams,
+  signal?: AbortSignal
+): Promise<FinalizedReportListResponse> {
+  const cleanParams: Record<string, string | number> = {};
+  if (params.report_type) cleanParams.report_type = params.report_type;
+  if (params.parameters_hash) cleanParams.parameters_hash = params.parameters_hash;
+  if (params.q?.trim()) cleanParams.q = params.q.trim();
+  if (params.date_from) cleanParams.date_from = params.date_from;
+  if (params.date_to) cleanParams.date_to = params.date_to;
+  if (params.page) cleanParams.page = params.page;
+  if (params.page_size) cleanParams.page_size = params.page_size;
+
+  const { data } = await api.get<FinalizedReportListResponse>('/flood/reports/finalized/', {
+    params: cleanParams,
+    signal,
+  });
+  return data;
+}
+
+/**
+ * Xem lại chi tiết một phiên bản báo cáo đã chốt (không tính lại, BR-11).
+ */
+export async function fetchFinalizedReportDetail(
+  reportId: number,
+  signal?: AbortSignal
+): Promise<FinalizedReportDetailItem> {
+  const { data } = await api.get<FinalizedReportDetailItem>(
+    `/flood/reports/finalized/${reportId}/`,
+    { signal }
+  );
+  return data;
+}
+
+/**
+ * Xuất CSV từ đúng snapshot của một phiên bản báo cáo đã chốt (UC007, BR-11).
+ */
+export async function exportFinalizedReportCsv(
+  reportId: number,
+  signal?: AbortSignal
+): Promise<ExportFileResult> {
+  const response = await api.post<Blob>(
+    `/flood/reports/finalized/${reportId}/export/`,
+    { format: 'csv' },
+    { responseType: 'blob', signal }
+  );
+  const contentDisposition = response.headers['content-disposition'] as string | undefined;
+  return {
+    blob: response.data,
+    filename: parseContentDispositionFilename(
+      contentDisposition,
+      `finalized_report_${reportId}.csv`
+    ),
+  };
+}
+

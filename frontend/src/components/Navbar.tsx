@@ -1,4 +1,4 @@
-import { FolderKanban, LogOut, Map as MapIcon, PanelLeft, Plus, ShieldCheck, User } from 'lucide-react';
+import { BarChart3, FolderKanban, LogOut, Map as MapIcon, PanelLeft, Plus, ShieldCheck, User } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -65,6 +65,12 @@ export default function Navbar({
           <Link to="/flood-zones" className="btn btn-outline btn-sm">
             <FolderKanban size={15} />
             <span>Quản lý vùng ngập</span>
+          </Link>
+        )}
+        {canManageZones && (
+          <Link to="/reports" className="btn btn-outline btn-sm">
+            <BarChart3 size={15} />
+            <span>Thống kê, báo cáo</span>
           </Link>
         )}
         {canManageZones && <NotificationBell onSelectZone={onSelectNotificationZone} />}

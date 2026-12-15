@@ -38,8 +38,11 @@ body,
   border: 1px solid transparent;
   border-radius: var(--radius);
   padding: 10px 16px;
+  font-family: inherit;
   font-size: 14px;
   font-weight: 500;
+  line-height: 1.25;
+  text-decoration: none;
   cursor: pointer;
   transition: background-color 0.15s, border-color 0.15s;
 }
@@ -4300,3 +4303,247 @@ body,
   font-size: 13.5px;
   background: var(--surface);
 }
+
+/* Báo cáo thống kê thiệt hại (UC008) */
+.report-filter-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.report-type-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.report-type-card {
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.report-type-card strong {
+  font-size: 13.5px;
+  color: var(--text);
+}
+
+.report-type-card span {
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.35;
+}
+
+.report-type-card:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+
+.report-type-card.active {
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.2);
+}
+
+.report-type-card.active strong {
+  color: #1d4ed8;
+}
+
+.report-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.report-form-grid .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+
+.report-form-grid .form-group label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.report-form-grid .form-group input,
+.report-form-grid .form-group select {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 13.5px;
+  background: var(--surface);
+}
+
+.report-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.report-form-actions-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.report-result-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.report-immutable-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  color: #166534;
+  font-size: 13px;
+}
+
+.report-immutable-banner svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.report-immutable-banner div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.report-info-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+  font-size: 13px;
+}
+
+.report-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  color: #475569;
+}
+
+.report-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+}
+
+.report-kpi-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.report-kpi-card span {
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.report-kpi-card strong {
+  font-size: 20px;
+  color: #0f172a;
+}
+
+.report-kpi-card small {
+  font-size: 11.5px;
+  color: #475569;
+}
+
+.report-chart-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.report-chart-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.report-chart-header h4 {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--text);
+}
+
+.report-chart-subtitle {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.report-chart-tooltip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 12px;
+}
+
+.report-chart-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.report-chart-svg {
+  width: 100%;
+  min-width: 620px;
+  height: auto;
+  display: block;
+}
+
+.report-row-selected {
+  background: #eff6ff;
+}
+

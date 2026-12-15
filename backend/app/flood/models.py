@@ -345,3 +345,65 @@ class FloodNotification(models.Model):
             f"Notification#{self.id} zone={self.flood_zone_id} "
             f"unit={self.encroached_commune_gid} -> user={self.recipient_id}"
         )
+
+
+class FinalizedReport(models.Model):
+    """Báo cáo thống kê thiệt hại đã chốt theo phiên bản, bất biến (FR-07, BR-11)."""
+
+    class ReportType(models.TextChoices):
+        BY_ADMIN_UNIT = "BY_ADMIN_UNIT", "By Admin Unit"
+        BY_FLOOD_EVENT = "BY_FLOOD_EVENT", "By Flood Event"
+        REPEATED_FLOOD = "REPEATED_FLOOD", "Repeated Flood"
+        MONTHLY_TREND = "MONTHLY_TREND", "Monthly Trend"
+
+    id = models.BigAutoField(primary_key=True)
+    code = models.CharField(max_length=40, unique=True)
+    report_type = models.CharField(max_length=30, choices=ReportType.choices)
+    parameters = models.JSONField()
+    parameters_hash = models.CharField(max_length=64)
+    version_number = models.IntegerField(validators=[MinValueValidator(1)])
+    result_snapshot = models.JSONField()
+    finalized_by = models.ForeignKey(
+        User,
+        on_delete=models.RESTRICT,
+        db_column="finalized_by",
+        related_name="finalized_reports",
+    )
+    finalized_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "finalized_reports"
+        indexes = [
+            models.Index(
+                fields=["report_type", "parameters_hash", "-version_number"],
+                name="idx_finalized_report_lookup",
+            ),
+            models.Index(
+                fields=["-finalized_at"],
+                name="idx_finalized_report_at",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(
+                    report_type__in=[
+                        "BY_ADMIN_UNIT",
+                        "BY_FLOOD_EVENT",
+                        "REPEATED_FLOOD",
+                        "MONTHLY_TREND",
+                    ]
+                ),
+                name="chk_report_type",
+            ),
+            models.CheckConstraint(
+                condition=Q(version_number__gte=1),
+                name="chk_report_version_gte_1",
+            ),
+            models.UniqueConstraint(
+                fields=["report_type", "parameters_hash", "version_number"],
+                name="uq_finalized_report_version",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.code} ({self.report_type} v{self.version_number})"

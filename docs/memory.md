@@ -129,3 +129,16 @@
 - **Đồng bộ API & UI**:
   - `_find_duplicate_zones` dùng `can_user_edit_zone` để gán `can_update`; `FloodZoneDetailSerializer` và `list_managed_flood_zones` trả thêm cờ `can_edit` (với `context={"request": request}` được truyền đầy đủ từ `FloodZoneView`).
   - Frontend (`FloodZonesManagePage.tsx`, `FloodZoneDetailModal.tsx`, `MapPage.tsx`, `FloodZoneEditorDrawer.tsx`) dựa vào `can_edit` / `created_by` để ẩn hoặc chặn nút Sửa/Hủy đối với vùng không do người dùng hiện tại tạo.
+
+## 2026-12-15: Kiến trúc Thống kê, Báo cáo thiệt hại (UC008, FR-07, BR-11)
+- **Model & Migration (`flood.FinalizedReport` -> `finalized_reports`, `0005_finalizedreport.py`)**:
+  - Lưu trữ bất biến các phiên bản báo cáo đã chốt (`BY_ADMIN_UNIT`, `BY_FLOOD_EVENT`, `REPEATED_FLOOD`, `MONTHLY_TREND`) kèm `parameters`, `parameters_hash` (SHA-256 canonical JSON), `version_number` (`1, 2, 3...`), `result_snapshot` và `finalized_by`/`finalized_at`.
+  - Khi chốt (`POST /api/v1/flood/reports/finalize/`), tính toán lại trong `transaction.atomic()` (khóa `pg_advisory_xact_lock` + `select_for_update`), lưu phiên bản mới và ghi `AuditLog` (`FINALIZED_REPORT` / `FINALIZE`). Không cho phép sửa/xóa phiên bản đã chốt; xem lại (`GET /finalized/<id>/`) và xuất CSV (`POST /finalized/<id>/export/`) đọc trực tiếp từ `result_snapshot`.
+- **Quy tắc dữ liệu & Phân quyền báo cáo (`backend/app/flood/services/report_service.py`)**:
+  - Chỉ tính các vùng ngập chưa hủy (`is_cancelled=False`) và thuộc đợt ngập `VISIBLE` (hoặc vùng độc lập `flood_event IS NULL`), không tính đợt `HIDDEN` kể cả với `ADMIN` để giữ đồng nhất `parameters_hash`.
+  - Áp dụng `BR-05`: gộp vùng (`ST_UnaryUnion` trên `EPSG:3405`) trước khi đo diện tích, độ dài đường (loại trừ `bridge='T'`) và đếm công trình; phần chồng nhau không cộng hai lần. Với `REPEATED_FLOOD`, gộp theo từng `flood_event_id` trước rồi phân rã đa giác (`ST_Boundary` + `ST_Polygonize` + `ST_PointOnSurface`) để lấy diện tích ngập từ `N` đợt trở lên.
+  - `OFFICER` chỉ được lập báo cáo và xem phiên bản đã chốt nằm trong phạm vi `get_user_allowed_commune_gids` (hoặc do chính mình chốt); `ADMIN` xem và lập trên toàn bộ đơn vị.
+- **Giao diện & Xuất dữ liệu (`ReportsPage.tsx`, `MonthlyFloodChart.tsx`, `export.py`)**:
+  - Tuyến `/reports` dùng `AdminLayout` cho `ADMIN` và `Navbar` cho `OFFICER` (tương tự `/flood-zones`), gồm 2 tab `"Lập báo cáo"` và `"Phiên bản đã chốt"`.
+  - Biểu đồ `MONTHLY_TREND` vẽ bằng SVG thuần không thêm thư viện ngoài; xuất bảng thống kê dùng CSV UTF-8 BOM qua `ExportDataModal` (UC007).
+

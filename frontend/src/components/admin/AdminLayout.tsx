@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  BarChart3,
   CalendarCog,
   History,
   Layers,
@@ -31,6 +32,11 @@ const ADMIN_NAV_ITEMS = [
     to: '/flood-zones',
     label: 'Quản lý vùng ngập',
     icon: Layers,
+  },
+  {
+    to: '/reports',
+    label: 'Thống kê, báo cáo',
+    icon: BarChart3,
   },
   {
     to: '/admin-users',

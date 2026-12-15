@@ -9,8 +9,8 @@ from core.permissions import get_effective_role
 from core.utils import generate_unique_dated_code
 from users.models import User
 from .audit import compute_changed_fields, extract_audit_entity_label
-from .models import AuditLog, FloodEvent, FloodNotification, FloodZone
-from .services import can_user_edit_zone
+from .models import AuditLog, FinalizedReport, FloodEvent, FloodNotification, FloodZone
+from .services import REPORT_TYPE_LABELS, can_user_edit_zone
 
 EVENT_CODE_PREFIXES = {
     FloodEvent.EventType.RAIN: "RAIN",
@@ -345,4 +345,53 @@ class FloodNotificationSerializer(serializers.ModelSerializer):
             "created_at",
             "is_read",
             "read_at",
+        )
+
+
+class FinalizedReportListSerializer(serializers.ModelSerializer):
+    """Serializer danh sách phiên bản báo cáo đã chốt (UC008 Luồng 1a, BR-11)."""
+
+    report_type_label = serializers.SerializerMethodField()
+    finalized_by_username = serializers.CharField(
+        source="finalized_by.username", read_only=True
+    )
+    parameters_display = serializers.SerializerMethodField()
+    summary = serializers.SerializerMethodField()
+
+    class Meta:
+        model = FinalizedReport
+        fields = (
+            "id",
+            "code",
+            "report_type",
+            "report_type_label",
+            "parameters",
+            "parameters_hash",
+            "parameters_display",
+            "version_number",
+            "summary",
+            "finalized_by",
+            "finalized_by_username",
+            "finalized_at",
+        )
+
+    def get_report_type_label(self, obj: FinalizedReport) -> str:
+        return REPORT_TYPE_LABELS.get(obj.report_type, obj.report_type)
+
+    def get_parameters_display(self, obj: FinalizedReport) -> dict:
+        snapshot = obj.result_snapshot if isinstance(obj.result_snapshot, dict) else {}
+        return snapshot.get("parameters_display") or {}
+
+    def get_summary(self, obj: FinalizedReport) -> dict:
+        snapshot = obj.result_snapshot if isinstance(obj.result_snapshot, dict) else {}
+        return snapshot.get("summary") or {}
+
+
+class FinalizedReportDetailSerializer(FinalizedReportListSerializer):
+    """Serializer chi tiết phiên bản báo cáo đã chốt kèm result_snapshot bất biến (BR-11)."""
+
+    class Meta(FinalizedReportListSerializer.Meta):
+        fields = (
+            *FinalizedReportListSerializer.Meta.fields,
+            "result_snapshot",
         )

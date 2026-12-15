@@ -1,10 +1,11 @@
 from django.http import HttpResponse
 from rest_framework import status
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
+from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet, ViewSet
 
 from core.permissions import (
     IsAdminRole,
@@ -24,11 +25,17 @@ from .audit import (
     filter_audit_logs_queryset,
     list_audit_logs,
 )
-from .export import export_flood_zone_detail, export_search_results
-from .models import AuditLog, FloodEvent, FloodZone
+from .export import (
+    export_flood_report_csv,
+    export_flood_zone_detail,
+    export_search_results,
+)
+from .models import AuditLog, FinalizedReport, FloodEvent, FloodZone
 from .search import search_flood_zones
 from .serializers import (
     AuditLogSerializer,
+    FinalizedReportDetailSerializer,
+    FinalizedReportListSerializer,
     FloodEventSerializer,
     FloodEventWriteSerializer,
     FloodNotificationSerializer,
@@ -43,10 +50,14 @@ from .services import (
     cancel_flood_zone,
     create_flood_event,
     delete_flood_event,
+    finalize_flood_report,
+    generate_flood_report,
+    get_finalized_report_for_user,
     get_flood_events_queryset,
     get_flood_zone_spatial_impact,
     get_flood_zones_queryset,
     get_user_notifications_queryset,
+    list_finalized_reports,
     list_managed_flood_zones,
     list_user_notifications,
     mark_all_notifications_read,
@@ -455,3 +466,125 @@ class NotificationViewSet(ReadOnlyModelViewSet):
     def mark_all_read(self, request):
         updated = mark_all_notifications_read(request.user)
         return Response({"marked_count": updated}, status=status.HTTP_200_OK)
+
+
+class FloodReportViewSet(ViewSet):
+    """Thống kê, chốt phiên bản báo cáo thiệt hại và xuất CSV (FR-07, BR-11, UC008)."""
+
+    permission_classes = [IsOfficerOrAdminRole]
+
+    @staticmethod
+    def _validate_csv_export_format(payload) -> None:
+        if not isinstance(payload, dict):
+            return
+        raw_fmt = payload.get("format")
+        if raw_fmt is None or str(raw_fmt).strip() == "":
+            return
+        fmt = str(raw_fmt).strip().lower()
+        if fmt != "csv":
+            raise ValidationError(
+                {
+                    "format": (
+                        "Bảng thống kê báo cáo thiệt hại chỉ hỗ trợ xuất định dạng CSV."
+                    )
+                }
+            )
+
+    @action(detail=False, methods=["post"], url_path="preview")
+    def preview(self, request):
+        """Tính toán và trả kết quả báo cáo trực tiếp trên màn hình (không lưu DB)."""
+        payload = generate_flood_report(user=request.user, raw_params=request.data)
+        return Response(payload, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=["post"], url_path="finalize")
+    def finalize(self, request):
+        """Chạy lại báo cáo trong 1 transaction, chốt phiên bản mới và ghi nhật ký (BR-11)."""
+        finalized = finalize_flood_report(user=request.user, raw_params=request.data)
+        return Response(
+            {
+                "detail": (
+                    f"Chốt báo cáo thành công: {finalized.code} "
+                    f"(Phiên bản v{finalized.version_number})."
+                ),
+                "report": FinalizedReportDetailSerializer(finalized).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=False, methods=["post"], url_path="export")
+    def export_live(self, request):
+        """Xuất CSV bảng thống kê báo cáo đang xem (UC008 Luồng 4a -> UC007)."""
+        self._validate_csv_export_format(request.data)
+        report_payload = generate_flood_report(user=request.user, raw_params=request.data)
+        data_bytes, content_type, filename = export_flood_report_csv(report_payload)
+        response = HttpResponse(data_bytes, content_type=content_type)
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
+    @action(detail=False, methods=["get"], url_path="finalized")
+    def list_finalized(self, request):
+        """Danh sách các phiên bản báo cáo đã chốt (UC008 Luồng 1a)."""
+        paged = list_finalized_reports(
+            user=request.user,
+            query_params=request.query_params,
+        )
+        serializer = FinalizedReportListSerializer(paged["items"], many=True)
+        return Response(
+            {
+                "count": paged["count"],
+                "page": paged["page"],
+                "page_size": paged["page_size"],
+                "total_pages": paged["total_pages"],
+                "results": serializer.data,
+            }
+        )
+
+    @action(detail=False, methods=["get"], url_path=r"finalized/(?P<report_id>[0-9]+)")
+    def retrieve_finalized(self, request, report_id=None):
+        """Xem lại đúng snapshot của một phiên bản báo cáo đã chốt, không tính lại (BR-11)."""
+        report = FinalizedReport.objects.select_related("finalized_by").filter(id=report_id).first()
+        if report is None:
+            return Response(
+                {"detail": "Không tìm thấy phiên bản báo cáo đã chốt."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        get_finalized_report_for_user(user=request.user, report=report)
+        return Response(FinalizedReportDetailSerializer(report).data, status=status.HTTP_200_OK)
+
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path=r"finalized/(?P<report_id>[0-9]+)/export",
+    )
+    def export_finalized(self, request, report_id=None):
+        """Xuất CSV từ đúng snapshot đã lưu của phiên bản báo cáo đã chốt (UC007, BR-11)."""
+        self._validate_csv_export_format(request.data)
+        report = FinalizedReport.objects.select_related("finalized_by").filter(id=report_id).first()
+        if report is None:
+            return Response(
+                {"detail": "Không tìm thấy phiên bản báo cáo đã chốt."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        get_finalized_report_for_user(user=request.user, report=report)
+        snapshot = report.result_snapshot if isinstance(report.result_snapshot, dict) else {}
+        report_payload = {
+            "report_type": report.report_type,
+            "has_data": True,
+            "parameters_display": snapshot.get("parameters_display") or {},
+            "summary": snapshot.get("summary") or {},
+            "rows": snapshot.get("rows") or [],
+        }
+        finalized_meta = {
+            "code": report.code,
+            "version_number": report.version_number,
+            "finalized_by_username": report.finalized_by.username,
+            "finalized_at": report.finalized_at,
+        }
+        data_bytes, content_type, filename = export_flood_report_csv(
+            report_payload,
+            finalized_meta=finalized_meta,
+        )
+        response = HttpResponse(data_bytes, content_type=content_type)
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+

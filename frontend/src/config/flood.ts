@@ -2,9 +2,11 @@ import type {
   AuditAction,
   AuditEntityType,
   FloodEventType,
+  FloodReportType,
   FloodZoneBoundaryType,
   FloodZoneDataSource,
   FloodZoneSeverity,
+  ReportAdminLevel,
 } from '../types/gis';
 
 export interface FloodSeverityStyleConfig {
@@ -241,3 +243,46 @@ export const SEARCH_QUICK_PRESETS: ReadonlyArray<SearchQuickPreset> = [
     patch: { q: 'Copernicus', dateFrom: '2024-09-01', dateTo: '2024-09-30' },
   },
 ];
+
+export const REPORT_TYPE_LABELS: Record<FloodReportType, string> = {
+  BY_ADMIN_UNIT: 'Thống kê theo đơn vị hành chính',
+  BY_FLOOD_EVENT: 'Thống kê theo đợt ngập',
+  REPEATED_FLOOD: 'Khu vực ngập lặp lại',
+  MONTHLY_TREND: 'Biểu đồ diện tích ngập theo tháng',
+};
+
+export const REPORT_TYPE_OPTIONS: ReadonlyArray<{
+  value: FloodReportType;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: 'BY_ADMIN_UNIT',
+    label: REPORT_TYPE_LABELS.BY_ADMIN_UNIT,
+    description: 'Số vùng ngập, diện tích & tỷ lệ ngập, độ sâu tối đa, giờ ngập, phân mức.',
+  },
+  {
+    value: 'BY_FLOOD_EVENT',
+    label: REPORT_TYPE_LABELS.BY_FLOOD_EVENT,
+    description: 'Tổng diện tích ngập, số xã, số km đường và công trình bị ngập theo đợt.',
+  },
+  {
+    value: 'REPEATED_FLOOD',
+    label: REPORT_TYPE_LABELS.REPEATED_FLOOD,
+    description: 'Phần diện tích bị ngập lặp lại từ N đợt trở lên trong kỳ.',
+  },
+  {
+    value: 'MONTHLY_TREND',
+    label: REPORT_TYPE_LABELS.MONTHLY_TREND,
+    description: 'Biểu đồ diễn biến diện tích ngập đã gộp qua từng tháng.',
+  },
+];
+
+export const REPORT_ADMIN_LEVEL_OPTIONS: ReadonlyArray<{
+  value: ReportAdminLevel;
+  label: string;
+}> = [
+  { value: 'COMMUNE', label: 'Cấp Xã/Phường' },
+  { value: 'PROVINCE', label: 'Cấp Tỉnh/Thành phố' },
+];
+

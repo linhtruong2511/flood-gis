@@ -28,7 +28,7 @@ from basemap.models import (
     PoisA,
     Roads,
 )
-from flood.models import AuditLog, FloodEvent, FloodNotification, FloodZone
+from flood.models import AuditLog, FinalizedReport, FloodEvent, FloodNotification, FloodZone
 from flood.services import _build_impact_cache_key, get_flood_zone_spatial_impact
 from users.models import User, UserAdministrativeUnit
 
@@ -2881,3 +2881,485 @@ class FloodZoneManagementAPITests(APITestCase):
             ).status_code,
             status.HTTP_200_OK,
         )
+
+
+class FloodReportTest(APITestCase):
+    """Kiểm thử thống kê, chốt phiên bản báo cáo thiệt hại và xuất CSV (UC008, FR-07, BR-05, BR-11)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        ensure_basemap_tables()
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username="rpt_admin",
+            email="rpt_admin@example.com",
+            password="StrongPassword123!",
+            role=User.Role.ADMIN,
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.officer_a = User.objects.create_user(
+            username="rpt_officer_a",
+            email="rpt_officer_a@example.com",
+            password="StrongPassword123!",
+            role=User.Role.OFFICER,
+            is_staff=True,
+        )
+        self.citizen = User.objects.create_user(
+            username="rpt_citizen",
+            email="rpt_citizen@example.com",
+            password="StrongPassword123!",
+            role=User.Role.CITIZEN,
+        )
+
+        # Hai xã liền kề thuộc 2 tỉnh khác nhau để test cấp xã & cấp tỉnh
+        self.commune_a = AdministrativeBoundary.objects.create(
+            province_code="01",
+            province_name="Hà Nội",
+            commune_code="00001",
+            commune_name="Phường A",
+            geom=MultiPolygon(Polygon.from_bbox((105.80, 21.00, 105.82, 21.02)), srid=4326),
+        )
+        self.commune_b = AdministrativeBoundary.objects.create(
+            province_code="02",
+            province_name="Hà Giang",
+            commune_code="00002",
+            commune_name="Phường B",
+            geom=MultiPolygon(Polygon.from_bbox((105.82, 21.00, 105.84, 21.02)), srid=4326),
+        )
+        UserAdministrativeUnit.objects.create(
+            user=self.officer_a,
+            scope_level=UserAdministrativeUnit.ScopeLevel.COMMUNE,
+            province_code="01",
+            province_name="Hà Nội",
+            commune_gid=self.commune_a.gid,
+            commune_code="00001",
+            commune_name="Phường A",
+        )
+
+        # Đường & công trình nằm trong Phường A
+        Roads.objects.create(
+            osm_id="R1",
+            name="Đường Giải Phóng",
+            fclass="primary",
+            bridge="F",
+            tunnel="F",
+            oneway="B",
+            maxspeed=50,
+            geom=MultiLineString(
+                LineString((105.802, 21.008), (105.818, 21.008)), srid=4326
+            ),
+        )
+        Roads.objects.create(
+            osm_id="R2_BRIDGE",
+            name="Cầu Vượt",
+            fclass="primary",
+            bridge="T",
+            tunnel="F",
+            oneway="B",
+            maxspeed=50,
+            geom=MultiLineString(
+                LineString((105.802, 21.010), (105.818, 21.010)), srid=4326
+            ),
+        )
+        Buildings.objects.create(
+            osm_id="B1",
+            name="Trường Tiểu học A",
+            fclass="school",
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.807, 21.007, 105.809, 21.009)), srid=4326
+            ),
+        )
+
+        now = timezone.now()
+        self.event_1 = FloodEvent.objects.create(
+            code="RAIN-20261001-01",
+            name="Mưa lớn đợt 1",
+            event_type=FloodEvent.EventType.RAIN,
+            started_at=now - timedelta(days=45),
+            ended_at=now - timedelta(days=40),
+            status=FloodEvent.Status.VISIBLE,
+            created_by=self.admin,
+        )
+        self.event_2 = FloodEvent.objects.create(
+            code="STORM-20261101-01",
+            name="Bão đợt 2",
+            event_type=FloodEvent.EventType.STORM,
+            started_at=now - timedelta(days=15),
+            ended_at=now - timedelta(days=10),
+            status=FloodEvent.Status.VISIBLE,
+            created_by=self.admin,
+        )
+        self.hidden_event = FloodEvent.objects.create(
+            code="HID-20261105-01",
+            name="Đợt ẩn",
+            event_type=FloodEvent.EventType.FLOOD,
+            started_at=now - timedelta(days=12),
+            ended_at=now - timedelta(days=11),
+            status=FloodEvent.Status.HIDDEN,
+            created_by=self.admin,
+        )
+
+        # Hai vùng thuộc đợt 1 chồng 50% lên nhau trong Phường A:
+        # Z1: [105.802..105.812] x [21.002..21.012]
+        # Z2: [105.807..105.817] x [21.002..21.012]
+        self.z1 = FloodZone.objects.create(
+            code="FZ-RPT-1",
+            flood_event=self.event_1,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.802, 21.002, 105.812, 21.012)), srid=4326
+            ),
+            started_at=now - timedelta(days=44, hours=4),
+            ended_at=now - timedelta(days=44),
+            max_depth_cm=45,
+            area_ha=Decimal("115.0000"),
+            created_by=self.admin,
+        )
+        self.z2 = FloodZone.objects.create(
+            code="FZ-RPT-2",
+            flood_event=self.event_1,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.807, 21.002, 105.817, 21.012)), srid=4326
+            ),
+            started_at=now - timedelta(days=43, hours=2),
+            ended_at=now - timedelta(days=43),
+            max_depth_cm=20,
+            area_ha=Decimal("115.0000"),
+            created_by=self.admin,
+        )
+        # Vùng thuộc đợt 2 chồng lên nửa phần giao với đợt 1 tại Phường A + 1 vùng ở Phường B
+        self.z3 = FloodZone.objects.create(
+            code="FZ-RPT-3",
+            flood_event=self.event_2,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.805, 21.004, 105.814, 21.010)), srid=4326
+            ),
+            started_at=now - timedelta(days=14, hours=3),
+            ended_at=now - timedelta(days=14),
+            max_depth_cm=60,
+            area_ha=Decimal("60.0000"),
+            created_by=self.admin,
+        )
+        self.z4_commune_b = FloodZone.objects.create(
+            code="FZ-RPT-4",
+            flood_event=self.event_2,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.825, 21.005, 105.835, 21.015)), srid=4326
+            ),
+            started_at=now - timedelta(days=14, hours=1),
+            ended_at=now - timedelta(days=14),
+            max_depth_cm=25,
+            area_ha=Decimal("115.0000"),
+            created_by=self.admin,
+        )
+        # Vùng đã hủy và vùng thuộc đợt ẩn: đều KHÔNG được tính vào báo cáo
+        self.z_cancelled = FloodZone.objects.create(
+            code="FZ-RPT-CANCEL",
+            flood_event=self.event_1,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.801, 21.014, 105.819, 21.019)), srid=4326
+            ),
+            started_at=now - timedelta(days=44),
+            ended_at=now - timedelta(days=43),
+            max_depth_cm=80,
+            area_ha=Decimal("100.0000"),
+            is_cancelled=True,
+            created_by=self.admin,
+        )
+        self.z_hidden_evt = FloodZone.objects.create(
+            code="FZ-RPT-HID",
+            flood_event=self.hidden_event,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=MultiPolygon(
+                Polygon.from_bbox((105.801, 21.014, 105.819, 21.019)), srid=4326
+            ),
+            started_at=now - timedelta(days=12),
+            ended_at=now - timedelta(days=11),
+            max_depth_cm=90,
+            area_ha=Decimal("100.0000"),
+            created_by=self.admin,
+        )
+
+    def test_permissions_and_validation_flows(self):
+        preview_url = reverse("report-preview")
+
+        # Chưa đăng nhập -> 401
+        self.assertEqual(
+            self.client.post(preview_url, {}, format="json").status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+        # Citizen -> 403
+        self.client.force_authenticate(user=self.citizen)
+        self.assertEqual(
+            self.client.post(
+                preview_url,
+                {"report_type": "BY_ADMIN_UNIT", "flood_event_id": self.event_1.id},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Luồng 2a: chưa chọn khoảng thời gian hoặc đợt ngập -> 400
+        self.client.force_authenticate(user=self.admin)
+        resp_2a = self.client.post(
+            preview_url, {"report_type": "BY_ADMIN_UNIT"}, format="json"
+        )
+        self.assertEqual(resp_2a.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("Cần chọn khoảng thời gian hoặc đợt ngập", str(resp_2a.json()))
+
+        # Luồng 2b: REPEATED_FLOOD thiếu N -> 400
+        resp_2b = self.client.post(
+            preview_url,
+            {"report_type": "REPEATED_FLOOD", "flood_event_id": self.event_1.id},
+            format="json",
+        )
+        self.assertEqual(resp_2b.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("N", str(resp_2b.json()))
+
+        # Đợt ngập ẩn bị từ chối kể cả với Admin
+        resp_hidden = self.client.post(
+            preview_url,
+            {"report_type": "BY_ADMIN_UNIT", "flood_event_id": self.hidden_event.id},
+            format="json",
+        )
+        self.assertEqual(resp_hidden.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Luồng 3a: kỳ không có dữ liệu -> has_data=False + thông báo chuẩn
+        resp_3a = self.client.post(
+            preview_url,
+            {
+                "report_type": "BY_ADMIN_UNIT",
+                "date_from": "2010-01-01",
+                "date_to": "2010-01-31",
+            },
+            format="json",
+        )
+        self.assertEqual(resp_3a.status_code, status.HTTP_200_OK)
+        self.assertFalse(resp_3a.json()["has_data"])
+        self.assertEqual(
+            resp_3a.json()["empty_message"],
+            "Không có dữ liệu ngập trong kỳ đã chọn.",
+        )
+
+    def test_four_report_types_deduplication_and_officer_scope(self):
+        preview_url = reverse("report-preview")
+        now = timezone.now()
+        date_from = (now - timedelta(days=60)).date().isoformat()
+        date_to = now.date().isoformat()
+
+        # 1. BY_ADMIN_UNIT (Admin xem cả 2 xã, kiểm tra bỏ vùng hủy & vùng đợt ẩn, và gộp trùng)
+        self.client.force_authenticate(user=self.admin)
+        resp_evt1 = self.client.post(
+            preview_url,
+            {
+                "report_type": "BY_ADMIN_UNIT",
+                "flood_event_id": self.event_1.id,
+                "admin_level": "COMMUNE",
+            },
+            format="json",
+        )
+        self.assertEqual(resp_evt1.status_code, status.HTTP_200_OK)
+        data_evt1 = resp_evt1.json()
+        self.assertTrue(data_evt1["has_data"])
+        self.assertEqual(len(data_evt1["rows"]), 1)
+        row_a = data_evt1["rows"][0]
+        self.assertEqual(row_a["unit_id"], self.commune_a.gid)
+        self.assertEqual(row_a["zone_count"], 2)  # z1 + z2 (z_cancelled bị bỏ)
+        self.assertEqual(row_a["max_depth_cm"], 45)  # không lấy 80 của z_cancelled
+        self.assertEqual(row_a["severity_counts"]["SEVERE"], 1)
+        self.assertEqual(row_a["severity_counts"]["MODERATE"], 1)
+        # Phần chồng nhau không cộng hai lần: union [105.802..105.817]x[21.002..21.012] nhỏ hơn tổng 2 vùng (~230 ha)
+        self.assertGreater(row_a["flooded_area_ha"], 150.0)
+        self.assertLess(row_a["flooded_area_ha"], 190.0)
+        self.assertAlmostEqual(
+            row_a["flooded_area_ha"],
+            data_evt1["summary"]["total_flooded_area_ha"],
+            places=2,
+        )
+
+        # Kiểm tra cấp Tỉnh
+        resp_prov = self.client.post(
+            preview_url,
+            {
+                "report_type": "BY_ADMIN_UNIT",
+                "date_from": date_from,
+                "date_to": date_to,
+                "admin_level": "PROVINCE",
+            },
+            format="json",
+        )
+        self.assertEqual(resp_prov.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(resp_prov.json()["rows"]), 2)
+
+        # 2. Officer chỉ được lập báo cáo trên Phường A (cấm chọn Phường B)
+        self.client.force_authenticate(user=self.officer_a)
+        resp_forbidden_unit = self.client.post(
+            preview_url,
+            {
+                "report_type": "BY_ADMIN_UNIT",
+                "date_from": date_from,
+                "date_to": date_to,
+                "admin_unit_ids": [self.commune_b.gid],
+            },
+            format="json",
+        )
+        self.assertEqual(resp_forbidden_unit.status_code, status.HTTP_403_FORBIDDEN)
+
+        resp_officer_default = self.client.post(
+            preview_url,
+            {
+                "report_type": "BY_ADMIN_UNIT",
+                "date_from": date_from,
+                "date_to": date_to,
+            },
+            format="json",
+        )
+        self.assertEqual(resp_officer_default.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(resp_officer_default.json()["rows"]), 1)
+        self.assertEqual(resp_officer_default.json()["rows"][0]["unit_id"], self.commune_a.gid)
+
+        # 3. BY_FLOOD_EVENT: loại trừ cầu (R2_BRIDGE), tính đường R1 & công trình B1 trong đợt 1
+        self.client.force_authenticate(user=self.admin)
+        resp_by_event = self.client.post(
+            preview_url,
+            {
+                "report_type": "BY_FLOOD_EVENT",
+                "date_from": date_from,
+                "date_to": date_to,
+            },
+            format="json",
+        )
+        self.assertEqual(resp_by_event.status_code, status.HTTP_200_OK)
+        event_rows = {r["flood_event_id"]: r for r in resp_by_event.json()["rows"]}
+        self.assertNotIn(self.hidden_event.id, event_rows)
+        self.assertEqual(event_rows[self.event_1.id]["affected_roads_count"], 1)
+        self.assertEqual(event_rows[self.event_1.id]["affected_buildings_count"], 1)
+        self.assertGreater(event_rows[self.event_1.id]["flooded_roads_km"], 1.0)
+        self.assertEqual(event_rows[self.event_2.id]["affected_communes_count"], 2)
+
+        # 4. REPEATED_FLOOD (N = 2): chỉ vùng chồng giữa event_1 và event_2 mới được tính
+        resp_rep = self.client.post(
+            preview_url,
+            {
+                "report_type": "REPEATED_FLOOD",
+                "date_from": date_from,
+                "date_to": date_to,
+                "repeated_min_events": 2,
+            },
+            format="json",
+        )
+        self.assertEqual(resp_rep.status_code, status.HTTP_200_OK)
+        rep_data = resp_rep.json()
+        self.assertTrue(rep_data["has_data"])
+        self.assertEqual(rep_data["summary"]["max_overlap_events"], 2)
+        self.assertGreater(rep_data["summary"]["total_repeated_area_ha"], 50.0)
+        self.assertLess(rep_data["summary"]["total_repeated_area_ha"], 70.0)
+        self.assertEqual(len(rep_data["rows"]), 1)
+        self.assertEqual(rep_data["rows"][0]["unit_id"], self.commune_a.gid)
+
+        # 5. MONTHLY_TREND
+        resp_mon = self.client.post(
+            preview_url,
+            {
+                "report_type": "MONTHLY_TREND",
+                "date_from": date_from,
+                "date_to": date_to,
+            },
+            format="json",
+        )
+        self.assertEqual(resp_mon.status_code, status.HTTP_200_OK)
+        mon_data = resp_mon.json()
+        self.assertTrue(mon_data["has_data"])
+        self.assertGreaterEqual(len(mon_data["rows"]), 2)
+        self.assertGreater(mon_data["summary"]["total_union_area_ha"], 0)
+
+    def test_finalize_immutability_audit_and_csv_export(self):
+        finalize_url = reverse("report-finalize")
+        export_live_url = reverse("report-export-live")
+        list_finalized_url = reverse("report-list-finalized")
+
+        payload = {
+            "report_type": "BY_ADMIN_UNIT",
+            "flood_event_id": self.event_1.id,
+            "admin_level": "COMMUNE",
+        }
+
+        # Officer A chốt báo cáo v1 trên phạm vi Phường A
+        self.client.force_authenticate(user=self.officer_a)
+        resp_v1 = self.client.post(finalize_url, payload, format="json")
+        self.assertEqual(resp_v1.status_code, status.HTTP_201_CREATED)
+        rpt_v1 = resp_v1.json()["report"]
+        self.assertEqual(rpt_v1["version_number"], 1)
+        v1_area = rpt_v1["result_snapshot"]["rows"][0]["flooded_area_ha"]
+
+        # Ghi nhật ký FINALIZED_REPORT / FINALIZE
+        self.assertTrue(
+            AuditLog.objects.filter(
+                entity_type=AuditLog.EntityType.FINALIZED_REPORT,
+                entity_id=rpt_v1["id"],
+                action=AuditLog.Action.FINALIZE,
+            ).exists()
+        )
+
+        # Hủy z2 sau khi chốt v1 -> v1 vẫn giữ nguyên số liệu cũ (BR-11)
+        self.z2.is_cancelled = True
+        self.z2.save(update_fields=["is_cancelled"])
+
+        detail_url = f"{list_finalized_url}{rpt_v1['id']}/"
+        self.assertEqual(
+            self.client.delete(detail_url).status_code,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+        self.assertEqual(
+            self.client.patch(detail_url, {"version_number": 99}, format="json").status_code,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+        detail_v1 = self.client.get(detail_url).json()
+        self.assertEqual(
+            detail_v1["result_snapshot"]["rows"][0]["flooded_area_ha"],
+            v1_area,
+        )
+
+        # Chốt tiếp với cùng tham số -> tạo v2 với số liệu mới (nhỏ hơn v1 vì đã hủy z2)
+        resp_v2 = self.client.post(finalize_url, payload, format="json")
+        self.assertEqual(resp_v2.status_code, status.HTTP_201_CREATED)
+        rpt_v2 = resp_v2.json()["report"]
+        self.assertEqual(rpt_v2["version_number"], 2)
+        self.assertEqual(rpt_v2["parameters_hash"], rpt_v1["parameters_hash"])
+        self.assertLess(
+            rpt_v2["result_snapshot"]["rows"][0]["flooded_area_ha"],
+            v1_area,
+        )
+
+        # Xuất CSV từ bản đang xem & bản đã chốt v1 (chỉ hỗ trợ CSV)
+        bad_fmt = self.client.post(
+            export_live_url, {**payload, "format": "geojson"}, format="json"
+        )
+        self.assertEqual(bad_fmt.status_code, status.HTTP_400_BAD_REQUEST)
+
+        csv_live = self.client.post(
+            export_live_url, {**payload, "format": "csv"}, format="json"
+        )
+        self.assertEqual(csv_live.status_code, status.HTTP_200_OK)
+        self.assertTrue(csv_live.content.startswith(b"\xef\xbb\xbf"))
+        self.assertIn("Phường A", csv_live.content.decode("utf-8-sig"))
+
+        csv_v1 = self.client.post(
+            f"{list_finalized_url}{rpt_v1['id']}/export/",
+            {"format": "csv"},
+            format="json",
+        )
+        self.assertEqual(csv_v1.status_code, status.HTTP_200_OK)
+        decoded_v1 = csv_v1.content.decode("utf-8-sig")
+        self.assertIn(rpt_v1["code"], decoded_v1)
+        self.assertIn("v1", decoded_v1)
+

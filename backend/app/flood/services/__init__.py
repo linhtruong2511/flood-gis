@@ -13,6 +13,16 @@ from .notification_service import (
     mark_all_notifications_read,
     mark_notification_read,
 )
+from .report_service import (
+    ADMIN_LEVEL_LABELS,
+    REPORT_TYPE_LABELS,
+    compute_parameters_hash,
+    finalize_flood_report,
+    generate_flood_report,
+    get_finalized_report_for_user,
+    list_finalized_reports,
+    validate_and_normalize_report_params,
+)
 from .zone_impact_service import (
     CRITICAL_FACILITY_FCLASS_RANKS,
     CRITICAL_ROAD_FCLASS_RANKS,
@@ -35,24 +45,31 @@ from .zone_service import (
 )
 
 __all__ = [
+    "ADMIN_LEVEL_LABELS",
     "CRITICAL_FACILITY_FCLASS_RANKS",
     "CRITICAL_ROAD_FCLASS_RANKS",
     "EventWorkflowConflict",
     "IMPACT_CACHE_TIMEOUT_SECONDS",
     "MAX_BUFFER_M",
+    "REPORT_TYPE_LABELS",
     "ZoneWorkflowConflict",
     "_build_impact_cache_key",
     "can_user_edit_zone",
     "cancel_flood_zone",
     "compute_affected_communes_for_geom",
+    "compute_parameters_hash",
     "create_flood_event",
     "delete_flood_event",
+    "finalize_flood_report",
     "find_out_of_range_zones",
+    "generate_flood_report",
     "generate_unique_flood_zone_code",
+    "get_finalized_report_for_user",
     "get_flood_events_queryset",
     "get_flood_zone_spatial_impact",
     "get_flood_zones_queryset",
     "get_user_notifications_queryset",
+    "list_finalized_reports",
     "list_managed_flood_zones",
     "list_user_notifications",
     "mark_all_notifications_read",
@@ -62,4 +79,5 @@ __all__ = [
     "set_flood_event_visibility",
     "update_flood_event",
     "upload_flood_zone_photo",
+    "validate_and_normalize_report_params",
 ]

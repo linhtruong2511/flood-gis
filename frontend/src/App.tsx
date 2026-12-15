@@ -7,6 +7,7 @@ import FloodZonesManagePage from './pages/FloodZonesManagePage';
 import LoginPage from './pages/LoginPage';
 import MapPage from './pages/MapPage';
 import RegisterPage from './pages/RegisterPage';
+import ReportsPage from './pages/ReportsPage';
 
 export default function App() {
   return (
@@ -34,6 +35,14 @@ export default function App() {
         element={
           <ProtectedRoute>
             <FloodZonesManagePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/reports"
+        element={
+          <ProtectedRoute>
+            <ReportsPage />
           </ProtectedRoute>
         }
       />

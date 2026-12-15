@@ -150,7 +150,7 @@ export default function FloodZonesManagePage() {
             <span>Làm mới</span>
           </button>
           <Link to="/" className="btn btn-primary">
-            <Plus size={16} />
+            <Plus size={15} />
             <span>Mở bản đồ để thêm vùng</span>
           </Link>
         </div>

@@ -1544,3 +1544,246 @@ def export_flood_zone_detail(
         include_layer_tag_in_geojson=(scope in ("all", "nearby", "pois")),
     )
     return data_bytes, content_type, filename
+
+
+def export_flood_report_csv(
+    report_payload: dict[str, Any],
+    *,
+    finalized_meta: dict[str, Any] | None = None,
+) -> tuple[bytes, str, str]:
+    """Xuất bảng thống kê báo cáo thiệt hại (FR-07 / UC008 -> UC007) sang CSV UTF-8 BOM."""
+    if not report_payload.get("has_data", True):
+        raise ValidationError({"detail": "Không có dữ liệu ngập trong kỳ đã chọn để xuất."})
+
+    report_type = str(report_payload.get("report_type") or "").upper()
+    rows_data = report_payload.get("rows") or []
+    summary = report_payload.get("summary") or {}
+    params_display = report_payload.get("parameters_display") or {}
+
+    meta_headers = ["Thông tin báo cáo", "Giá trị"]
+    meta_rows: list[list[Any]] = [
+        [
+            "Loại báo cáo",
+            params_display.get("report_type_label") or report_type,
+        ],
+        [
+            "Đợt ngập",
+            params_display.get("flood_event_label") or "Tất cả trong khoảng thời gian",
+        ],
+        [
+            "Từ ngày",
+            _format_dt_display(params_display.get("date_from")) or "—",
+        ],
+        [
+            "Đến ngày",
+            _format_dt_display(params_display.get("date_to")) or "—",
+        ],
+        [
+            "Cấp hành chính",
+            params_display.get("admin_level_label") or "—",
+        ],
+        [
+            "Phạm vi đơn vị",
+            params_display.get("scope_summary") or "—",
+        ],
+    ]
+    if params_display.get("repeated_min_events") is not None:
+        meta_rows.append(
+            ["Số đợt lặp lại tối thiểu (N)", params_display.get("repeated_min_events")]
+        )
+    if finalized_meta:
+        meta_rows.extend(
+            [
+                ["Mã phiên bản chốt", finalized_meta.get("code") or ""],
+                ["Phiên bản", f"v{finalized_meta.get('version_number') or 1}"],
+                ["Người chốt", finalized_meta.get("finalized_by_username") or ""],
+                ["Thời điểm chốt", _format_dt_display(finalized_meta.get("finalized_at"))],
+            ]
+        )
+
+    csv_rows: list[list[Any]] = [meta_headers, *meta_rows, []]
+
+    if report_type == "BY_ADMIN_UNIT":
+        headers = [
+            "Mã đơn vị",
+            "Đơn vị hành chính",
+            "Tỉnh/Thành phố",
+            "Số xã trực thuộc",
+            "Diện tích đơn vị (ha)",
+            "Số vùng ngập",
+            "Tổng diện tích ngập (ha)",
+            "Tỷ lệ bị ngập (%)",
+            "Độ sâu lớn nhất (cm)",
+            "Tổng giờ ngập",
+            "Số vùng Nhẹ",
+            "Số vùng Trung bình",
+            "Số vùng Nặng",
+            "Số vùng Rất nặng",
+        ]
+        csv_rows.append(headers)
+        for r in rows_data:
+            sev = r.get("severity_counts") or {}
+            csv_rows.append(
+                [
+                    r.get("unit_code") or "",
+                    r.get("unit_name") or "",
+                    r.get("province_name") or "",
+                    r.get("commune_count") or 1,
+                    r.get("unit_area_ha"),
+                    r.get("zone_count"),
+                    r.get("flooded_area_ha"),
+                    r.get("flooded_ratio_pct"),
+                    r.get("max_depth_cm"),
+                    r.get("total_flood_hours"),
+                    sev.get("LIGHT", 0),
+                    sev.get("MODERATE", 0),
+                    sev.get("SEVERE", 0),
+                    sev.get("EXTREME", 0),
+                ]
+            )
+        sum_sev = summary.get("severity_counts") or {}
+        csv_rows.append(
+            [
+                "TONG_HOP",
+                "Tổng hợp (đã gộp trùng)",
+                "",
+                summary.get("total_admin_units", len(rows_data)),
+                summary.get("scope_area_ha", ""),
+                summary.get("total_zones", ""),
+                summary.get("total_flooded_area_ha", ""),
+                summary.get("flooded_ratio_pct", ""),
+                summary.get("max_depth_cm", ""),
+                summary.get("total_flood_hours", ""),
+                sum_sev.get("LIGHT", 0),
+                sum_sev.get("MODERATE", 0),
+                sum_sev.get("SEVERE", 0),
+                sum_sev.get("EXTREME", 0),
+            ]
+        )
+    elif report_type == "BY_FLOOD_EVENT":
+        headers = [
+            "Mã đợt ngập",
+            "Tên đợt ngập",
+            "Loại đợt",
+            "Bắt đầu",
+            "Kết thúc",
+            "Số vùng ngập",
+            "Độ sâu lớn nhất (cm)",
+            "Tổng diện tích ngập (ha)",
+            "Số xã bị ảnh hưởng",
+            "Số đoạn đường ngập",
+            "Chiều dài đường ngập (km)",
+            "Số công trình bị ngập",
+            "Số địa điểm POI bị ngập",
+        ]
+        csv_rows.append(headers)
+        for r in rows_data:
+            csv_rows.append(
+                [
+                    r.get("event_code") or "",
+                    r.get("event_name") or "",
+                    EVENT_TYPE_LABELS.get(r.get("event_type") or "", r.get("event_type") or "—"),
+                    _format_dt_display(r.get("started_at")) or "—",
+                    _format_dt_display(r.get("ended_at")) or "Đang diễn ra",
+                    r.get("zone_count"),
+                    r.get("max_depth_cm"),
+                    r.get("total_area_ha"),
+                    r.get("affected_communes_count"),
+                    r.get("affected_roads_count"),
+                    r.get("flooded_roads_km"),
+                    r.get("affected_buildings_count"),
+                    r.get("affected_pois_count"),
+                ]
+            )
+        csv_rows.append(
+            [
+                "TONG_HOP",
+                "Tổng hợp toàn kỳ (đã gộp trùng)",
+                "",
+                "",
+                "",
+                summary.get("total_zones", ""),
+                summary.get("max_depth_cm", ""),
+                summary.get("total_area_ha", ""),
+                summary.get("affected_communes_count", ""),
+                summary.get("affected_roads_count", ""),
+                summary.get("flooded_roads_km", ""),
+                summary.get("affected_buildings_count", ""),
+                summary.get("affected_pois_count", ""),
+            ]
+        )
+    elif report_type == "REPEATED_FLOOD":
+        headers = [
+            "Mã đơn vị",
+            "Đơn vị hành chính",
+            "Tỉnh/Thành phố",
+            "Diện tích đơn vị (ha)",
+            "Diện tích ngập lặp lại (ha)",
+            "Tỷ lệ lặp lại (%)",
+            "Số đợt chồng lớn nhất",
+        ]
+        csv_rows.append(headers)
+        for r in rows_data:
+            csv_rows.append(
+                [
+                    r.get("unit_code") or "",
+                    r.get("unit_name") or "",
+                    r.get("province_name") or "",
+                    r.get("unit_area_ha"),
+                    r.get("repeated_area_ha"),
+                    r.get("repeated_ratio_pct"),
+                    r.get("max_overlap_events"),
+                ]
+            )
+        csv_rows.append(
+            [
+                "TONG_HOP",
+                f"Tổng hợp (từ {summary.get('min_events', '')} đợt trở lên)",
+                "",
+                "",
+                summary.get("total_repeated_area_ha", 0),
+                "",
+                summary.get("max_overlap_events", 0),
+            ]
+        )
+    else:
+        headers = [
+            "Tháng",
+            "Nhãn tháng",
+            "Số vùng ngập",
+            "Số đợt ngập",
+            "Độ sâu lớn nhất (cm)",
+            "Diện tích ngập đã gộp (ha)",
+        ]
+        csv_rows.append(headers)
+        for r in rows_data:
+            csv_rows.append(
+                [
+                    r.get("month") or "",
+                    r.get("month_label") or "",
+                    r.get("zone_count"),
+                    r.get("event_count"),
+                    r.get("max_depth_cm"),
+                    r.get("flooded_area_ha"),
+                ]
+            )
+        csv_rows.append(
+            [
+                "TONG_HOP",
+                "Tổng hợp toàn kỳ (đã gộp trùng)",
+                summary.get("total_zones", ""),
+                "",
+                "",
+                summary.get("total_union_area_ha", ""),
+            ]
+        )
+
+    csv_bytes = write_csv_bytes(csv_rows[0], csv_rows[1:])
+    timestamp = timezone.localtime(timezone.now()).strftime("%Y%m%d_%H%M%S")
+    if finalized_meta and finalized_meta.get("code"):
+        safe_code = _sanitize_filename_part(str(finalized_meta["code"]))
+        filename = f"report_{safe_code}_v{finalized_meta.get('version_number', 1)}_{timestamp}.csv"
+    else:
+        filename = f"flood_report_{report_type.lower()}_{timestamp}.csv"
+    return csv_bytes, FORMAT_META["csv"]["content_type"], filename
+
