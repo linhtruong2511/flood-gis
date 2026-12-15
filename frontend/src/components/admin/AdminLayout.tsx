@@ -8,7 +8,6 @@ import {
   LogOut,
   Map as MapIcon,
   Menu,
-  ShieldCheck,
   User,
   Users,
   X,
@@ -76,7 +75,9 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
             {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
           <Link to="/flood-events" className="admin-brand">
-            <ShieldCheck size={20} className="admin-brand-icon" />
+            <span className="admin-brand-logo-wrap">
+              <img src="/logo-hanoi.png" alt="Logo Hà Nội" className="admin-brand-logo" />
+            </span>
             <span>Quản trị hệ thống ngập lụt thành phố Hà Nội</span>
           </Link>
         </div>

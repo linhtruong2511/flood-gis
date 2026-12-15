@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Map as MapIcon, UserPlus } from 'lucide-react';
+import { UserPlus } from 'lucide-react';
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { USERNAME_REGEX } from '../config/validation';
@@ -82,7 +82,7 @@ export default function RegisterPage() {
       <div className="auth-card">
         <div className="auth-header">
           <div className="auth-logo">
-            <MapIcon size={26} />
+            <img src="/logo-hanoi.png" alt="Logo Hà Nội" />
           </div>
           <h1>Đăng ký tài khoản</h1>
           <p>Tạo tài khoản để truy cập hệ thống bản đồ GIS</p>

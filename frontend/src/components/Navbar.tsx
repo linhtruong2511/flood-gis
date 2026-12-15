@@ -1,4 +1,4 @@
-import { BarChart3, FolderKanban, LogOut, Map as MapIcon, PanelLeft, Plus, ShieldCheck, User } from 'lucide-react';
+import { BarChart3, FolderKanban, LogOut, PanelLeft, Plus, ShieldCheck, User } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -45,6 +45,7 @@ export default function Navbar({
           </button>
         )}
         <Link to="/" className="navbar-brand navbar-brand-link">
+          <img src="/logo-hanoi.png" alt="Logo Hà Nội" className="navbar-brand-logo" />
           <span style={{fontSize: 18}}><b>Bản đồ ngập lụt thành phố Hà Nội</b></span>
         </Link>
       </div>

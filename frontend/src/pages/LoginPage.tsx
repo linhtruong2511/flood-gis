@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { LogIn, Map as MapIcon } from 'lucide-react';
+import { LogIn } from 'lucide-react';
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -67,7 +67,7 @@ export default function LoginPage() {
       <div className="auth-card">
         <div className="auth-header">
           <div className="auth-logo">
-            <MapIcon size={26} />
+            <img src="/logo-hanoi.png" alt="Logo Hà Nội" />
           </div>
           <h1>Đăng nhập</h1>
           <p>Hệ thống bản đồ ngập lụt &amp; dữ liệu nền GIS</p>

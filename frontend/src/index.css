@@ -143,15 +143,24 @@ body,
 }
 
 .auth-logo {
-  width: 48px;
-  height: 48px;
+  width: 72px;
+  height: 72px;
+  padding: 6px;
   margin: 0 auto 12px;
-  border-radius: 12px;
-  background: #e0f2fe;
-  color: var(--primary);
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.auth-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 
 .auth-header h1 {
@@ -265,9 +274,17 @@ body,
 .navbar-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   font-weight: 600;
   font-size: 15px;
+}
+
+.navbar-brand-logo {
+  height: 36px;
+  width: auto;
+  object-fit: contain;
+  flex-shrink: 0;
+  display: block;
 }
 
 .brand-icon {
@@ -3376,6 +3393,24 @@ body,
 
 .admin-brand-icon {
   color: #38bdf8;
+}
+
+.admin-brand-logo-wrap {
+  height: 38px;
+  padding: 3px 6px;
+  border-radius: 8px;
+  background: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.admin-brand-logo {
+  height: 32px;
+  width: auto;
+  object-fit: contain;
+  display: block;
 }
 
 .admin-topbar .btn-outline {
