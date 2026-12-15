@@ -33,3 +33,19 @@ export async function fetchAdminUnits(
   });
   return data;
 }
+
+/**
+ * Tải danh sách đơn vị hành chính kèm GeoJSON ranh giới mà cán bộ hiện tại được phân công.
+ */
+export async function fetchAssignedAdminUnits(
+  signal?: AbortSignal
+): Promise<AdminUnitOption[]> {
+  const { data } = await api.get<AdminUnitOption[]>('/basemap/admin-units/', {
+    params: {
+      include_geom: true,
+      assigned_only: true,
+    },
+    signal,
+  });
+  return data;
+}

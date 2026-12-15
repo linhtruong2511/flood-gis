@@ -1,5 +1,6 @@
 import type { Feature, FeatureCollection, GeoJsonProperties, Geometry } from 'geojson';
 import L, { type GeoJSON as LeafletGeoJSON, type LatLng, type Layer, type Path } from 'leaflet';
+import { LocateFixed, Shield } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Circle,
@@ -30,6 +31,9 @@ import {
 import {
   ADMIN_FLOODED_STYLE,
   ADMIN_UNFLOODED_STYLE,
+  ASSIGNED_SCOPE_EDITOR_STYLE,
+  ASSIGNED_SCOPE_OUTSIDE_MASK_STYLE,
+  ASSIGNED_SCOPE_STYLE,
   FLASH_DIM_STYLE,
   FLASH_PEAK_STYLE,
   FLOODED_BUILDING_POINT_STYLE,
@@ -45,6 +49,7 @@ import {
   SEARCH_DRAWING_LINE_STYLE,
 } from '../../config/mapStyles';
 import type {
+  AdminUnitOption,
   AffectedAdminUnit,
   AffectedBuilding,
   AffectedPoi,
@@ -62,6 +67,7 @@ import type {
 } from '../../types/gis';
 import type { ZoneEditorDraftState } from './FloodZoneEditorDrawer';
 import { normalizeFloodZoneCollection } from '../../utils/flood';
+import { buildOutsideMaskPositions } from '../../utils/geometry';
 import {
   formatBuildingClassLabel,
   formatFclassLabel,
@@ -980,10 +986,55 @@ function MapSpatialInteractionHandler({
   return null;
 }
 
+interface AssignedScopeLayerProps {
+  assignedScopeCollection: FeatureCollection<Geometry, GeoJsonProperties> | null;
+  isEditorActive: boolean;
+}
+
+function AssignedScopeLayer({
+  assignedScopeCollection,
+  isEditorActive,
+}: AssignedScopeLayerProps) {
+  const outsideMaskPositions = useMemo<[number, number][][]>(() => {
+    if (!isEditorActive || !assignedScopeCollection?.features?.length) return [];
+    const geometries = assignedScopeCollection.features
+      .map((feature) => feature.geometry)
+      .filter((geom): geom is Geometry => Boolean(geom));
+    return buildOutsideMaskPositions(geometries);
+  }, [assignedScopeCollection, isEditorActive]);
+
+  if (!assignedScopeCollection?.features?.length) {
+    return null;
+  }
+
+  const featureKey = assignedScopeCollection.features.map((f) => f.id).join('-');
+
+  return (
+    <Pane name="assigned-scope-pane" style={{ zIndex: 390, pointerEvents: 'none' }}>
+      {isEditorActive && outsideMaskPositions.length > 0 && (
+        <Polygon
+          positions={outsideMaskPositions}
+          pathOptions={ASSIGNED_SCOPE_OUTSIDE_MASK_STYLE}
+          interactive={false}
+        />
+      )}
+      <GeoJSON
+        key={`assigned-scope-${featureKey}-${isEditorActive ? 'edit' : 'view'}`}
+        data={assignedScopeCollection}
+        style={() => (isEditorActive ? ASSIGNED_SCOPE_EDITOR_STYLE : ASSIGNED_SCOPE_STYLE)}
+        interactive={false}
+      />
+    </Pane>
+  );
+}
+
 interface BoundsControllerProps {
   floodZones: FloodZoneCollection | null;
   searchAreaGeoJson?: Geometry | null;
+  assignedScopeCollection?: FeatureCollection<Geometry, GeoJsonProperties> | null;
   fitCollectionSignal?: number;
+  fitAssignedScopeSignal?: number;
+  ensureAssignedScopeVisibleSignal?: number;
   fitBboxTarget?: MapFitBboxTarget | null;
   selectedEventId?: number | null;
   focusedZone?: FloodZoneFeature | null;
@@ -1016,13 +1067,39 @@ function FloodSeverityLegend() {
 function BoundsController({
   floodZones,
   searchAreaGeoJson = null,
+  assignedScopeCollection = null,
   fitCollectionSignal = 0,
+  fitAssignedScopeSignal = 0,
+  ensureAssignedScopeVisibleSignal = 0,
   fitBboxTarget = null,
   selectedEventId = null,
   focusedZone = null,
   focusedImpactFeature = null,
 }: BoundsControllerProps) {
   const map = useMap();
+
+  useEffect(() => {
+    if (fitAssignedScopeSignal <= 0 || !assignedScopeCollection?.features?.length) return;
+    fitMapToGeoJson(map, assignedScopeCollection, { padding: [36, 36], maxZoom: 15 });
+  }, [fitAssignedScopeSignal, assignedScopeCollection, map]);
+
+  useEffect(() => {
+    if (ensureAssignedScopeVisibleSignal <= 0 || !assignedScopeCollection?.features?.length) {
+      return;
+    }
+    try {
+      const scopeBounds = L.geoJSON(assignedScopeCollection).getBounds();
+      if (!scopeBounds.isValid()) return;
+      const currentBounds = map.getBounds();
+      const isTooZoomedOut = map.getZoom() < 12;
+      const isCenterOutside = !scopeBounds.contains(map.getCenter());
+      if (isTooZoomedOut || isCenterOutside || !currentBounds.intersects(scopeBounds)) {
+        map.fitBounds(scopeBounds, { padding: [36, 36], maxZoom: 15 });
+      }
+    } catch {
+      // Bỏ qua nếu geometry không hợp lệ
+    }
+  }, [ensureAssignedScopeVisibleSignal, assignedScopeCollection, map]);
 
   useEffect(() => {
     if (!focusedImpactFeature?.geometry) return;
@@ -1076,6 +1153,11 @@ export interface MapViewProps {
   focusedImpactFeature?: FocusedImpactFeature | null;
   eventsById?: FloodEventLookup;
   impactOverlay?: FloodImpactOverlayData | null;
+  assignedAdminUnits?: AdminUnitOption[] | null;
+  assignedScopeLabel?: string | null;
+  fitAssignedScopeSignal?: number;
+  ensureAssignedScopeVisibleSignal?: number;
+  onFocusAssignedScope?: () => void;
   searchAreaGeoJson?: Geometry | null;
   spatialMode?: FloodSearchSpatialMode;
   drawnVertices?: LatLngPoint[];
@@ -1106,6 +1188,11 @@ export default function MapView({
   focusedImpactFeature = null,
   eventsById,
   impactOverlay = null,
+  assignedAdminUnits = null,
+  assignedScopeLabel = null,
+  fitAssignedScopeSignal = 0,
+  ensureAssignedScopeVisibleSignal = 0,
+  onFocusAssignedScope,
   searchAreaGeoJson = null,
   spatialMode = 'NONE',
   drawnVertices = [],
@@ -1126,9 +1213,33 @@ export default function MapView({
   onInsertEditorVertex,
   onMoveEditorCenter,
 }: MapViewProps) {
+  const [localFitScopeSignal, setLocalFitScopeSignal] = useState(0);
+
   const floodZoneCollection = useMemo<FloodZoneCollection | null>(
     () => normalizeFloodZoneCollection(floodZones),
     [floodZones]
+  );
+
+  const assignedScopeCollection = useMemo<FeatureCollection<Geometry, GeoJsonProperties> | null>(
+    () => {
+      if (!assignedAdminUnits?.length) return null;
+      const features: Feature<Geometry, GeoJsonProperties>[] = [];
+      for (const unit of assignedAdminUnits) {
+        if (!unit.geom_geojson) continue;
+        features.push({
+          type: 'Feature',
+          id: `assigned-unit-${unit.id}`,
+          geometry: unit.geom_geojson,
+          properties: {
+            id: unit.id,
+            commune_name: unit.commune_name,
+            province_name: unit.province_name,
+          },
+        });
+      }
+      return features.length > 0 ? { type: 'FeatureCollection', features } : null;
+    },
+    [assignedAdminUnits]
   );
 
   const visibleFloodZoneCollection = useMemo<FloodZoneCollection | null>(() => {
@@ -1173,11 +1284,19 @@ export default function MapView({
         <BoundsController
           floodZones={floodZoneCollection}
           searchAreaGeoJson={searchAreaGeoJson}
+          assignedScopeCollection={assignedScopeCollection}
           fitCollectionSignal={fitCollectionSignal}
+          fitAssignedScopeSignal={fitAssignedScopeSignal + localFitScopeSignal}
+          ensureAssignedScopeVisibleSignal={ensureAssignedScopeVisibleSignal}
           fitBboxTarget={fitBboxTarget}
           selectedEventId={selectedEventId}
           focusedZone={focusedZone}
           focusedImpactFeature={focusedImpactFeature}
+        />
+
+        <AssignedScopeLayer
+          assignedScopeCollection={assignedScopeCollection}
+          isEditorActive={Boolean(zoneEditorDraft)}
         />
 
         <SearchSpatialLayer
@@ -1226,7 +1345,9 @@ export default function MapView({
         </div>
       )}
 
-      <FloodSeverityLegend />
+      <div className="map-bottom-left-stack">
+        <FloodSeverityLegend />
+      </div>
     </div>
   );
 }

@@ -142,3 +142,11 @@
   - Tuyến `/reports` dùng `AdminLayout` cho `ADMIN` và `Navbar` cho `OFFICER` (tương tự `/flood-zones`), gồm 2 tab `"Lập báo cáo"` và `"Phiên bản đã chốt"`.
   - Biểu đồ `MONTHLY_TREND` vẽ bằng SVG thuần không thêm thư viện ngoài; xuất bảng thống kê dùng CSV UTF-8 BOM qua `ExportDataModal` (UC007).
 
+## 2026-12-15: Hiển thị phạm vi phân công trên bản đồ & kiểm tra hình học thời gian thực cho Cán bộ
+- **API ranh giới phân công (`GET /api/v1/basemap/admin-units/`)**:
+  - `AdminUnitListView` (`backend/app/basemap/views.py`) hỗ trợ thêm `assigned_only=true` (lọc theo `get_user_allowed_commune_gids(request.user)`) và `ids=...` để frontend tải đúng GeoJSON ranh giới đơn vị phụ trách của `OFFICER` mà không phải tải toàn bộ 64 đơn vị.
+- **UX bản đồ & Giữ nguyên BR-09 / BR-10 (`MapView.tsx`, `MapPage.tsx`, `FloodZoneEditorDrawer.tsx`, `utils/geometry.ts`)**:
+  - Khi `OFFICER` đăng nhập, bản đồ tự động căn khung và vẽ đường viền nét đứt ranh giới đơn vị phụ trách kèm nút **"Về phạm vi"** trên `.map-scope-pill`; khi mở trình biên tập vùng ngập, bật lớp mặt nạ làm mờ vùng ngoài (`fillRule: 'evenodd'`).
+  - `FloodZoneEditorDrawer` kiểm tra hình học đang vẽ (`SURVEYED` và `ESTIMATED`) theo thời gian thực: chặn lưu khi nằm hoàn toàn ngoài phạm vi (`OUTSIDE`) hoặc chưa gán đơn vị (`NO_ASSIGNMENTS`), và chỉ cảnh báo vàng khi lấn sang phường bên cạnh (`ENCROACHING`) để vẫn bảo toàn luồng thông báo lấn đơn vị theo BR-10.
+
+

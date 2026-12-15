@@ -14,7 +14,7 @@ import MapView from '../components/map/MapView';
 import SearchResultsBottomPanel from '../components/map/SearchResultsBottomPanel';
 import { SEARCH_DEFAULT_PAGE_SIZE } from '../config/flood';
 import { useAuth } from '../context/AuthContext';
-import { fetchAdminUnits } from '../services/basemapService';
+import { fetchAdminUnits, fetchAssignedAdminUnits } from '../services/basemapService';
 import {
   exportSearchResults,
   fetchFloodEvents,
@@ -84,7 +84,7 @@ const INITIAL_ZONE_EDITOR_DRAFT: ZoneEditorDraftState = {
 };
 
 export default function MapPage() {
-  const { isAuthenticated, canManageZones } = useAuth();
+  const { isAuthenticated, isOfficer, user, canManageZones } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -95,6 +95,9 @@ export default function MapPage() {
   const [floodEvents, setFloodEvents] = useState<FloodEvent[]>([]);
   const [standaloneZoneCount, setStandaloneZoneCount] = useState(0);
   const [adminUnits, setAdminUnits] = useState<AdminUnitOption[]>([]);
+  const [assignedBoundaries, setAssignedBoundaries] = useState<AdminUnitOption[]>([]);
+  const [fitAssignedScopeSignal, setFitAssignedScopeSignal] = useState(0);
+  const [ensureAssignedScopeVisibleSignal, setEnsureAssignedScopeVisibleSignal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -148,6 +151,7 @@ export default function MapPage() {
 
   const initControllerRef = useRef<AbortController | null>(null);
   const queryControllerRef = useRef<AbortController | null>(null);
+  const hasAutoFocusedScopeRef = useRef(false);
 
   const loadInitialMetadata = useCallback(async () => {
     initControllerRef.current?.abort();
@@ -202,6 +206,67 @@ export default function MapPage() {
       queryControllerRef.current?.abort();
     };
   }, [loadInitialMetadata]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !isOfficer) {
+      setAssignedBoundaries([]);
+      hasAutoFocusedScopeRef.current = false;
+      return;
+    }
+
+    const controller = new AbortController();
+    fetchAssignedAdminUnits(controller.signal)
+      .then((units) => {
+        if (controller.signal.aborted) return;
+        setAssignedBoundaries(units);
+        if (
+          units.some((unit) => Boolean(unit.geom_geojson)) &&
+          !hasAutoFocusedScopeRef.current
+        ) {
+          hasAutoFocusedScopeRef.current = true;
+          const params = new URLSearchParams(location.search);
+          if (!params.get('zoneId') && !params.get('editZone')) {
+            setFitAssignedScopeSignal((prev) => prev + 1);
+          }
+        }
+      })
+      .catch(() => {
+        // Bỏ qua lỗi hủy request hoặc mạng tạm thời
+      });
+
+    return () => controller.abort();
+  }, [isAuthenticated, isOfficer, user?.id, user?.assigned_admin_units, location.search]);
+
+  const assignedScopeLabel = useMemo(() => {
+    if (!isOfficer) return null;
+    const names: string[] = [];
+    const assigned = user?.assigned_admin_units ?? [];
+    for (const item of assigned) {
+      const label =
+        item.scope_level === 'PROVINCE'
+          ? item.province_name
+            ? `${item.province_name} (toàn tỉnh)`
+            : item.province_code
+          : item.commune_name || item.commune_code;
+      if (label && !names.includes(label)) {
+        names.push(label);
+      }
+    }
+    if (names.length === 0) {
+      for (const unit of assignedBoundaries) {
+        if (unit.commune_name && !names.includes(unit.commune_name)) {
+          names.push(unit.commune_name);
+        }
+      }
+    }
+    if (names.length === 0) return 'Chưa phân công';
+    if (names.length <= 2) return names.join(', ');
+    return `${names.slice(0, 2).join(', ')} (+${names.length - 2} đơn vị)`;
+  }, [isOfficer, user?.assigned_admin_units, assignedBoundaries]);
+
+  const handleFocusAssignedScope = useCallback(() => {
+    setFitAssignedScopeSignal((prev) => prev + 1);
+  }, []);
 
   const eventsById = useMemo<Record<number, FloodEvent>>(() => {
     const map: Record<number, FloodEvent> = {};
@@ -724,7 +789,10 @@ export default function MapPage() {
     setEditingZoneDetail(null);
     setZoneEditorDraft(INITIAL_ZONE_EDITOR_DRAFT);
     setZoneEditorOpen(true);
-  }, []);
+    if (isOfficer) {
+      setEnsureAssignedScopeVisibleSignal((prev) => prev + 1);
+    }
+  }, [isOfficer]);
 
   const handleOpenEditZone = useCallback((zoneDetail: FloodZoneDetail) => {
     setDetailZoneId(null);
@@ -1093,6 +1161,11 @@ export default function MapPage() {
               focusedImpactFeature={focusedImpactFeature}
               eventsById={eventsById}
               impactOverlay={impactOverlay}
+              assignedAdminUnits={isOfficer ? assignedBoundaries : null}
+              assignedScopeLabel={isOfficer ? assignedScopeLabel : null}
+              fitAssignedScopeSignal={fitAssignedScopeSignal}
+              ensureAssignedScopeVisibleSignal={ensureAssignedScopeVisibleSignal}
+              onFocusAssignedScope={handleFocusAssignedScope}
               searchAreaGeoJson={searchAreaGeoJson}
               spatialMode={sidebarTab === 'search' ? searchForm.spatialMode : 'NONE'}
               drawnVertices={searchForm.drawnVertices}
@@ -1120,6 +1193,10 @@ export default function MapPage() {
                 editingZone={editingZoneDetail}
                 floodEvents={floodEvents}
                 draft={zoneEditorDraft}
+                isOfficer={isOfficer}
+                assignedBoundaries={assignedBoundaries}
+                assignedScopeLabel={assignedScopeLabel}
+                onFocusAssignedScope={handleFocusAssignedScope}
                 onChangeDraft={setZoneEditorDraft}
                 onClose={() => {
                   setZoneEditorOpen(false);

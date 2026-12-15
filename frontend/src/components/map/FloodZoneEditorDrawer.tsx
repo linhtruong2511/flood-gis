@@ -1,15 +1,18 @@
 import axios from 'axios';
+import type { Geometry } from 'geojson';
 import {
   AlertTriangle,
   Camera,
   CheckCircle2,
   Crosshair,
   Loader2,
+  LocateFixed,
   MapPin,
   Pentagon,
   Radar,
   RotateCcw,
   Save,
+  Shield,
   Trash2,
   Undo2,
   Upload,
@@ -30,6 +33,7 @@ import {
   uploadFloodZonePhoto,
 } from '../../services/floodService';
 import type {
+  AdminUnitOption,
   FloodEvent,
   FloodZoneBoundaryType,
   FloodZoneDataSource,
@@ -49,9 +53,12 @@ import {
   toLocalDateTimeInputValue,
 } from '../../utils/format';
 import {
+  buildCirclePolygonVertices,
   buildGeoJsonPolygonFromVertices,
+  evaluatePolygonAgainstBoundaries,
   extractExteriorVerticesFromGeoJson,
   hasPolygonSelfIntersection,
+  type BoundaryScopeStatus,
 } from '../../utils/geometry';
 
 export interface ZoneEditorDraftState {
@@ -68,6 +75,10 @@ interface FloodZoneEditorDrawerProps {
   editingZone: FloodZoneDetail | null;
   floodEvents: FloodEvent[];
   draft: ZoneEditorDraftState;
+  isOfficer?: boolean;
+  assignedBoundaries?: AdminUnitOption[];
+  assignedScopeLabel?: string | null;
+  onFocusAssignedScope?: () => void;
   onChangeDraft: (updater: (prev: ZoneEditorDraftState) => ZoneEditorDraftState) => void;
   onClose: () => void;
   onSaved: (result: FloodZoneWriteResponse, mode: 'create' | 'edit') => void;
@@ -79,6 +90,10 @@ export default function FloodZoneEditorDrawer({
   editingZone,
   floodEvents,
   draft,
+  isOfficer = false,
+  assignedBoundaries = [],
+  assignedScopeLabel = null,
+  onFocusAssignedScope,
   onChangeDraft,
   onClose,
   onSaved,
@@ -174,6 +189,51 @@ export default function FloodZoneEditorDrawer({
     const key = computeSeverityFromDepth(parsed);
     return { key, ...FLOOD_SEVERITY_STYLES[key] };
   }, [maxDepthCm]);
+
+  const boundaryGeometries = useMemo<Geometry[]>(
+    () =>
+      assignedBoundaries
+        .map((unit) => unit.geom_geojson)
+        .filter((geom): geom is Geometry => Boolean(geom)),
+    [assignedBoundaries]
+  );
+
+  const scopeStatus = useMemo<BoundaryScopeStatus | 'NO_ASSIGNMENTS' | null>(() => {
+    if (!isOfficer) return null;
+    if (boundaryGeometries.length === 0) return 'NO_ASSIGNMENTS';
+
+    if (draft.boundaryType === 'SURVEYED') {
+      return evaluatePolygonAgainstBoundaries(
+        draft.vertices,
+        draft.isPolygonClosed,
+        boundaryGeometries
+      );
+    }
+
+    if (!draft.centerPoint) return 'EMPTY';
+    const parsedR = Number(draft.radiusM);
+    const effectiveRadius =
+      Number.isFinite(parsedR) && parsedR > 0
+        ? Math.min(parsedR, MAX_ESTIMATED_RADIUS_METERS)
+        : 0;
+    const circlePts =
+      effectiveRadius > 0
+        ? buildCirclePolygonVertices(draft.centerPoint, effectiveRadius, 32)
+        : [draft.centerPoint];
+    return evaluatePolygonAgainstBoundaries(
+      circlePts,
+      circlePts.length >= 3,
+      boundaryGeometries
+    );
+  }, [
+    isOfficer,
+    boundaryGeometries,
+    draft.boundaryType,
+    draft.vertices,
+    draft.isPolygonClosed,
+    draft.centerPoint,
+    draft.radiusM,
+  ]);
 
   if (!open) return null;
 
@@ -279,6 +339,16 @@ export default function FloodZoneEditorDrawer({
         setError('Đa giác đang bị tự cắt. Vui lòng chỉnh sửa lại các đỉnh trên bản đồ.');
         return null;
       }
+      if (isOfficer && scopeStatus === 'NO_ASSIGNMENTS') {
+        setError('Tài khoản cán bộ chưa được phân công đơn vị hành chính nên không thể lưu vùng ngập.');
+        return null;
+      }
+      if (isOfficer && scopeStatus === 'OUTSIDE') {
+        setError(
+          `Vùng ngập đang nằm hoàn toàn ngoài phạm vi phụ trách (${assignedScopeLabel || 'đơn vị được giao'}). Vui lòng vẽ sao cho có phần nằm trong phạm vi quản lý.`
+        );
+        return null;
+      }
       return {
         flood_event_id: floodEventId ? Number(floodEventId) : null,
         boundary_type: 'SURVEYED',
@@ -304,6 +374,16 @@ export default function FloodZoneEditorDrawer({
       parsedRadius > MAX_ESTIMATED_RADIUS_METERS
     ) {
       setError(`Bán kính ước tính phải lớn hơn 0 và tối đa ${MAX_ESTIMATED_RADIUS_METERS} m.`);
+      return null;
+    }
+    if (isOfficer && scopeStatus === 'NO_ASSIGNMENTS') {
+      setError('Tài khoản cán bộ chưa được phân công đơn vị hành chính nên không thể lưu vùng ngập.');
+      return null;
+    }
+    if (isOfficer && scopeStatus === 'OUTSIDE') {
+      setError(
+        `Vùng ngập đang nằm hoàn toàn ngoài phạm vi phụ trách (${assignedScopeLabel || 'đơn vị được giao'}). Vui lòng chọn tâm hoặc bán kính giao với phạm vi quản lý.`
+      );
       return null;
     }
 
@@ -423,6 +503,53 @@ export default function FloodZoneEditorDrawer({
       </div>
 
       <form className="zone-editor-body" onSubmit={(e) => void handleSubmit(e)}>
+        {isOfficer && (
+          <div
+            className={`zone-scope-card ${
+              scopeStatus === 'OUTSIDE' || scopeStatus === 'NO_ASSIGNMENTS'
+                ? 'is-error'
+                : scopeStatus === 'ENCROACHING'
+                  ? 'is-warn'
+                  : scopeStatus === 'INSIDE'
+                    ? 'is-ok'
+                    : ''
+            }`}
+          >
+            <div className="zone-scope-card-header">
+              <span className="zone-scope-card-title">
+                <Shield size={14} />
+                <span>
+                  Phạm vi phụ trách:{' '}
+                  <strong>{assignedScopeLabel || 'Chưa được phân công'}</strong>
+                </span>
+              </span>
+              {onFocusAssignedScope && boundaryGeometries.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-xs"
+                  onClick={onFocusAssignedScope}
+                  title="Đưa bản đồ về phạm vi được phân công"
+                >
+                  <LocateFixed size={12} />
+                  <span>Về phạm vi</span>
+                </button>
+              )}
+            </div>
+            <div className="zone-scope-card-note">
+              {scopeStatus === 'NO_ASSIGNMENTS' &&
+                'Tài khoản chưa được phân công đơn vị hành chính nên không thể tạo hoặc sửa vùng ngập.'}
+              {scopeStatus === 'EMPTY' &&
+                'Ranh giới được tô viền nét đứt trên bản đồ. Vùng ngập cần nằm trong hoặc có phần giao với phạm vi này.'}
+              {scopeStatus === 'INSIDE' &&
+                'Vùng vẽ đang nằm hoàn toàn trong phạm vi được phân công.'}
+              {scopeStatus === 'ENCROACHING' &&
+                'Vùng vẽ có phần tràn sang đơn vị lân cận. Khi lưu, hệ thống sẽ gửi thông báo lấn đơn vị cho cán bộ khu vực liên quan.'}
+              {scopeStatus === 'OUTSIDE' &&
+                'Vùng vẽ đang nằm hoàn toàn ngoài phạm vi được phân công. Vui lòng vẽ lại sao cho giao với đơn vị phụ trách.'}
+            </div>
+          </div>
+        )}
+
         {error && (
           <div className="alert alert-error admin-alert-row" role="alert">
             <AlertTriangle size={15} />
@@ -787,7 +914,12 @@ export default function FloodZoneEditorDrawer({
             <button
               type="submit"
               className="btn btn-primary btn-sm"
-              disabled={submitting || uploadingPhotos}
+              disabled={
+                submitting ||
+                uploadingPhotos ||
+                (isOfficer &&
+                  (scopeStatus === 'NO_ASSIGNMENTS' || scopeStatus === 'OUTSIDE'))
+              }
             >
               {submitting ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
               <span>{submitting ? 'Đang lưu...' : isEdit ? 'Cập nhật vùng' : 'Lưu vùng ngập'}</span>

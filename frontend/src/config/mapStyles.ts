@@ -119,3 +119,27 @@ export const SEARCH_DRAWING_LINE_STYLE: PathOptions = {
   dashArray: '5 5',
   opacity: 0.9,
 };
+
+export const ASSIGNED_SCOPE_STYLE: PathOptions = {
+  color: '#0f766e',
+  weight: 2.4,
+  dashArray: '8 5',
+  opacity: 0.85,
+  fillColor: '#14b8a6',
+  fillOpacity: 0.05,
+};
+
+export const ASSIGNED_SCOPE_EDITOR_STYLE: PathOptions = {
+  color: '#0f766e',
+  weight: 3,
+  dashArray: '8 5',
+  opacity: 0.95,
+  fillOpacity: 0,
+};
+
+export const ASSIGNED_SCOPE_OUTSIDE_MASK_STYLE: PathOptions = {
+  stroke: false,
+  fillColor: '#0f172a',
+  fillOpacity: 0.24,
+  fillRule: 'evenodd',
+};

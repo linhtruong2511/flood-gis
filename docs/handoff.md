@@ -1,22 +1,27 @@
 # Handoff - Phiên làm việc gần nhất
 
-## Thời gian: 2026-12-15 (Thay logo hệ thống & favicon Hà Nội)
+## Thời gian: 2026-12-15 (Hiển thị phạm vi phân công của cán bộ trên bản đồ & kiểm tra thời gian thực khi vẽ vùng ngập)
 
 ## Những gì đã thực hiện
-- **Tài nguyên tĩnh (`frontend/public/`)**:
-  - Tạo [logo-hanoi.png](frontend/public/logo-hanoi.png) (`227×272`, nền trong suốt, cắt gọn lề trắng hai bên từ ảnh gốc) dùng cho toàn bộ UI.
-  - Tạo [favicon.png](frontend/public/favicon.png) (`128×128`, tách riêng biểu tượng Khuê Văn Các đặt trên nền trắng bo góc) để giữ độ sắc nét ở kích thước tab trình duyệt.
-- **Giao diện & HTML (`frontend/`)**:
-  - [index.html](frontend/index.html): Bổ sung `<link rel="icon" type="image/png" href="/favicon.png" />` và `apple-touch-icon`.
-  - [Navbar.tsx](frontend/src/components/Navbar.tsx): Gắn `logo-hanoi.png` cạnh tiêu đề hệ thống (gỡ import `MapIcon` thừa).
-  - [AdminLayout.tsx](frontend/src/components/admin/AdminLayout.tsx): Thay icon `ShieldCheck` trên topbar quản trị bằng `logo-hanoi.png` đặt trong badge nền trắng bo góc (gỡ import `ShieldCheck` thừa).
-  - [LoginPage.tsx](frontend/src/pages/LoginPage.tsx) & [RegisterPage.tsx](frontend/src/pages/RegisterPage.tsx): Thay `MapIcon` trong `.auth-logo` bằng `logo-hanoi.png` (gỡ import `MapIcon` thừa).
-  - [index.css](frontend/src/index.css): Bổ sung CSS `.navbar-brand-logo`, `.admin-brand-logo-wrap`, `.admin-brand-logo` và cập nhật kích thước `.auth-logo` (`72×72px`, nền trắng có viền mảnh).
+- **Backend (`backend/app/basemap/`)**:
+  - [views.py](backend/app/basemap/views.py): Mở rộng `GET /api/v1/basemap/admin-units/` (`AdminUnitListView`) hỗ trợ thêm query param `assigned_only` (lọc theo `get_user_allowed_commune_gids(request.user)`) và `ids` (danh sách ID phân tách bằng dấu phẩy).
+  - [tests.py](backend/app/basemap/tests.py): Bổ sung test `test_admin_units_assigned_only_and_ids_filters` kiểm tra quyền ẩn danh, `OFFICER`, `ADMIN`, lọc `ids` và validation mã `ids` không hợp lệ.
+- **Frontend (`frontend/src/`)**:
+  - [basemapService.ts](frontend/src/services/basemapService.ts): Thêm `fetchAssignedAdminUnits()` gọi `/basemap/admin-units/?include_geom=true&assigned_only=true`.
+  - [mapStyles.ts](frontend/src/config/mapStyles.ts): Bổ sung style `ASSIGNED_SCOPE_STYLE`, `ASSIGNED_SCOPE_EDITOR_STYLE` và `ASSIGNED_SCOPE_OUTSIDE_MASK_STYLE` (`fillRule: 'evenodd'`).
+  - [geometry.ts](frontend/src/utils/geometry.ts): Bổ sung `isPointInGeoJsonGeometry`, `buildCirclePolygonVertices`, `evaluatePolygonAgainstBoundaries` (`EMPTY` / `INSIDE` / `ENCROACHING` / `OUTSIDE`) và `buildOutsideMaskPositions`.
+  - [MapView.tsx](frontend/src/components/map/MapView.tsx):
+    - Thêm `AssignedScopeLayer` vẽ đường ranh giới nét đứt phạm vi được phân công cho `OFFICER` và bật lớp mặt nạ làm mờ vùng ngoài khi đang mở trình biên tập vùng ngập.
+    - Thêm `.map-scope-pill` phía trên chú giải bản đồ hiển thị tên đơn vị phụ trách kèm nút **"Về phạm vi"**.
+    - Mở rộng `BoundsController` với `fitAssignedScopeSignal` và `ensureAssignedScopeVisibleSignal`.
+  - [MapPage.tsx](frontend/src/pages/MapPage.tsx): Tự động tải ranh giới đơn vị được giao cho `OFFICER`, tự căn khung nhìn về phạm vi phụ trách khi mở bản đồ hoặc khi bấm **"+ Thêm vùng ngập"** nếu khung nhìn hiện tại nằm ngoài phạm vi.
+  - [FloodZoneEditorDrawer.tsx](frontend/src/components/map/FloodZoneEditorDrawer.tsx) & [index.css](frontend/src/index.css): Hiển thị thẻ **Phạm vi phụ trách** kèm trạng thái kiểm tra hình học thời gian thực (`INSIDE` xanh, `ENCROACHING` cảnh báo vàng giữ nguyên BR-10, `OUTSIDE`/`NO_ASSIGNMENTS` báo lỗi đỏ và chặn lưu phía client).
 
 ## Kiểm tra đã chạy
-- `npm --prefix frontend run build` (`tsc --noEmit && vite build`) → Pass (`1717 modules transformed`, `built in 5.46s`), `frontend/dist/` có đủ `logo-hanoi.png` và `favicon.png`.
-- Không thay đổi mã nguồn backend.
+- `docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py check` → Pass (`0 silenced`).
+- `docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test basemap flood` → Pass (`Ran 52 tests in 26.346s - OK`).
+- `npm --prefix frontend run build` (`tsc --noEmit && vite build`) → Pass (`1717 modules transformed`, `built in 7.36s`).
 
 ## Lưu ý cho phiên sau
-- Working tree hiện có thay đổi chưa commit của đợt cập nhật logo & favicon (và các thay đổi trước đó nếu chưa commit).
-- Khi kiểm tra trực tiếp trên trình duyệt, nên hard-reload (`Ctrl+F5`) để xóa cache favicon cũ và kiểm tra hiển thị logo trên cả `Navbar` sáng lẫn topbar quản trị tối (`#0f172a`).
+- Working tree hiện có các thay đổi chưa commit của đợt cập nhật UX phạm vi phân công cán bộ.
+- Để kiểm tra nhanh trên trình duyệt với tài khoản cán bộ (vd `canbo_phudien`), mở bản đồ sẽ tự zoom về phường được phân công; khi bấm `+ Thêm vùng ngập`, vùng ngoài phường sẽ được làm mờ nhẹ và hiển thị cảnh báo ngay khi chấm đỉnh ra ngoài hoặc lấn sang phường lân cận.
