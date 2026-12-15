@@ -3860,7 +3860,7 @@ class FinalizedReportDocumentAndWordTests(APITestCase):
         )
         self.assertEqual(resp_mon.status_code, status.HTTP_200_OK)
         doc_mon = DocxDocument(io.BytesIO(resp_mon.content))
-        self.assertEqual(len(doc_mon.inline_shapes), 2)  # 1 chart + 1 map
+        self.assertEqual(len(doc_mon.inline_shapes), 3)  # 1 chart + 1 peak map + 1 current map
 
         # 3. REPEATED_FLOOD map + word
         rpt_rep = self._finalize_report(
@@ -3877,6 +3877,355 @@ class FinalizedReportDocumentAndWordTests(APITestCase):
         resp_rep = self.client.post(word_rep_url, {"include_map": True}, format="json")
         self.assertEqual(resp_rep.status_code, status.HTTP_200_OK)
         doc_rep = DocxDocument(io.BytesIO(resp_rep.content))
-        self.assertGreaterEqual(len(doc_rep.inline_shapes), 1)
+        self.assertGreaterEqual(len(doc_rep.inline_shapes), 2)  # 1 peak map + 1 current map
+
+
+class FloodZoneVersioningAndPeakReportTests(APITestCase):
+    """Kiểm thử 2 chế độ lưu vùng ngập, lịch sử ranh giới theo thời gian và báo cáo Đỉnh lũ & Hiện tại."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        ensure_basemap_tables()
+        existing = connection.introspection.table_names()
+        with connection.schema_editor() as editor:
+            if Water._meta.db_table not in existing:
+                editor.create_model(Water)
+
+    def setUp(self):
+        self.officer = User.objects.create_user(
+            username="ver_officer",
+            email="ver_officer@example.com",
+            password="StrongPassword123!",
+            role=User.Role.OFFICER,
+            is_staff=True,
+        )
+        self.other_officer = User.objects.create_user(
+            username="ver_other_officer",
+            email="ver_other@example.com",
+            password="StrongPassword123!",
+            role=User.Role.OFFICER,
+            is_staff=True,
+        )
+        self.admin = User.objects.create_user(
+            username="ver_admin",
+            email="ver_admin@example.com",
+            password="StrongPassword123!",
+            role=User.Role.ADMIN,
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.commune = AdministrativeBoundary.objects.create(
+            province_code="01",
+            province_name="Hà Nội",
+            commune_code="00105",
+            commune_name="Phường Cầu Giấy",
+            geom=MultiPolygon(Polygon.from_bbox((105.78, 21.02, 105.81, 21.05)), srid=4326),
+        )
+        for u in (self.officer, self.other_officer):
+            UserAdministrativeUnit.objects.create(
+                user=u,
+                scope_level=UserAdministrativeUnit.ScopeLevel.COMMUNE,
+                province_code="01",
+                province_name="Hà Nội",
+                commune_gid=self.commune.gid,
+                commune_code="00105",
+                commune_name="Phường Cầu Giấy",
+            )
+
+        now = timezone.now()
+        self.visible_event = FloodEvent.objects.create(
+            code="RAIN-20261215-01",
+            name="Mưa lớn cuối năm",
+            event_type=FloodEvent.EventType.RAIN,
+            started_at=now - timedelta(days=2),
+            status=FloodEvent.Status.VISIBLE,
+            created_by=self.admin,
+        )
+        self.hidden_event = FloodEvent.objects.create(
+            code="RAIN-20261210-01",
+            name="Đợt ngập ẩn",
+            event_type=FloodEvent.EventType.RAIN,
+            started_at=now - timedelta(days=5),
+            status=FloodEvent.Status.HIDDEN,
+            created_by=self.admin,
+        )
+
+        # Vùng ban đầu rộng hơn (0.008 x 0.008 độ)
+        self.peak_polygon_geojson = {
+            "type": "Polygon",
+            "coordinates": [
+                [
+                    [105.785, 21.028],
+                    [105.793, 21.028],
+                    [105.793, 21.036],
+                    [105.785, 21.036],
+                    [105.785, 21.028],
+                ]
+            ],
+        }
+        # Vùng sau khi nước rút thu hẹp (0.004 x 0.004 độ)
+        self.receded_polygon_geojson = {
+            "type": "Polygon",
+            "coordinates": [
+                [
+                    [105.786, 21.029],
+                    [105.790, 21.029],
+                    [105.790, 21.033],
+                    [105.786, 21.033],
+                    [105.786, 21.029],
+                ]
+            ],
+        }
+        # Vùng sửa thông thường (0.003 x 0.003 độ)
+        self.normal_edit_polygon_geojson = {
+            "type": "Polygon",
+            "coordinates": [
+                [
+                    [105.786, 21.029],
+                    [105.789, 21.029],
+                    [105.789, 21.032],
+                    [105.786, 21.032],
+                    [105.786, 21.029],
+                ]
+            ],
+        }
+
+    def test_two_save_modes_history_and_permissions(self):
+        now = timezone.now()
+        self.client.force_authenticate(user=self.officer)
+
+        # 1. Tạo vùng mới -> chưa có version nào (theo quy tắc #6)
+        create_res = self.client.post(
+            "/api/v1/flood/zone/",
+            {
+                "flood_event_id": self.visible_event.id,
+                "boundary_type": "SURVEYED",
+                "geom": self.peak_polygon_geojson,
+                "started_at": (now - timedelta(hours=10)).isoformat(),
+                "max_depth_cm": 55,
+                "avg_depth_cm": 35,
+            },
+            format="json",
+        )
+        self.assertEqual(create_res.status_code, status.HTTP_201_CREATED, create_res.content)
+        zone_id = create_res.json()["zone"]["id"]
+        self.assertEqual(create_res.json()["zone"]["properties"]["version_count"], 0)
+
+        hist_0 = self.client.get(f"/api/v1/flood/zone/{zone_id}/history/")
+        self.assertEqual(hist_0.status_code, status.HTTP_200_OK)
+        self.assertFalse(hist_0.json()["has_versions"])
+        self.assertEqual(len(hist_0.json()["items"]), 1)
+        self.assertTrue(hist_0.json()["items"][0]["is_current"])
+        self.assertTrue(hist_0.json()["items"][0]["is_peak"])
+
+        # 2. Chỉnh sửa thông thường (NORMAL) -> KHÔNG tạo version
+        normal_res = self.client.put(
+            f"/api/v1/flood/zone/{zone_id}/",
+            {
+                "flood_event_id": self.visible_event.id,
+                "boundary_type": "SURVEYED",
+                "geom": self.peak_polygon_geojson,
+                "started_at": (now - timedelta(hours=10)).isoformat(),
+                "max_depth_cm": 60,
+                "note": "Sửa ghi chú thông thường",
+                "save_mode": "NORMAL",
+            },
+            format="json",
+        )
+        self.assertEqual(normal_res.status_code, status.HTTP_200_OK)
+        self.assertIsNone(normal_res.json()["saved_version_number"])
+        self.assertEqual(normal_res.json()["zone"]["properties"]["version_count"], 0)
+
+        # 3. Người khác (kể cả Admin hoặc Officer khác) không được sửa
+        self.client.force_authenticate(user=self.other_officer)
+        deny_other = self.client.put(
+            f"/api/v1/flood/zone/{zone_id}/",
+            {
+                "boundary_type": "SURVEYED",
+                "geom": self.receded_polygon_geojson,
+                "started_at": (now - timedelta(hours=10)).isoformat(),
+                "max_depth_cm": 30,
+                "save_mode": "VERSION",
+            },
+            format="json",
+        )
+        self.assertEqual(deny_other.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.client.force_authenticate(user=self.admin)
+        deny_admin = self.client.put(
+            f"/api/v1/flood/zone/{zone_id}/",
+            {
+                "boundary_type": "SURVEYED",
+                "geom": self.receded_polygon_geojson,
+                "started_at": (now - timedelta(hours=10)).isoformat(),
+                "max_depth_cm": 30,
+                "save_mode": "VERSION",
+            },
+            format="json",
+        )
+        self.assertEqual(deny_admin.status_code, status.HTTP_403_FORBIDDEN)
+
+        # 4. Người tạo cập nhật nước rút ở chế độ Lưu phiên bản (VERSION) -> tự tạo v1 (baseline) + v2
+        self.client.force_authenticate(user=self.officer)
+        ver_res = self.client.put(
+            f"/api/v1/flood/zone/{zone_id}/",
+            {
+                "flood_event_id": self.visible_event.id,
+                "boundary_type": "SURVEYED",
+                "geom": self.receded_polygon_geojson,
+                "started_at": (now - timedelta(hours=10)).isoformat(),
+                "max_depth_cm": 25,
+                "avg_depth_cm": 15,
+                "save_mode": "VERSION",
+                "recorded_at": (now - timedelta(hours=2)).isoformat(),
+                "change_note": "Nước rút một phần",
+            },
+            format="json",
+        )
+        self.assertEqual(ver_res.status_code, status.HTTP_200_OK, ver_res.content)
+        self.assertEqual(ver_res.json()["saved_version_number"], 2)
+        self.assertEqual(ver_res.json()["zone"]["properties"]["version_count"], 2)
+
+        # 5. Sau đó chỉnh sửa thông thường thêm 1 lần nữa -> v1, v2 vẫn nguyên, history có thêm live Current
+        normal_after = self.client.put(
+            f"/api/v1/flood/zone/{zone_id}/",
+            {
+                "flood_event_id": self.visible_event.id,
+                "boundary_type": "SURVEYED",
+                "geom": self.normal_edit_polygon_geojson,
+                "started_at": (now - timedelta(hours=10)).isoformat(),
+                "max_depth_cm": 20,
+                "avg_depth_cm": 10,
+                "save_mode": "NORMAL",
+            },
+            format="json",
+        )
+        self.assertEqual(normal_after.status_code, status.HTTP_200_OK)
+
+        hist_after = self.client.get(f"/api/v1/flood/zone/{zone_id}/history/")
+        self.assertEqual(hist_after.status_code, status.HTTP_200_OK)
+        hist_json = hist_after.json()
+        self.assertTrue(hist_json["has_versions"])
+        self.assertEqual(hist_json["version_count"], 2)
+        self.assertEqual(len(hist_json["items"]), 3)  # v1 (baseline) -> v2 -> current live
+        self.assertTrue(hist_json["items"][0]["is_baseline"])
+        self.assertTrue(hist_json["items"][0]["is_peak"])  # v1 có diện tích lớn nhất (2A)
+        self.assertEqual(hist_json["items"][1]["change_note"], "Nước rút một phần")
+        self.assertTrue(hist_json["items"][2]["is_current"])
+        self.assertLess(hist_json["items"][1]["area_diff_prev_ha"], 0)
+
+        # 6. Vùng thuộc đợt HIDDEN không cho người ngoài xem /history/
+        hidden_zone = FloodZone.objects.create(
+            code="FZ-HIDDEN-HIST",
+            flood_event=self.hidden_event,
+            boundary_type=FloodZone.BoundaryType.SURVEYED,
+            geom=MultiPolygon(Polygon.from_bbox((105.785, 21.028, 105.79, 21.033)), srid=4326),
+            started_at=now - timedelta(days=4),
+            max_depth_cm=40,
+            area_ha=Decimal("25.0000"),
+            created_by=self.admin,
+        )
+        self.client.force_authenticate(user=None)
+        self.assertEqual(
+            self.client.get(f"/api/v1/flood/zone/{hidden_zone.id}/history/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+    def test_peak_overview_report_and_dual_maps_in_word(self):
+        from docx import Document as DocxDocument
+
+        now = timezone.now()
+        self.client.force_authenticate(user=self.officer)
+        create_res = self.client.post(
+            "/api/v1/flood/zone/",
+            {
+                "flood_event_id": self.visible_event.id,
+                "boundary_type": "SURVEYED",
+                "geom": self.peak_polygon_geojson,
+                "started_at": (now - timedelta(hours=12)).isoformat(),
+                "max_depth_cm": 58,
+            },
+            format="json",
+        )
+        self.assertEqual(create_res.status_code, status.HTTP_201_CREATED)
+        zone_id = create_res.json()["zone"]["id"]
+
+        # Lưu phiên bản nước rút
+        upd_res = self.client.put(
+            f"/api/v1/flood/zone/{zone_id}/",
+            {
+                "flood_event_id": self.visible_event.id,
+                "boundary_type": "SURVEYED",
+                "geom": self.receded_polygon_geojson,
+                "started_at": (now - timedelta(hours=12)).isoformat(),
+                "ended_at": (now - timedelta(hours=1)).isoformat(),
+                "max_depth_cm": 22,
+                "save_mode": "VERSION",
+                "change_note": "Nước rút",
+            },
+            format="json",
+        )
+        self.assertEqual(upd_res.status_code, status.HTTP_200_OK)
+
+        # Preview report vẫn tính bảng chính theo flood_zones (hiện tại), đồng thời trả peak_overview
+        preview_res = self.client.post(
+            "/api/v1/flood/reports/preview/",
+            {
+                "report_type": "BY_ADMIN_UNIT",
+                "flood_event_id": self.visible_event.id,
+            },
+            format="json",
+        )
+        self.assertEqual(preview_res.status_code, status.HTTP_200_OK, preview_res.content)
+        pdata = preview_res.json()
+        peak_ov = pdata["peak_overview"]
+        self.assertEqual(peak_ov["total_zones"], 1)
+        self.assertGreater(peak_ov["peak_total_area_ha"], peak_ov["current_total_area_ha"])
+        self.assertEqual(peak_ov["peak_max_depth_cm"], 58)
+        self.assertEqual(peak_ov["current_max_depth_cm"], 22)
+        self.assertLess(peak_ov["area_change_ha"], 0)
+        self.assertEqual(pdata["summary"]["total_flooded_area_ha"], peak_ov["current_total_area_ha"])
+
+        # Finalize report -> render-map trả cả bản đồ hiện tại & peak_map -> export Word nhúng 2 bản đồ
+        fin_res = self.client.post(
+            "/api/v1/flood/reports/finalize/",
+            {
+                "report_type": "BY_ADMIN_UNIT",
+                "flood_event_id": self.visible_event.id,
+            },
+            format="json",
+        )
+        self.assertEqual(fin_res.status_code, status.HTTP_201_CREATED, fin_res.content)
+        rpt_id = fin_res.json()["report"]["id"]
+        self.assertIn("peak_overview", fin_res.json()["report"]["result_snapshot"])
+
+        map_res = self.client.post(
+            f"/api/v1/flood/reports/finalized/{rpt_id}/render-map/",
+            {},
+            format="json",
+        )
+        self.assertEqual(map_res.status_code, status.HTTP_200_OK)
+        map_json = map_res.json()
+        self.assertTrue(map_json["has_peak_difference"])
+        self.assertTrue(map_json["peak_map"]["image_data_url"].startswith("data:image/png;base64,"))
+
+        word_res = self.client.post(
+            f"/api/v1/flood/reports/finalized/{rpt_id}/export-word/",
+            {"include_map": True},
+            format="json",
+        )
+        self.assertEqual(word_res.status_code, status.HTTP_200_OK)
+        doc = DocxDocument(io.BytesIO(word_res.content))
+        # Phải có 2 ảnh bản đồ (Đỉnh lũ + Hiện trạng)
+        self.assertEqual(len(doc.inline_shapes), 2)
+        all_text = "\n".join(
+            [p.text for p in doc.paragraphs]
+            + [cell.text for tbl in doc.tables for row in tbl.rows for cell in row.cells]
+        )
+        self.assertIn("Đỉnh lũ và Hiện tại", all_text)
+        self.assertIn("thời điểm đỉnh lũ", all_text)
+        self.assertIn("hiện trạng ngập lụt", all_text)
+
 
 

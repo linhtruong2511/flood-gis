@@ -1,38 +1,28 @@
 # Handoff - Phiên làm việc gần nhất
 
-## Thời gian: 2026-12-15 (Soạn thảo văn bản hành chính NĐ 30/2020/NĐ-CP, nhúng bản đồ 300 DPI, in & xuất Word từ báo cáo đã chốt)
+## Thời gian: 2026-12-15 (Quản lý phiên bản ranh giới vùng ngập theo thời gian & Báo cáo Đỉnh lũ / Hiện tại + Bản đồ đỉnh lũ)
 
 ## Những gì đã thực hiện
-- **Docker & Thư viện (`backend/`)**:
-  - `backend/requirements.txt`: Bổ sung `python-docx==1.1.2`, `matplotlib==3.10.0`.
-  - `backend/Dockerfile`: Cài thêm `fonts-liberation` trong container `api` và build lại image `flood_api`.
 - **Database & Models (`backend/app/flood/`)**:
-  - `models.py` & `migrations/0006_reportdocumentprofile_finalizedreportdocument.py`: Thêm `ReportDocumentProfile` (`report_document_profiles`, lưu thông tin mặc định đơn vị & người ký theo user) và `FinalizedReportDocument` (`finalized_report_documents`, lưu bản nháp văn bản theo từng cặp `(finalized_report, author)`). Đã chạy `makemigrations` và `migrate` trong Docker.
+  - `models.py` & `migrations/0007_floodzoneversion.py`: Bổ sung bảng `flood_zone_versions` (`FloodZoneVersion`) lưu snapshot ranh giới (`MultiPolygonField` SRID 4326), tâm/bán kính, độ sâu, diện tích, `recorded_at`, `change_note`, `is_baseline`, `created_by`. Không backfill dữ liệu cũ từ `audit_logs`; các vùng hiện có bắt đầu chưa có version nào. Đã chạy `makemigrations` và `migrate` trong Docker.
 - **Backend Services, Serializers & API (`backend/app/flood/`)**:
-  - `services/report_map_service.py`: Dựng ảnh PNG bản đồ chuyên đề 300 DPI trực tiếp từ PostGIS trên `EPSG:3405` (`AdministrativeBoundary`, `FloodZone`, `Water`, `Roads`) với khung nét đôi, lưới tọa độ kinh-vĩ tuyến `WGS 84`, mũi tên hướng Bắc, thanh tỷ lệ + tỷ lệ số `1 : N`, chú giải đầy đủ theo mức độ ngập / ngập lặp lại, metadata hệ chiếu & mã chốt, đồng thời phát hiện `data_drift_warning` nếu số vùng hiện tại khác `result_snapshot`.
-  - `services/report_word_service.py`: Sinh file `.docx` bằng `python-docx` chuẩn Nghị định 30/2020/NĐ-CP (A4, lề `20/20/30/15 mm`, font `Times New Roman`, ẩn số trang trang 1, Quốc hiệu/Tiêu ngữ & Cơ quan ban hành không viền DXA, định dạng ngày đệm `0` cho ngày 1–9 và tháng 1–2, bảng số liệu `11pt` lặp header + chống tách dòng, hỗ trợ xoay ngang bảng chi tiết, nhúng biểu đồ `MONTHLY_TREND` và ảnh bản đồ 300 DPI, khối Nơi nhận & Chữ ký).
-  - `services/report_document_service.py`, `serializers.py`, `views.py`: Bổ sung 4 endpoint trên `FloodReportViewSet`:
-    - `GET/PUT /api/v1/flood/reports/finalized/<report_id>/document-editor/`
-    - `POST /api/v1/flood/reports/finalized/<report_id>/render-map/`
-    - `POST /api/v1/flood/reports/finalized/<report_id>/export-word/`
-  - `tests.py`: Bổ sung `FinalizedReportDocumentAndWordTests` kiểm thử phân quyền, lưu/kế thừa draft, dựng ảnh bản đồ và xuất `.docx`.
+  - `services/zone_service.py`, `serializers.py`, `views.py`:
+    - Hỗ trợ 2 chế độ lưu khi cập nhật vùng ngập: `save_mode="NORMAL"` (chỉ cập nhật bảng `flood_zones`, không tạo version) và `save_mode="VERSION"` (nếu chưa có version nào sẽ tự chụp trạng thái trước khi sửa làm `v1` `is_baseline=True` và lưu trạng thái mới làm `v2`, các lần sau tăng `v3, v4...`; hỗ trợ `recorded_at` và `change_note`). Giữ nguyên phân quyền chỉ người tạo vùng ngập mới được sửa.
+    - Bổ sung `resolve_zone_peak_snapshot` / `pick_peak_zone_candidate` theo tiêu chí 2A (ưu tiên `area_ha` lớn nhất -> `max_depth_cm` cao nhất -> mốc mới nhất) và `GET /api/v1/flood/zone/<id>/history/` trả timeline từ cũ nhất đến hiện tại.
+    - Bổ sung `version_count` trên `FloodZoneDetailSerializer`.
+  - `services/report_service.py`, `export.py`: Giữ nguyên các bảng thống kê chính tính trên `flood_zones` hiện hành, đồng thời bổ sung `compute_peak_vs_current_overview` trả `peak_overview` (trong `preview`, `finalize` `result_snapshot` và xuất CSV báo cáo).
+  - `services/report_map_service.py`, `services/report_document_service.py`, `services/report_word_service.py`, `views.py`: Bổ sung `render_report_maps_bundle` dựng đồng thời Bản đồ Hiện trạng và Bản đồ Thời điểm Đỉnh lũ trên cùng hệ tọa độ/khung tỷ lệ (`render-map/` trả thêm `peak_map`), và nhúng cả khối tổng quan Đỉnh lũ–Hiện tại cùng 2 bản đồ vào file Word (`.docx`) chuẩn NĐ 30/2020/NĐ-CP.
+  - `tests.py`: Cập nhật assertion số ảnh bản đồ trong `FinalizedReportDocumentAndWordTests` và bổ sung `FloodZoneVersioningAndPeakReportTests`.
 - **Frontend (`frontend/src/`)**:
-  - `types/gis.ts`, `services/floodService.ts`: Bổ sung types và 4 hàm API tương ứng.
-  - `utils/reportPrint.ts`: Chuyển SVG biểu đồ sang PNG base64 qua Canvas API và in tài liệu chuẩn A4 qua `iframe` ẩn (`@page`, lặp `thead`, `break-inside: avoid`).
-  - `components/reports/AdministrativeReportPreview.tsx`: Xem trước khổ A4 `Times New Roman` chuẩn NĐ 30/2020/NĐ-CP từ `result_snapshot` bất biến + ảnh bản đồ + biểu đồ.
-  - `components/reports/FinalizedReportWordModal.tsx`: Studio 2 cột cho phép nhập text hành chính (khóa sửa số liệu theo BR-11), thanh **Nhập nhanh** (nạp mẫu đơn vị, kế thừa từ `previous_draft`, gợi ý nhận xét từ số liệu, lưu nháp), bật/tắt lớp bản đồ, In và tải `.docx`.
-  - `pages/ReportsPage.tsx`, `index.css`: Gắn nút **"Soạn Word / In"** tại danh sách & chi tiết báo cáo đã chốt và style tương ứng.
-
-- **Chỉnh sửa bố cục bản đồ & bỏ hiệu ứng card (`report_map_service.py`, `report_word_service.py`, `AdministrativeReportPreview.tsx`, `reportPrint.ts`, `index.css`)**:
-  - Bỏ dòng phụ dưới tiêu đề bản đồ, chuẩn hóa tiêu đề thành `BẢN ĐỒ HIỆN TRẠNG NGẬP LỤT TRÊN ĐỊA BÀN ...`; căn tỷ lệ `fig`/`ax` khớp chính xác vùng dữ liệu (`padding_ratio=0.07`, kẹp tỷ lệ `[0.88, 1.38]`) và vẽ khung ngoài nét đôi đối xứng theo `ax.get_position()`, giữ nhãn địa danh cách mép khung tối thiểu `9%`.
-  - Loại bỏ toàn bộ hiệu ứng card/khung hộp ở mục I và mục KPI trong `AdministrativeReportPreview.tsx` + `reportPrint.ts` (liệt kê gạch đầu dòng văn bản hành chính); cố định độ rộng bảng `table-layout: fixed` (`9.5pt` trên xem trước/in, `10pt` trên `.docx` >= 9 cột) và gộp cột `Nhẹ / TB / Nặng / R.nặng` để không tràn lề phải trang A4.
+  - `types/gis.ts`, `services/floodService.ts`, `config/mapStyles.ts`, `utils/export.ts`, `index.css`: Bổ sung types, API `fetchFloodZoneHistory`, style đối chiếu ranh giới cũ/hiện tại.
+  - `components/map/FloodZoneHistoryPanel.tsx` & `FloodZoneDetailModal.tsx` & `MapPage.tsx` & `MapView.tsx`: Thêm nút **"Lịch sử ranh giới"** trong modal chi tiết vùng ngập; mở drawer lịch sử cạnh bản đồ (cùng cơ chế cô lập vùng như `"Khu vực bị ảnh hưởng"`), hiển thị các mốc theo thời gian từ trên xuống dưới kèm viền nét đứt ranh giới hiện tại để đối chiếu.
+  - `components/map/FloodZoneEditorDrawer.tsx`: Bổ sung 2 chế độ lưu (**Chỉnh sửa thông thường** vs **Lưu phiên bản mới** với `recorded_at`, `change_note`), hộp **Đối chiếu ranh giới cũ** vẽ chồng viền tím nét đứt lên bản đồ và nút **"Nạp ranh giới này vào bản nháp"**.
+  - `components/reports/ReportResultView.tsx`, `AdministrativeReportPreview.tsx`, `FinalizedReportWordModal.tsx`, `pages/ReportsPage.tsx`: Hiển thị khối **Tổng quan vùng ngập: Đỉnh lũ và Hiện tại** và cả **Bản đồ đỉnh lũ** + **Bản đồ hiện trạng** trong xem trước và in.
 
 ## Kiểm tra đã chạy
 - `docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py check` → Pass (`0 silenced`).
-- `docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood` → Pass (`Ran 54 tests in 31.968s - OK`).
-- Frontend `npx tsc --noEmit` (trong `frontend/`): 0 lỗi ở toàn bộ các file báo cáo mới/sửa; vẫn còn 4 lỗi `TS6192`/`TS6133` có sẵn từ trước ở `frontend/src/components/map/MapView.tsx` (dòng 3, 1192, 1195, 1216, ngoài phạm vi phiên này).
-- Frontend `npx vite build` (trong `frontend/`) → Pass (`1724 modules transformed`, `built in 5.92s`).
+- `docker compose -f backend/docker-compose.yml exec -T -w /app/app api python manage.py test flood` → Pass (`Ran 56 tests in 38.993s - OK`).
+- `npm --prefix frontend run build` (`tsc --noEmit && vite build`) → Pass (0 lỗi TypeScript, `1725 modules transformed`, `built in 5.83s`).
 
 ## Lưu ý cho phiên sau
-- Working tree hiện vẫn còn các thay đổi chưa commit của tính năng `basemap` trước đó cùng các thay đổi mới của tính năng xuất Word/In báo cáo hành chính.
-- Nên sửa 4 lỗi biến/import thừa tại `frontend/src/components/map/MapView.tsx` (nếu thuộc nhánh đang phát triển) để `npm --prefix frontend run build` (`tsc --noEmit && vite build`) pass trọn vẹn.
+- Working tree hiện đang có các thay đổi chưa commit của tính năng lịch sử phiên bản vùng ngập & báo cáo Đỉnh lũ / Hiện tại (kèm dọn 4 cảnh báo biến/import thừa tại `MapView.tsx`). Nên commit trước khi bắt đầu tính năng tiếp theo.

@@ -717,12 +717,127 @@ def _render_kpi_summary_paragraphs(doc: Document, report: FinalizedReport) -> No
         _add_body_paragraph(doc, line)
 
 
+def _render_peak_overview_section(
+    doc: Document,
+    report: FinalizedReport,
+    *,
+    usable_dxa: int,
+) -> None:
+    """Hiển thị khối Tổng quan vùng ngập theo 2 thời điểm (Đỉnh lũ & Hiện tại) trong file Word."""
+    snapshot = report.result_snapshot if isinstance(report.result_snapshot, dict) else {}
+    peak_overview = snapshot.get("peak_overview")
+    if not isinstance(peak_overview, dict) or not peak_overview.get("rows"):
+        return
+
+    _add_body_paragraph(
+        doc,
+        "Tổng quan vùng ngập: Đối chiếu thời điểm Đỉnh lũ và Hiện tại",
+        bold=True,
+        first_line_cm=0.0,
+        size_pt=13.0,
+        space_before_pt=8,
+        space_after_pt=3,
+        align=WD_ALIGN_PARAGRAPH.LEFT,
+    )
+    _add_body_paragraph(
+        doc,
+        (
+            f"Tổng số {peak_overview.get('total_zones', 0)} vùng ngập "
+            f"({peak_overview.get('active_zones_count', 0)} vùng đang ngập, "
+            f"{peak_overview.get('receded_zones_count', 0)} vùng đã rút): "
+            f"tổng diện tích ngập gộp tại thời điểm Đỉnh lũ đạt "
+            f"{_format_num(peak_overview.get('peak_total_area_ha'), 2)} ha "
+            f"(độ sâu lớn nhất {_format_num(peak_overview.get('peak_max_depth_cm'), 0)} cm); "
+            f"tại thời điểm Hiện tại còn "
+            f"{_format_num(peak_overview.get('current_total_area_ha'), 2)} ha "
+            f"(độ sâu lớn nhất {_format_num(peak_overview.get('current_max_depth_cm'), 0)} cm, "
+            f"biến động {_format_num(peak_overview.get('area_change_ha'), 2)} ha / "
+            f"{_format_num(peak_overview.get('area_change_pct'), 2)}%)."
+        ),
+    )
+
+    headers = [
+        "STT",
+        "Mã vùng",
+        "Đợt ngập",
+        "Đỉnh lũ (DT / Sâu)",
+        "Hiện tại (DT / Sâu)",
+        "Thay đổi DT",
+        "Trạng thái",
+    ]
+    ratios = [0.06, 0.14, 0.22, 0.18, 0.18, 0.12, 0.10]
+    aligns = ["C", "L", "L", "R", "R", "R", "C"]
+    widths = [int(usable_dxa * r) for r in ratios]
+    widths[-1] += usable_dxa - sum(widths)
+
+    rows_data = peak_overview.get("rows") or []
+    table = doc.add_table(rows=1 + len(rows_data), cols=len(headers))
+    _set_table_thin_black_borders(table)
+    _configure_fixed_table_widths(table, widths)
+
+    align_map = {
+        "L": WD_ALIGN_PARAGRAPH.LEFT,
+        "C": WD_ALIGN_PARAGRAPH.CENTER,
+        "R": WD_ALIGN_PARAGRAPH.RIGHT,
+    }
+    font_pt = 10.0
+
+    hdr_row = table.rows[0]
+    _set_row_tbl_header(hdr_row)
+    _set_row_cant_split(hdr_row)
+    for col_idx, header_text in enumerate(headers):
+        cell = hdr_row.cells[col_idx]
+        cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+        _set_cell_shading(cell, "F1F5F9")
+        _set_cell_margins(cell, top_dxa=55, bottom_dxa=55, left_dxa=45, right_dxa=45)
+        p = cell.paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.paragraph_format.space_before = Pt(0)
+        p.paragraph_format.space_after = Pt(0)
+        _set_run_font(p.add_run(header_text), size_pt=font_pt, bold=True)
+
+    for idx, pr in enumerate(rows_data, start=1):
+        row = table.rows[idx]
+        _set_row_cant_split(row)
+        peak_txt = (
+            f"{_format_num(pr.get('peak_area_ha'), 2)} ha / "
+            f"{_format_num(pr.get('peak_max_depth_cm'), 0)} cm"
+        )
+        curr_txt = (
+            f"{_format_num(pr.get('current_area_ha'), 2)} ha / "
+            f"{_format_num(pr.get('current_max_depth_cm'), 0)} cm"
+        )
+        chg_val = pr.get("area_change_ha") or 0
+        chg_prefix = "+" if isinstance(chg_val, (int, float)) and chg_val > 0 else ""
+        chg_txt = f"{chg_prefix}{_format_num(chg_val, 2)} ha ({chg_prefix}{_format_num(pr.get('area_change_pct'), 1)}%)"
+        vals = [
+            str(idx),
+            str(pr.get("code") or "—"),
+            str(pr.get("flood_event_name") or "—"),
+            peak_txt,
+            curr_txt,
+            chg_txt,
+            "Đang ngập" if pr.get("is_active") else "Đã rút",
+        ]
+        for col_idx, val in enumerate(vals):
+            cell = row.cells[col_idx]
+            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+            _set_cell_margins(cell, top_dxa=45, bottom_dxa=45, left_dxa=45, right_dxa=45)
+            p = cell.paragraphs[0]
+            p.alignment = align_map[aligns[col_idx]]
+            p.paragraph_format.space_before = Pt(0)
+            p.paragraph_format.space_after = Pt(0)
+            _set_run_font(p.add_run(val), size_pt=font_pt, bold=False)
+
+
 def build_report_docx(
     *,
     report: FinalizedReport,
     document_data: dict[str, Any],
     map_png_bytes: bytes | None = None,
     map_scale_text: str | None = None,
+    peak_map_png_bytes: bytes | None = None,
+    peak_map_scale_text: str | None = None,
     chart_png_bytes: bytes | None = None,
 ) -> bytes:
     """
@@ -897,6 +1012,8 @@ def build_report_docx(
     else:
         _render_report_data_table(doc, report, usable_dxa=PORTRAIT_USABLE_DXA)
 
+    _render_peak_overview_section(doc, report, usable_dxa=PORTRAIT_USABLE_DXA)
+
     fig_idx = 1
     if (
         report.report_type == FinalizedReport.ReportType.MONTHLY_TREND
@@ -915,6 +1032,27 @@ def build_report_docx(
         p_chart_cap.paragraph_format.space_after = Pt(8)
         _set_run_font(
             p_chart_cap.add_run(f"Hình {fig_idx}: Biểu đồ diễn biến diện tích ngập theo tháng"),
+            size_pt=12,
+            italic=True,
+        )
+        fig_idx += 1
+
+    if include_map and peak_map_png_bytes:
+        p_pmap = doc.add_paragraph()
+        p_pmap.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p_pmap.paragraph_format.space_before = Pt(8)
+        p_pmap.paragraph_format.space_after = Pt(3)
+        p_pmap.add_run().add_picture(io.BytesIO(peak_map_png_bytes), width=Cm(16.0))
+
+        pscale_suffix = f" (Tỷ lệ {peak_map_scale_text})" if peak_map_scale_text else ""
+        p_pmap_cap = doc.add_paragraph()
+        p_pmap_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p_pmap_cap.paragraph_format.space_before = Pt(0)
+        p_pmap_cap.paragraph_format.space_after = Pt(8)
+        _set_run_font(
+            p_pmap_cap.add_run(
+                f"Hình {fig_idx}: Bản đồ ngập lụt thời điểm đỉnh lũ{pscale_suffix}"
+            ),
             size_pt=12,
             italic=True,
         )

@@ -280,6 +280,7 @@ class FloodZoneDetailSerializer(GeoFeatureModelSerializer):
     created_by = FloodZoneCreatorSerializer(read_only=True)
     is_active = serializers.SerializerMethodField()
     can_edit = serializers.SerializerMethodField()
+    version_count = serializers.SerializerMethodField()
 
     class Meta:
         model = FloodZone
@@ -305,6 +306,7 @@ class FloodZoneDetailSerializer(GeoFeatureModelSerializer):
             "photos",
             "created_by",
             "can_edit",
+            "version_count",
             "is_cancelled",
             "created_at",
             "updated_at",
@@ -321,6 +323,9 @@ class FloodZoneDetailSerializer(GeoFeatureModelSerializer):
         request = self.context.get("request")
         user = getattr(request, "user", None) if request is not None else None
         return can_user_edit_zone(user, obj)
+
+    def get_version_count(self, obj: FloodZone) -> int:
+        return obj.versions.count()
 
 
 class FloodNotificationSerializer(serializers.ModelSerializer):

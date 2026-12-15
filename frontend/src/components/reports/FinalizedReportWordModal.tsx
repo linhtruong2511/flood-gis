@@ -790,7 +790,7 @@ export default function FinalizedReportWordModal({
                     checked={form.include_map}
                     onChange={(e) => handleToggleIncludeMap(e.target.checked)}
                   />
-                  <span>Đính kèm ảnh bản đồ vùng ngập (PNG 300 DPI chuẩn lưới tọa độ)</span>
+                  <span>Đính kèm ảnh bản đồ Đỉnh lũ &amp; Hiện trạng (PNG 300 DPI chuẩn lưới tọa độ)</span>
                 </label>
 
                 {form.include_map && (

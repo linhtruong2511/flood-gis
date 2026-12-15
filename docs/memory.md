@@ -173,3 +173,15 @@
   - Chức năng **In (Print)** dựng tài liệu HTML/CSS độc lập trong `iframe` ẩn từ bản xem trước `AdministrativeReportPreview` chuẩn A4 (không cài thêm LibreOffice vào Docker), bảo đảm đồng nhất giữa Xem trước, Bản in và Word.
 
 
+
+## 2026-12-15: Lưu phiên bản ranh giới vùng ngập (`FloodZoneVersion`) & Báo cáo Đỉnh lũ / Hiện tại
+- **Tách bảng lịch sử `flood_zone_versions` (`flood/migrations/0007_floodzoneversion.py`)**:
+  - Giữ nguyên bảng `flood_zones` làm trạng thái hiện hành mới nhất để toàn bộ luồng tìm kiếm (`search.py`), đánh giá tác động (`zone_impact_service.py`) và bảng chính của 4 loại báo cáo (`report_service.py`) tiếp tục vận hành nhất quán.
+  - Không backfill dữ liệu cũ từ `audit_logs`; các vùng ngập chưa chỉnh sửa theo phiên bản có `version_count = 0`.
+- **2 chế độ cập nhật vùng ngập (`save_or_update_flood_zone`)**:
+  - `save_mode="NORMAL"`: Cập nhật trực tiếp trên `flood_zones`, không ghi vào `flood_zone_versions`.
+  - `save_mode="VERSION"`: Chỉ tạo phiên bản khi người dùng bấm lưu ở chế độ này. Ở lần lưu phiên bản đầu tiên (khi `FloodZoneVersion` còn trống), hệ thống tự động chụp trạng thái trước khi sửa làm `v1` (`is_baseline=True`) và lưu trạng thái mới làm `v2` (kèm `recorded_at`, `change_note`); các lần sau tăng `v3, v4...`. Nếu sau đó chỉnh sửa ở chế độ `NORMAL`, API `GET /api/v1/flood/zone/<id>/history/` vẫn giữ các mốc `v1..vn` và bổ sung mục live `"Hiện tại (chỉnh sửa thông thường)"`.
+  - Quyền chỉnh sửa vẫn siết chặt theo `created_by` (kèm phạm vi đơn vị hành chính nếu là `OFFICER`).
+- **Quy tắc Đỉnh lũ (`2A`) & Báo cáo tổng quan + Bản đồ kép**:
+  - Tiêu chí Đỉnh lũ (`resolve_zone_peak_snapshot` / `pick_peak_zone_candidate`): xét trên tập `(các FloodZoneVersion + trạng thái hiện tại trong flood_zones)`, ưu tiên `area_ha` lớn nhất -> `max_depth_cm` cao nhất -> `recorded_at` mới nhất.
+  - Báo cáo (`generate_flood_report` & `FinalizedReport.result_snapshot`) bổ sung khối `peak_overview` đối chiếu tổng diện tích ngập gộp Đỉnh lũ vs Hiện tại và bảng chi tiết từng vùng ngập; `render-map/` (`render_report_maps_bundle`) dựng đồng thời Bản đồ Đỉnh lũ và Bản đồ Hiện trạng dùng chung extent/tỷ lệ `EPSG:3405`, và `report_word_service.py` nhúng cả 2 bản đồ cùng bảng đối chiếu vào file `.docx`.

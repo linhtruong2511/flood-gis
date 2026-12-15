@@ -12,7 +12,7 @@ from django.contrib.gis.db.models.functions import Area, Intersection, MakeValid
 from django.contrib.gis.geos import GEOSException, GEOSGeometry, MultiPolygon, Point
 from django.core.files.storage import default_storage
 from django.db import connection, transaction
-from django.db.models import Q
+from django.db.models import Max, Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -29,7 +29,7 @@ from core.utils import (
     parse_pagination_params,
 )
 from flood.audit import record_audit_log, serialize_flood_zone_snapshot
-from flood.models import AuditLog, FloodEvent, FloodNotification, FloodZone
+from flood.models import AuditLog, FloodEvent, FloodNotification, FloodZone, FloodZoneVersion
 from users.models import User
 from users.services import get_officers_for_commune_gids, get_user_allowed_commune_gids
 
@@ -42,6 +42,8 @@ MAX_PHOTOS_PER_ZONE = 10
 ALLOWED_PHOTO_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 ALLOWED_DATA_SOURCES = {choice for choice, _ in FloodZone.DataSource.choices}
 ALLOWED_BOUNDARY_TYPES = {choice for choice, _ in FloodZone.BoundaryType.choices}
+ALLOWED_SAVE_MODES = {"NORMAL", "VERSION"}
+MAX_CHANGE_NOTE_LENGTH = 500
 
 
 class ZoneWorkflowConflict(Exception):
@@ -992,7 +994,36 @@ def save_or_update_flood_zone(
                 }
             )
 
-    # Bước 3, 5, 6: Lưu vùng ngập + ghi AuditLog + tạo FloodNotification trong cùng transaction
+    save_mode_raw = str(data.get("save_mode") or "").strip().upper()
+    if save_mode_raw:
+        if save_mode_raw not in ALLOWED_SAVE_MODES:
+            raise ValidationError({"save_mode": "Chế độ lưu không hợp lệ (NORMAL hoặc VERSION)."})
+        save_as_version = save_mode_raw == "VERSION"
+    else:
+        save_as_version = parse_bool_flag(
+            data.get("save_as_version"), "save_as_version", default=False
+        )
+
+    recorded_at_input: datetime | None = None
+    change_note = ""
+    if instance is not None and save_as_version:
+        recorded_at_input = parse_iso_datetime(
+            data.get("recorded_at"),
+            "recorded_at",
+            "Thời điểm ghi nhận",
+            required=False,
+        )
+        if recorded_at_input is None:
+            recorded_at_input = now
+        elif recorded_at_input > now:
+            raise ValidationError(
+                {"recorded_at": "Thời điểm ghi nhận phiên bản không được ở tương lai."}
+            )
+        raw_change_note = data.get("change_note")
+        if raw_change_note is not None:
+            change_note = str(raw_change_note).strip()[:MAX_CHANGE_NOTE_LENGTH]
+
+    # Bước 3, 5, 6: Lưu vùng ngập + (tùy chọn) lưu phiên bản + ghi AuditLog + tạo FloodNotification
     encroached_communes: list[dict[str, Any]] = []
     if allowed_gids is not None:
         for item in affected_communes:
@@ -1002,6 +1033,8 @@ def save_or_update_flood_zone(
             if instance is not None and gid in old_affected_gids:
                 continue
             encroached_communes.append(item)
+
+    saved_version_number: int | None = None
 
     with transaction.atomic():
         if instance is None:
@@ -1035,6 +1068,26 @@ def save_or_update_flood_zone(
             event_kind = FloodNotification.EventKind.CREATE
         else:
             old_values = serialize_flood_zone_snapshot(instance)
+            baseline_snapshot = None
+            if save_as_version:
+                baseline_snapshot = {
+                    "boundary_type": instance.boundary_type,
+                    "center_point": instance.center_point,
+                    "estimated_radius_m": instance.estimated_radius_m,
+                    "geom": instance.geom,
+                    "started_at": instance.started_at,
+                    "ended_at": instance.ended_at,
+                    "max_depth_cm": instance.max_depth_cm,
+                    "avg_depth_cm": instance.avg_depth_cm,
+                    "severity_level": instance.severity_level,
+                    "area_ha": instance.area_ha,
+                    "data_source": instance.data_source,
+                    "note": instance.note,
+                    "photos": list(instance.photos) if isinstance(instance.photos, list) else [],
+                    "recorded_at": instance.updated_at or instance.created_at or now,
+                    "created_by": instance.created_by,
+                }
+
             instance.code = code or instance.code
             instance.flood_event = flood_event
             instance.boundary_type = boundary_type
@@ -1052,13 +1105,75 @@ def save_or_update_flood_zone(
             instance.save()
             instance.refresh_from_db()
             saved_zone = instance
+
+            if save_as_version and baseline_snapshot is not None:
+                existing_max_ver = (
+                    FloodZoneVersion.objects.select_for_update()
+                    .filter(flood_zone=saved_zone)
+                    .aggregate(max_ver=Max("version_number"))["max_ver"]
+                    or 0
+                )
+                if existing_max_ver == 0:
+                    FloodZoneVersion.objects.create(
+                        flood_zone=saved_zone,
+                        version_number=1,
+                        is_baseline=True,
+                        boundary_type=baseline_snapshot["boundary_type"],
+                        center_point=baseline_snapshot["center_point"],
+                        estimated_radius_m=baseline_snapshot["estimated_radius_m"],
+                        geom=baseline_snapshot["geom"],
+                        started_at=baseline_snapshot["started_at"],
+                        ended_at=baseline_snapshot["ended_at"],
+                        max_depth_cm=baseline_snapshot["max_depth_cm"],
+                        avg_depth_cm=baseline_snapshot["avg_depth_cm"],
+                        severity_level=baseline_snapshot["severity_level"],
+                        area_ha=baseline_snapshot["area_ha"],
+                        data_source=baseline_snapshot["data_source"],
+                        note=baseline_snapshot["note"],
+                        photos=baseline_snapshot["photos"],
+                        recorded_at=baseline_snapshot["recorded_at"],
+                        change_note="Trạng thái ban đầu trước khi lưu phiên bản",
+                        created_by=baseline_snapshot["created_by"],
+                    )
+                    next_ver = 2
+                else:
+                    next_ver = int(existing_max_ver) + 1
+
+                FloodZoneVersion.objects.create(
+                    flood_zone=saved_zone,
+                    version_number=next_ver,
+                    is_baseline=False,
+                    boundary_type=saved_zone.boundary_type,
+                    center_point=saved_zone.center_point,
+                    estimated_radius_m=saved_zone.estimated_radius_m,
+                    geom=saved_zone.geom,
+                    started_at=saved_zone.started_at,
+                    ended_at=saved_zone.ended_at,
+                    max_depth_cm=saved_zone.max_depth_cm,
+                    avg_depth_cm=saved_zone.avg_depth_cm,
+                    severity_level=saved_zone.severity_level,
+                    area_ha=saved_zone.area_ha,
+                    data_source=saved_zone.data_source,
+                    note=saved_zone.note,
+                    photos=list(saved_zone.photos) if isinstance(saved_zone.photos, list) else [],
+                    recorded_at=recorded_at_input or now,
+                    change_note=change_note,
+                    created_by=user,
+                )
+                saved_version_number = next_ver
+
+            new_values = serialize_flood_zone_snapshot(saved_zone)
+            if saved_version_number is not None:
+                new_values["saved_version_number"] = saved_version_number
+                if change_note:
+                    new_values["change_note"] = change_note
             record_audit_log(
                 entity_type=AuditLog.EntityType.FLOOD_ZONE,
                 entity_id=saved_zone.id,
                 action=AuditLog.Action.UPDATE,
                 performed_by=user,
                 old_values=old_values,
-                new_values=serialize_flood_zone_snapshot(saved_zone),
+                new_values=new_values,
             )
             event_kind = FloodNotification.EventKind.UPDATE
 
@@ -1092,6 +1207,7 @@ def save_or_update_flood_zone(
 
     return {
         "zone": saved_zone,
+        "saved_version_number": saved_version_number,
         "affected_admin_units": affected_communes,
         "was_clipped": was_clipped,
         "clipping_notice": (
@@ -1145,3 +1261,247 @@ def restore_flood_zone(*, user: User, zone: FloodZone) -> FloodZone:
             new_values=serialize_flood_zone_snapshot(zone),
         )
     return zone
+
+
+def _zone_matches_version(zone: FloodZone, ver: FloodZoneVersion) -> bool:
+    """Kiểm tra trạng thái hiện hành của FloodZone có trùng với một FloodZoneVersion không."""
+    if (
+        zone.boundary_type != ver.boundary_type
+        or zone.max_depth_cm != ver.max_depth_cm
+        or zone.avg_depth_cm != ver.avg_depth_cm
+        or Decimal(zone.area_ha) != Decimal(ver.area_ha)
+        or zone.started_at != ver.started_at
+        or zone.ended_at != ver.ended_at
+    ):
+        return False
+    if zone.geom is None or ver.geom is None:
+        return zone.geom is None and ver.geom is None
+    try:
+        return bool(zone.geom.equals_exact(ver.geom, tolerance=1e-6))
+    except GEOSException:
+        return bytes(zone.geom.wkb) == bytes(ver.geom.wkb)
+
+
+def pick_peak_zone_candidate(candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    Chọn mốc Đỉnh lũ (Phương án 2A):
+    Ưu tiên diện tích ngập lớn nhất (area_ha), tiếp đến độ sâu tối đa (max_depth_cm),
+    rồi đến thời điểm ghi nhận mới nhất.
+    """
+    return max(
+        candidates,
+        key=lambda item: (
+            float(item["area_ha"]),
+            int(item["max_depth_cm"]),
+            float(item["sort_ts"]),
+            1 if item.get("is_current") else 0,
+        ),
+    )
+
+
+def resolve_zone_peak_snapshot(
+    zone: FloodZone,
+    versions: list[FloodZoneVersion] | None = None,
+) -> dict[str, Any]:
+    """Xác định trạng thái Đỉnh lũ của một vùng ngập từ các phiên bản cũ và trạng thái hiện tại."""
+    ver_list = (
+        list(versions)
+        if versions is not None
+        else list(FloodZoneVersion.objects.filter(flood_zone=zone).order_by("version_number", "id"))
+    )
+    current_dt = zone.updated_at or zone.created_at or zone.started_at
+    candidates: list[dict[str, Any]] = [
+        {
+            "version_number": None,
+            "is_current": True,
+            "is_baseline": False,
+            "geom": zone.geom,
+            "area_ha": float(zone.area_ha),
+            "max_depth_cm": int(zone.max_depth_cm),
+            "avg_depth_cm": zone.avg_depth_cm,
+            "severity_level": zone.severity_level,
+            "recorded_at": current_dt,
+            "sort_ts": current_dt.timestamp() if current_dt else 0.0,
+            "label": "Hiện tại",
+        }
+    ]
+    for ver in ver_list:
+        rec_dt = ver.recorded_at or ver.created_at or ver.started_at
+        candidates.append(
+            {
+                "version_number": ver.version_number,
+                "is_current": False,
+                "is_baseline": ver.is_baseline,
+                "geom": ver.geom,
+                "area_ha": float(ver.area_ha),
+                "max_depth_cm": int(ver.max_depth_cm),
+                "avg_depth_cm": ver.avg_depth_cm,
+                "severity_level": ver.severity_level,
+                "recorded_at": rec_dt,
+                "sort_ts": rec_dt.timestamp() if rec_dt else 0.0,
+                "label": f"Phiên bản v{ver.version_number}",
+            }
+        )
+
+    peak = pick_peak_zone_candidate(candidates)
+    # Nếu đỉnh lũ trùng hoàn toàn số liệu/hình học với hiện tại và bản mới nhất khớp hiện tại, đánh dấu đồng thời
+    if ver_list and peak["version_number"] == ver_list[-1].version_number and _zone_matches_version(
+        zone, ver_list[-1]
+    ):
+        peak["is_same_as_current"] = True
+    else:
+        peak["is_same_as_current"] = bool(peak["is_current"])
+    return peak
+
+
+def _build_history_entry_from_zone(
+    zone: FloodZone,
+    *,
+    label: str,
+    change_note: str,
+    is_live_unversioned: bool,
+) -> dict[str, Any]:
+    rec_dt = zone.updated_at or zone.created_at or zone.started_at
+    return {
+        "id": f"current-{zone.id}",
+        "version_number": None,
+        "is_baseline": False,
+        "is_current": True,
+        "is_peak": False,
+        "is_live_unversioned": is_live_unversioned,
+        "label": label,
+        "boundary_type": zone.boundary_type,
+        "center_point": json.loads(zone.center_point.geojson) if zone.center_point else None,
+        "estimated_radius_m": (
+            float(zone.estimated_radius_m) if zone.estimated_radius_m is not None else None
+        ),
+        "geometry": json.loads(zone.geom.geojson) if zone.geom else None,
+        "bbox": list(zone.geom.extent) if zone.geom else None,
+        "started_at": zone.started_at.isoformat(),
+        "ended_at": zone.ended_at.isoformat() if zone.ended_at else None,
+        "is_active": zone.ended_at is None,
+        "max_depth_cm": int(zone.max_depth_cm),
+        "avg_depth_cm": zone.avg_depth_cm,
+        "severity_level": zone.severity_level,
+        "area_ha": float(zone.area_ha),
+        "data_source": zone.data_source,
+        "note": zone.note,
+        "photos": list(zone.photos) if isinstance(zone.photos, list) else [],
+        "recorded_at": rec_dt.isoformat() if rec_dt else zone.started_at.isoformat(),
+        "change_note": change_note,
+        "created_by": {
+            "id": zone.created_by_id,
+            "username": zone.created_by.username,
+        },
+        "created_at": zone.created_at.isoformat(),
+        "sort_ts": rec_dt.timestamp() if rec_dt else 0.0,
+    }
+
+
+def _build_history_entry_from_version(ver: FloodZoneVersion) -> dict[str, Any]:
+    rec_dt = ver.recorded_at or ver.created_at or ver.started_at
+    label = (
+        f"v{ver.version_number} · Trạng thái gốc"
+        if ver.is_baseline
+        else f"Phiên bản v{ver.version_number}"
+    )
+    return {
+        "id": f"version-{ver.id}",
+        "version_number": ver.version_number,
+        "is_baseline": ver.is_baseline,
+        "is_current": False,
+        "is_peak": False,
+        "is_live_unversioned": False,
+        "label": label,
+        "boundary_type": ver.boundary_type,
+        "center_point": json.loads(ver.center_point.geojson) if ver.center_point else None,
+        "estimated_radius_m": (
+            float(ver.estimated_radius_m) if ver.estimated_radius_m is not None else None
+        ),
+        "geometry": json.loads(ver.geom.geojson) if ver.geom else None,
+        "bbox": list(ver.geom.extent) if ver.geom else None,
+        "started_at": ver.started_at.isoformat(),
+        "ended_at": ver.ended_at.isoformat() if ver.ended_at else None,
+        "is_active": ver.ended_at is None,
+        "max_depth_cm": int(ver.max_depth_cm),
+        "avg_depth_cm": ver.avg_depth_cm,
+        "severity_level": ver.severity_level,
+        "area_ha": float(ver.area_ha),
+        "data_source": ver.data_source,
+        "note": ver.note,
+        "photos": list(ver.photos) if isinstance(ver.photos, list) else [],
+        "recorded_at": rec_dt.isoformat() if rec_dt else ver.started_at.isoformat(),
+        "change_note": ver.change_note or "",
+        "created_by": {
+            "id": ver.created_by_id,
+            "username": ver.created_by.username,
+        },
+        "created_at": ver.created_at.isoformat(),
+        "sort_ts": rec_dt.timestamp() if rec_dt else 0.0,
+    }
+
+
+def get_flood_zone_history(zone: FloodZone) -> dict[str, Any]:
+    """
+    Lấy danh sách lịch sử các phiên bản ranh giới của 1 vùng ngập theo thứ tự thời gian
+    từ cũ nhất đến hiện tại, kèm đánh dấu Đỉnh lũ (Phương án 2A) và chênh lệch diện tích/độ sâu.
+    """
+    versions = list(
+        FloodZoneVersion.objects.filter(flood_zone=zone)
+        .select_related("created_by")
+        .order_by("version_number", "id")
+    )
+
+    items: list[dict[str, Any]] = []
+    if not versions:
+        items.append(
+            _build_history_entry_from_zone(
+                zone,
+                label="Hiện tại (chưa có lịch sử phiên bản)",
+                change_note="",
+                is_live_unversioned=True,
+            )
+        )
+    else:
+        for ver in versions:
+            items.append(_build_history_entry_from_version(ver))
+
+        latest_ver = versions[-1]
+        if _zone_matches_version(zone, latest_ver):
+            items[-1]["is_current"] = True
+        else:
+            items.append(
+                _build_history_entry_from_zone(
+                    zone,
+                    label="Hiện tại (chỉnh sửa thông thường)",
+                    change_note="Cập nhật trực tiếp sau phiên bản gần nhất",
+                    is_live_unversioned=True,
+                )
+            )
+
+    peak_entry = pick_peak_zone_candidate(items)
+    peak_entry["is_peak"] = True
+
+    current_entry = next((item for item in items if item["is_current"]), items[-1])
+    prev_item: dict[str, Any] | None = None
+    for item in items:
+        if prev_item is None:
+            item["area_diff_prev_ha"] = None
+            item["depth_diff_prev_cm"] = None
+        else:
+            item["area_diff_prev_ha"] = round(item["area_ha"] - prev_item["area_ha"], 4)
+            item["depth_diff_prev_cm"] = item["max_depth_cm"] - prev_item["max_depth_cm"]
+        item["area_diff_from_peak_ha"] = round(item["area_ha"] - peak_entry["area_ha"], 4)
+        item.pop("sort_ts", None)
+        prev_item = item
+
+    return {
+        "zone_id": zone.id,
+        "zone_code": zone.code,
+        "has_versions": len(versions) > 0,
+        "version_count": len(versions),
+        "peak_item_id": peak_entry["id"],
+        "current_item_id": current_entry["id"],
+        "current_geometry": json.loads(zone.geom.geojson) if zone.geom else None,
+        "items": items,
+    }

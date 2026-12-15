@@ -4,6 +4,7 @@ import type {
   FloodReportByAdminRow,
   FloodReportByEventRow,
   FloodReportMonthlyRow,
+  FloodReportPeakOverview,
   FloodReportRepeatedRow,
   FloodReportRow,
   FloodReportType,
@@ -17,6 +18,7 @@ interface ReportResultViewProps {
   parametersDisplay: ReportParametersDisplay;
   summary: Record<string, unknown>;
   rows: FloodReportRow[];
+  peakOverview?: FloodReportPeakOverview | null;
   notice?: string | null;
   finalizedMeta?: {
     code: string;
@@ -35,6 +37,7 @@ export default function ReportResultView({
   parametersDisplay,
   summary,
   rows,
+  peakOverview,
   notice,
   finalizedMeta,
 }: ReportResultViewProps) {
@@ -379,6 +382,110 @@ export default function ReportResultView({
             </div>
           </div>
         </>
+      )}
+
+      {peakOverview && peakOverview.rows && peakOverview.rows.length > 0 && (
+        <div className="report-peak-overview-block">
+          <div className="report-peak-overview-header">
+            <div>
+              <h3>Tổng quan vùng ngập: Đỉnh lũ và Hiện tại</h3>
+              <p className="text-muted">
+                Đỉnh lũ được xác định từ lịch sử phiên bản (diện tích lớn nhất, ưu tiên độ sâu cao
+                nhất); số liệu Hiện tại lấy từ bảng vùng ngập mới nhất.
+              </p>
+            </div>
+          </div>
+
+          <div className="report-kpi-grid">
+            <div className="report-kpi-card">
+              <span>Tổng DT Đỉnh lũ (đã gộp)</span>
+              <strong>{formatNumber(peakOverview.peak_total_area_ha, 2)} ha</strong>
+              <small>Độ sâu max: {peakOverview.peak_max_depth_cm} cm</small>
+            </div>
+            <div className="report-kpi-card">
+              <span>Tổng DT Hiện tại (đã gộp)</span>
+              <strong>{formatNumber(peakOverview.current_total_area_ha, 2)} ha</strong>
+              <small>Độ sâu max: {peakOverview.current_max_depth_cm} cm</small>
+            </div>
+            <div className="report-kpi-card">
+              <span>Biến động diện tích</span>
+              <strong>
+                {peakOverview.area_change_ha > 0 ? '+' : ''}
+                {formatNumber(peakOverview.area_change_ha, 2)} ha
+              </strong>
+              <small>
+                {peakOverview.area_change_pct > 0 ? '+' : ''}
+                {formatNumber(peakOverview.area_change_pct, 1)}% so với đỉnh lũ
+              </small>
+            </div>
+            <div className="report-kpi-card">
+              <span>Vùng ngập theo trạng thái</span>
+              <strong>
+                {peakOverview.active_zones_count} đang ngập / {peakOverview.receded_zones_count} đã rút
+              </strong>
+              <small>
+                {peakOverview.zones_changed_from_peak_count}/{peakOverview.total_zones} vùng thay
+                đổi từ đỉnh lũ
+              </small>
+            </div>
+          </div>
+
+          <div className="admin-table-card">
+            <div className="admin-table-wrap">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Mã vùng</th>
+                    <th>Đợt ngập</th>
+                    <th>Mốc Đỉnh lũ</th>
+                    <th className="text-right">DT Đỉnh lũ (ha)</th>
+                    <th className="text-right">Sâu max Đỉnh lũ</th>
+                    <th className="text-right">DT Hiện tại (ha)</th>
+                    <th className="text-right">Sâu max Hiện tại</th>
+                    <th className="text-right">Thay đổi DT</th>
+                    <th>Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {peakOverview.rows.map((pr) => (
+                    <tr key={pr.zone_id}>
+                      <td>
+                        <strong>{pr.code}</strong>
+                      </td>
+                      <td>{pr.flood_event_name}</td>
+                      <td>
+                        <div className="event-name-cell">
+                          <span>{pr.peak_label}</span>
+                          {pr.peak_recorded_at && (
+                            <span className="event-code-sub">
+                              {formatDateTime(pr.peak_recorded_at)}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="text-right">{formatNumber(pr.peak_area_ha, 2)}</td>
+                      <td className="text-right">{pr.peak_max_depth_cm} cm</td>
+                      <td className="text-right">
+                        <strong>{formatNumber(pr.current_area_ha, 2)}</strong>
+                      </td>
+                      <td className="text-right">{pr.current_max_depth_cm} cm</td>
+                      <td className="text-right">
+                        {pr.area_change_ha > 0 ? '+' : ''}
+                        {formatNumber(pr.area_change_ha, 2)} ha ({pr.area_change_pct > 0 ? '+' : ''}
+                        {formatNumber(pr.area_change_pct, 1)}%)
+                      </td>
+                      <td>
+                        <span className={`status-badge ${pr.is_active ? 'active' : 'receded'}`}>
+                          {pr.is_active ? 'Đang ngập' : 'Đã rút'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

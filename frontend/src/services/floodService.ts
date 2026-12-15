@@ -15,6 +15,7 @@ import type {
   FloodZoneCollection,
   FloodZoneDetail,
   FloodZoneDetailExportPayload,
+  FloodZoneHistoryResponse,
   FloodZoneImpact,
   FloodZoneImpactOptions,
   FloodZoneManageListResponse,
@@ -192,6 +193,19 @@ export async function fetchFloodZoneDetail(
   const params = includeCancelled ? { include_cancelled: true } : undefined;
   const { data } = await api.get<FloodZoneDetail>(`/flood/zone/${zoneId}/`, {
     params,
+    signal,
+  });
+  return data;
+}
+
+/**
+ * Tải lịch sử các phiên bản ranh giới của một vùng ngập theo thời gian.
+ */
+export async function fetchFloodZoneHistory(
+  zoneId: number,
+  signal?: AbortSignal
+): Promise<FloodZoneHistoryResponse> {
+  const { data } = await api.get<FloodZoneHistoryResponse>(`/flood/zone/${zoneId}/history/`, {
     signal,
   });
   return data;

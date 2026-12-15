@@ -19,10 +19,12 @@ import numpy as np
 
 from django.contrib.gis.geos import Point
 from django.db import connection
+from django.db.models import Prefetch
 
 from core.utils import parse_datetime_bound
-from flood.models import FinalizedReport
+from flood.models import FinalizedReport, FloodZone, FloodZoneVersion
 from .report_service import REPORT_TYPE_LABELS, _find_matching_zone_ids
+from .zone_service import resolve_zone_peak_snapshot
 
 # Bảng màu chuẩn khớp với FRONTEND (FLOOD_SEVERITY_STYLES)
 SEVERITY_STYLE_MAP: dict[str, dict[str, str]] = {
@@ -303,8 +305,9 @@ def _fetch_repeated_overlap_geoms(
     zone_ids: list[int],
     min_events: int,
     scope_commune_ids: list[int] | None,
+    peak_wkt_pairs: list[tuple[int, str]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Truy vấn các đa giác bị ngập lặp lại >= min_events đợt (đồng bộ logic _compute_repeated_flood)."""
+    """Truy vấn các đa giác bị ngập lặp lại >= min_events đợt (hỗ trợ cả Hiện trạng & Đỉnh lũ)."""
     if not zone_ids:
         return []
     with connection.cursor() as cursor:
@@ -321,14 +324,40 @@ def _fetch_repeated_overlap_geoms(
             if scope_commune_ids is not None
             else "scope_geom AS (SELECT NULL::geometry AS geom_3405),"
         )
+        if peak_wkt_pairs is not None:
+            peak_ids = [p[0] for p in peak_wkt_pairs]
+            peak_wkts = [p[1] for p in peak_wkt_pairs]
+            source_cte = """
+                peak_geoms AS (
+                    SELECT t.zone_id, ST_GeomFromText(t.peak_wkt, 4326) AS g4326
+                    FROM UNNEST(%s::bigint[], %s::text[]) AS t(zone_id, peak_wkt)
+                ),
+            """
+            from_clause = """
+                FROM flood_zones fz
+                JOIN peak_geoms pg ON pg.zone_id = fz.id
+                WHERE fz.id = ANY(%s)
+            """
+            geom_expr = "pg.g4326"
+            source_params: list[Any] = [peak_ids, peak_wkts, zone_ids]
+        else:
+            source_cte = ""
+            from_clause = """
+                FROM flood_zones fz
+                WHERE fz.id = ANY(%s)
+            """
+            geom_expr = "fz.geom"
+            source_params = [zone_ids]
+
         params: list[Any] = (
-            [scope_commune_ids, zone_ids, min_events - 1, min_events]
+            [scope_commune_ids, *source_params, min_events - 1, min_events]
             if scope_commune_ids is not None
-            else [zone_ids, min_events - 1, min_events]
+            else [*source_params, min_events - 1, min_events]
         )
         cursor.execute(
             f"""
             WITH {scope_cte}
+            {source_cte}
             buckets AS (
                 SELECT
                     CASE
@@ -339,15 +368,14 @@ def _fetch_repeated_overlap_geoms(
                         CASE
                             WHEN (SELECT geom_3405 FROM scope_geom) IS NOT NULL THEN
                                 ST_Intersection(
-                                    ST_UnaryUnion(ST_Collect(ST_MakeValid(ST_Transform(fz.geom, 3405)))),
+                                    ST_UnaryUnion(ST_Collect(ST_MakeValid(ST_Transform({geom_expr}, 3405)))),
                                     (SELECT geom_3405 FROM scope_geom)
                                 )
                             ELSE
-                                ST_UnaryUnion(ST_Collect(ST_MakeValid(ST_Transform(fz.geom, 3405))))
+                                ST_UnaryUnion(ST_Collect(ST_MakeValid(ST_Transform({geom_expr}, 3405))))
                         END
                     ) AS geom_3405
-                FROM flood_zones fz
-                WHERE fz.id = ANY(%s)
+                {from_clause}
                 GROUP BY bucket_key
             ),
             candidate_buckets AS (
@@ -608,22 +636,84 @@ def _draw_wgs84_graticule_and_neatline(
         spine.set_edgecolor("#0f172a")
 
 
-def render_report_map(
+def _resolve_peak_features_for_zones(
+    zone_ids: list[int],
+) -> tuple[list[dict[str, Any]], list[tuple[int, str]], bool]:
+    """Lấy danh sách hình học Đỉnh lũ (Phương án 2A) cho tập zone_ids trên EPSG:3405."""
+    if not zone_ids:
+        return [], [], False
+
+    zones = list(
+        FloodZone.objects.filter(id__in=zone_ids)
+        .prefetch_related(
+            Prefetch(
+                "versions",
+                queryset=FloodZoneVersion.objects.order_by("version_number", "id"),
+            )
+        )
+        .order_by("id")
+    )
+    if not zones:
+        return [], [], False
+
+    peak_meta: list[tuple[FloodZone, dict[str, Any]]] = []
+    peak_wkt_pairs: list[tuple[int, str]] = []
+    has_peak_difference = False
+    for z in zones:
+        peak = resolve_zone_peak_snapshot(z, list(z.versions.all()))
+        if not peak.get("is_same_as_current"):
+            has_peak_difference = True
+        if peak.get("geom") is not None:
+            peak_meta.append((z, peak))
+            peak_wkt_pairs.append((z.id, peak["geom"].wkt))
+
+    if not peak_wkt_pairs:
+        return [], [], has_peak_difference
+
+    peak_ids = [p[0] for p in peak_wkt_pairs]
+    peak_wkts = [p[1] for p in peak_wkt_pairs]
+    meta_by_id = {z.id: (z, peak) for z, peak in peak_meta}
+    peak_features: list[dict[str, Any]] = []
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT
+                t.zone_id,
+                ST_AsGeoJSON(ST_MakeValid(ST_Transform(ST_GeomFromText(t.peak_wkt, 4326), 3405))),
+                ST_X(ST_PointOnSurface(ST_MakeValid(ST_Transform(ST_GeomFromText(t.peak_wkt, 4326), 3405)))),
+                ST_Y(ST_PointOnSurface(ST_MakeValid(ST_Transform(ST_GeomFromText(t.peak_wkt, 4326), 3405))))
+            FROM UNNEST(%s::bigint[], %s::text[]) AS t(zone_id, peak_wkt)
+            ORDER BY t.zone_id
+            """,
+            [peak_ids, peak_wkts],
+        )
+        for zid, gj, lx, ly in cursor.fetchall():
+            if not gj or zid not in meta_by_id:
+                continue
+            z, peak = meta_by_id[zid]
+            peak_features.append(
+                {
+                    "id": zid,
+                    "code": z.code,
+                    "severity_level": peak.get("severity_level") or "LIGHT",
+                    "max_depth_cm": peak.get("max_depth_cm"),
+                    "geojson": json.loads(gj),
+                    "label_xy": (float(lx), float(ly)) if lx is not None and ly is not None else None,
+                }
+            )
+
+    return peak_features, peak_wkt_pairs, has_peak_difference
+
+
+def _load_report_map_context(
     report: FinalizedReport,
     *,
-    show_water: bool = True,
-    show_roads: bool = True,
-    show_labels: bool = True,
-    show_zone_labels: bool = False,
-    map_title: str | None = None,
+    show_water: bool,
+    show_roads: bool,
+    include_peak: bool = False,
 ) -> dict[str, Any]:
-    """
-    Dựng ảnh bản đồ PNG 300 DPI chuẩn quy chuẩn nhà nước Việt Nam từ tham số báo cáo đã chốt.
-
-    Trả về png_bytes, image_data_url, scale_text, zone_count, snapshot_zone_count, data_drift_warning.
-    """
-    _configure_matplotlib_fonts()
-
+    """Truy vấn dữ liệu nền dùng chung + vùng ngập hiện tại (và đỉnh lũ nếu cần) trên EPSG:3405."""
     params = report.parameters if isinstance(report.parameters, dict) else {}
     snapshot = report.result_snapshot if isinstance(report.result_snapshot, dict) else {}
     params_display = snapshot.get("parameters_display") or {}
@@ -661,8 +751,15 @@ def render_report_map(
     has_roads_table = "roads" in existing_tables
 
     scope_features: list[dict[str, Any]] = []
-    zone_features: list[dict[str, Any]] = []
-    repeated_geoms: list[dict[str, Any]] = []
+    current_zone_features: list[dict[str, Any]] = []
+    peak_zone_features: list[dict[str, Any]] = []
+    peak_wkt_pairs: list[tuple[int, str]] = []
+    has_peak_difference = False
+
+    if include_peak and zone_ids:
+        peak_zone_features, peak_wkt_pairs, has_peak_difference = _resolve_peak_features_for_zones(
+            zone_ids
+        )
 
     with connection.cursor() as cursor:
         if has_admin_table and scope_commune_ids is not None:
@@ -713,7 +810,7 @@ def render_report_map(
             )
             for zid, zcode, sev, depth, gj, lx, ly in cursor.fetchall():
                 if gj:
-                    zone_features.append(
+                    current_zone_features.append(
                         {
                             "id": zid,
                             "code": zcode,
@@ -724,7 +821,7 @@ def render_report_map(
                         }
                     )
 
-        # Tính bounding box gốc trên EPSG:3405
+        # Tính bounding box gốc trên EPSG:3405 (dùng chung cho Hiện tại & Đỉnh lũ để tỷ lệ khớp 1:1)
         bbox: tuple[float, float, float, float] | None = None
         if scope_features and scope_commune_ids is not None:
             cursor.execute(
@@ -742,19 +839,38 @@ def render_report_map(
             row = cursor.fetchone()
             if row and all(v is not None for v in row):
                 bbox = tuple(float(v) for v in row)  # type: ignore[assignment]
-        if bbox is None and zone_features:
-            cursor.execute(
-                """
-                SELECT
-                    ST_XMin(ext), ST_YMin(ext), ST_XMax(ext), ST_YMax(ext)
-                FROM (
-                    SELECT ST_Extent(ST_MakeValid(ST_Transform(fz.geom, 3405))) AS ext
-                    FROM flood_zones fz
-                    WHERE fz.id = ANY(%s) AND fz.geom IS NOT NULL
-                ) q
-                """,
-                [zone_ids],
-            )
+        if bbox is None and (current_zone_features or peak_zone_features):
+            if peak_wkt_pairs:
+                p_ids = [p[0] for p in peak_wkt_pairs]
+                p_wkts = [p[1] for p in peak_wkt_pairs]
+                cursor.execute(
+                    """
+                    WITH all_geoms AS (
+                        SELECT ST_MakeValid(ST_Transform(fz.geom, 3405)) AS g3405
+                        FROM flood_zones fz
+                        WHERE fz.id = ANY(%s) AND fz.geom IS NOT NULL
+                        UNION ALL
+                        SELECT ST_MakeValid(ST_Transform(ST_GeomFromText(t.peak_wkt, 4326), 3405)) AS g3405
+                        FROM UNNEST(%s::bigint[], %s::text[]) AS t(zone_id, peak_wkt)
+                    )
+                    SELECT ST_XMin(ext), ST_YMin(ext), ST_XMax(ext), ST_YMax(ext)
+                    FROM (SELECT ST_Extent(g3405) AS ext FROM all_geoms) q
+                    """,
+                    [zone_ids, p_ids, p_wkts],
+                )
+            else:
+                cursor.execute(
+                    """
+                    SELECT
+                        ST_XMin(ext), ST_YMin(ext), ST_XMax(ext), ST_YMax(ext)
+                    FROM (
+                        SELECT ST_Extent(ST_MakeValid(ST_Transform(fz.geom, 3405))) AS ext
+                        FROM flood_zones fz
+                        WHERE fz.id = ANY(%s) AND fz.geom IS NOT NULL
+                    ) q
+                    """,
+                    [zone_ids],
+                )
             row = cursor.fetchone()
             if row and all(v is not None for v in row):
                 bbox = tuple(float(v) for v in row)  # type: ignore[assignment]
@@ -914,18 +1030,90 @@ def render_report_map(
 
     is_repeated_report = report.report_type == FinalizedReport.ReportType.REPEATED_FLOOD
     repeated_min_events = int(params.get("repeated_min_events") or 2)
+    current_repeated_geoms: list[dict[str, Any]] = []
+    peak_repeated_geoms: list[dict[str, Any]] = []
     if is_repeated_report and zone_ids:
-        repeated_geoms = _fetch_repeated_overlap_geoms(
+        current_repeated_geoms = _fetch_repeated_overlap_geoms(
             zone_ids=zone_ids,
             min_events=repeated_min_events,
             scope_commune_ids=scope_commune_ids,
         )
+        if include_peak and peak_wkt_pairs:
+            peak_repeated_geoms = _fetch_repeated_overlap_geoms(
+                zone_ids=zone_ids,
+                min_events=repeated_min_events,
+                scope_commune_ids=scope_commune_ids,
+                peak_wkt_pairs=peak_wkt_pairs,
+            )
 
-    # Dựng hình matplotlib 300 DPI với tỷ lệ khung khớp chính xác vùng dữ liệu để không bị lệch/co hẹp
-    resolved_title = (map_title or "").strip()
-    if not resolved_title:
+    return {
+        "report": report,
+        "params_display": params_display,
+        "zone_count": zone_count,
+        "snapshot_zone_count": snapshot_zone_count,
+        "data_drift_warning": data_drift_warning,
+        "scope_features": scope_features,
+        "current_zone_features": current_zone_features,
+        "peak_zone_features": peak_zone_features,
+        "has_peak_difference": has_peak_difference,
+        "context_features": context_features,
+        "province_borders": province_borders,
+        "water_geoms": water_geoms,
+        "major_road_geoms": major_road_geoms,
+        "minor_road_geoms": minor_road_geoms,
+        "is_repeated_report": is_repeated_report,
+        "repeated_min_events": repeated_min_events,
+        "current_repeated_geoms": current_repeated_geoms,
+        "peak_repeated_geoms": peak_repeated_geoms,
+        "extent": (xmin, ymin, xmax, ymax),
+        "map_aspect": map_aspect,
+    }
+
+
+def _draw_map_from_context(
+    ctx: dict[str, Any],
+    *,
+    map_mode: str,
+    show_water: bool,
+    show_roads: bool,
+    show_labels: bool,
+    show_zone_labels: bool,
+    map_title: str | None,
+) -> dict[str, Any]:
+    """Kết xuất ảnh PNG 300 DPI từ context nền đã tải (dùng chung cho CURRENT và PEAK)."""
+    _configure_matplotlib_fonts()
+
+    report: FinalizedReport = ctx["report"]
+    params_display = ctx["params_display"]
+    zone_count: int = ctx["zone_count"]
+    snapshot_zone_count: int | None = ctx["snapshot_zone_count"]
+    scope_features = ctx["scope_features"]
+    context_features = ctx["context_features"]
+    province_borders = ctx["province_borders"]
+    water_geoms = ctx["water_geoms"]
+    major_road_geoms = ctx["major_road_geoms"]
+    minor_road_geoms = ctx["minor_road_geoms"]
+    is_repeated_report: bool = ctx["is_repeated_report"]
+    repeated_min_events: int = ctx["repeated_min_events"]
+    xmin, ymin, xmax, ymax = ctx["extent"]
+    map_aspect: float = ctx["map_aspect"]
+
+    is_peak_mode = str(map_mode).upper() == "PEAK"
+    zone_features = ctx["peak_zone_features"] if is_peak_mode else ctx["current_zone_features"]
+    repeated_geoms = ctx["peak_repeated_geoms"] if is_peak_mode else ctx["current_repeated_geoms"]
+
+    custom_title = (map_title or "").strip()
+    if custom_title:
+        resolved_title = (
+            f"{custom_title} (THỜI ĐIỂM ĐỈNH LŨ)" if is_peak_mode else custom_title
+        )
+    else:
         area_phrase = _resolve_area_title_phrase(scope_features, params_display)
-        resolved_title = f"BẢN ĐỒ HIỆN TRẠNG NGẬP LỤT TRÊN ĐỊA BÀN {area_phrase.upper()}"
+        resolved_title = (
+            f"BẢN ĐỒ NGẬP LỤT THỜI ĐIỂM ĐỈNH LŨ TRÊN ĐỊA BÀN {area_phrase.upper()}"
+            if is_peak_mode
+            else f"BẢN ĐỒ HIỆN TRẠNG NGẬP LỤT TRÊN ĐỊA BÀN {area_phrase.upper()}"
+        )
     wrapped_title = textwrap.fill(resolved_title, width=58)
     title_lines_count = wrapped_title.count("\n") + 1
 
@@ -948,10 +1136,10 @@ def render_report_map(
     ax.set_aspect("equal", adjustable="box")
 
     # 1. Nền hành chính lân cận
-    for ctx in context_features:
+    for ctx_unit in context_features:
         _plot_geojson_polygons(
             ax,
-            ctx["geojson"],
+            ctx_unit["geojson"],
             facecolor="#f1f5f9",
             edgecolor="#cbd5e1",
             linewidth=0.65,
@@ -1260,5 +1448,76 @@ def render_report_map(
         "scale_text": scale_text,
         "zone_count": zone_count,
         "snapshot_zone_count": snapshot_zone_count,
-        "data_drift_warning": data_drift_warning,
+        "data_drift_warning": ctx["data_drift_warning"],
+        "has_peak_difference": ctx["has_peak_difference"],
+    }
+
+
+def render_report_map(
+    report: FinalizedReport,
+    *,
+    show_water: bool = True,
+    show_roads: bool = True,
+    show_labels: bool = True,
+    show_zone_labels: bool = False,
+    map_title: str | None = None,
+    map_mode: str = "CURRENT",
+) -> dict[str, Any]:
+    """Dựng ảnh bản đồ PNG 300 DPI chuẩn quy chuẩn nhà nước cho Hiện tại hoặc Đỉnh lũ."""
+    is_peak = str(map_mode).upper() == "PEAK"
+    ctx = _load_report_map_context(
+        report,
+        show_water=show_water,
+        show_roads=show_roads,
+        include_peak=is_peak,
+    )
+    return _draw_map_from_context(
+        ctx,
+        map_mode="PEAK" if is_peak else "CURRENT",
+        show_water=show_water,
+        show_roads=show_roads,
+        show_labels=show_labels,
+        show_zone_labels=show_zone_labels,
+        map_title=map_title,
+    )
+
+
+def render_report_maps_bundle(
+    report: FinalizedReport,
+    *,
+    show_water: bool = True,
+    show_roads: bool = True,
+    show_labels: bool = True,
+    show_zone_labels: bool = False,
+    map_title: str | None = None,
+) -> dict[str, Any]:
+    """Dựng đồng thời Bản đồ hiện trạng và Bản đồ thời điểm đỉnh lũ dùng chung nền & tỷ lệ."""
+    ctx = _load_report_map_context(
+        report,
+        show_water=show_water,
+        show_roads=show_roads,
+        include_peak=True,
+    )
+    current_map = _draw_map_from_context(
+        ctx,
+        map_mode="CURRENT",
+        show_water=show_water,
+        show_roads=show_roads,
+        show_labels=show_labels,
+        show_zone_labels=show_zone_labels,
+        map_title=map_title,
+    )
+    peak_map = _draw_map_from_context(
+        ctx,
+        map_mode="PEAK",
+        show_water=show_water,
+        show_roads=show_roads,
+        show_labels=show_labels,
+        show_zone_labels=show_zone_labels,
+        map_title=map_title,
+    )
+    return {
+        "current": current_map,
+        "peak": peak_map,
+        "has_peak_difference": ctx["has_peak_difference"],
     }

@@ -27,7 +27,7 @@ export interface PendingExportSnapshot {
   lastQueryPayload: FloodZoneSearchPayload | null;
   detailZoneId: number | null;
   detailZoneCode?: string;
-  zoneWorkflowMode: 'detail' | 'affected';
+  zoneWorkflowMode: 'detail' | 'affected' | 'history';
   affectedBufferM?: number;
   selectedScope?: ZoneDetailExportScope;
   createdAt: number;

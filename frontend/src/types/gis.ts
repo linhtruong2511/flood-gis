@@ -246,9 +246,61 @@ export interface FloodZoneDetailProperties {
   photos: string[];
   created_by: FloodZoneCreator;
   can_edit?: boolean;
+  version_count?: number;
   is_cancelled: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface FloodZoneVersionItem {
+  id: string;
+  version_number: number | null;
+  is_baseline: boolean;
+  is_current: boolean;
+  is_peak: boolean;
+  is_live_unversioned: boolean;
+  label: string;
+  boundary_type: FloodZoneBoundaryType;
+  center_point: Point | null;
+  estimated_radius_m: number | null;
+  geometry: MultiPolygon | null;
+  bbox: [number, number, number, number] | null;
+  started_at: string;
+  ended_at: string | null;
+  is_active: boolean;
+  max_depth_cm: number;
+  avg_depth_cm: number | null;
+  severity_level: FloodZoneSeverity;
+  area_ha: number;
+  data_source: FloodZoneDataSource | null;
+  note: string | null;
+  photos: string[];
+  recorded_at: string;
+  change_note: string;
+  created_by: FloodZoneCreator;
+  created_at: string;
+  area_diff_prev_ha: number | null;
+  depth_diff_prev_cm: number | null;
+  area_diff_from_peak_ha: number | null;
+}
+
+export interface FloodZoneHistoryResponse {
+  zone_id: number;
+  zone_code: string;
+  has_versions: boolean;
+  version_count: number;
+  peak_item_id: string;
+  current_item_id: string;
+  current_geometry: MultiPolygon | null;
+  items: FloodZoneVersionItem[];
+}
+
+export interface FloodZoneHistoryOverlayData {
+  zoneId: number;
+  zoneCode?: string;
+  selectedVersion: FloodZoneVersionItem;
+  currentGeometry: MultiPolygon | null;
+  showCurrentComparison: boolean;
 }
 
 export interface FloodZoneDetail extends Feature<MultiPolygon, FloodZoneDetailProperties> {
@@ -649,10 +701,14 @@ export interface FloodZoneWritePayload {
   photos?: string[];
   confirm_out_of_event_range?: boolean;
   confirm_duplicate_new?: boolean;
+  save_mode?: 'NORMAL' | 'VERSION';
+  recorded_at?: string;
+  change_note?: string;
 }
 
 export interface FloodZoneWriteResponse {
   zone: FloodZoneDetail;
+  saved_version_number?: number | null;
   affected_admin_units: FloodZoneAffectedCommuneSummary[];
   was_clipped: boolean;
   clipping_notice: string | null;
@@ -854,6 +910,43 @@ export type FloodReportRow =
   | FloodReportRepeatedRow
   | FloodReportMonthlyRow;
 
+export interface FloodReportPeakZoneRow {
+  zone_id: number;
+  code: string;
+  flood_event_name: string;
+  has_versions: boolean;
+  version_count: number;
+  is_active: boolean;
+  peak_label: string;
+  peak_recorded_at: string | null;
+  peak_area_ha: number;
+  peak_max_depth_cm: number;
+  peak_severity_level: FloodZoneSeverity;
+  current_recorded_at: string | null;
+  current_area_ha: number;
+  current_max_depth_cm: number;
+  current_severity_level: FloodZoneSeverity;
+  area_change_ha: number;
+  area_change_pct: number;
+  depth_change_cm: number;
+  is_same_as_current: boolean;
+}
+
+export interface FloodReportPeakOverview {
+  total_zones: number;
+  zones_with_versions_count: number;
+  zones_changed_from_peak_count: number;
+  active_zones_count: number;
+  receded_zones_count: number;
+  peak_total_area_ha: number;
+  current_total_area_ha: number;
+  area_change_ha: number;
+  area_change_pct: number;
+  peak_max_depth_cm: number;
+  current_max_depth_cm: number;
+  rows: FloodReportPeakZoneRow[];
+}
+
 export interface FloodReportPreviewResponse {
   report_type: FloodReportType;
   parameters: {
@@ -872,6 +965,7 @@ export interface FloodReportPreviewResponse {
   empty_message: string | null;
   summary: Record<string, unknown>;
   rows: FloodReportRow[];
+  peak_overview?: FloodReportPeakOverview | null;
   notice: string | null;
 }
 
@@ -897,6 +991,7 @@ export interface FinalizedReportDetailItem extends FinalizedReportListItem {
     generated_at: string;
     summary: Record<string, unknown>;
     rows: FloodReportRow[];
+    peak_overview?: FloodReportPeakOverview | null;
     notice?: string | null;
   };
 }
@@ -1140,6 +1235,13 @@ export interface ReportMapRenderResponse {
   zone_count: number;
   snapshot_zone_count: number | null;
   data_drift_warning: string | null;
+  has_peak_difference?: boolean;
+  peak_map?: {
+    image_data_url: string;
+    scale_text: string;
+    zone_count: number;
+    has_peak_difference: boolean;
+  } | null;
 }
 
 export interface ReportExportWordPayload extends ReportDocumentPayload {

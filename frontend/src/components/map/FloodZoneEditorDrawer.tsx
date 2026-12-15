@@ -5,6 +5,8 @@ import {
   Camera,
   CheckCircle2,
   Crosshair,
+  GitBranch,
+  History,
   Loader2,
   LocateFixed,
   MapPin,
@@ -29,6 +31,7 @@ import {
 import {
   cancelFloodZone,
   createFloodZone,
+  fetchFloodZoneHistory,
   updateFloodZone,
   uploadFloodZonePhoto,
 } from '../../services/floodService';
@@ -39,7 +42,9 @@ import type {
   FloodZoneDataSource,
   FloodZoneDetail,
   FloodZoneDuplicateConflictError,
+  FloodZoneHistoryResponse,
   FloodZoneOutOfEventRangeError,
+  FloodZoneVersionItem,
   FloodZoneWritePayload,
   FloodZoneWriteResponse,
   LatLngPoint,
@@ -80,6 +85,7 @@ interface FloodZoneEditorDrawerProps {
   assignedScopeLabel?: string | null;
   onFocusAssignedScope?: () => void;
   onChangeDraft: (updater: (prev: ZoneEditorDraftState) => ZoneEditorDraftState) => void;
+  onCompareVersionChange?: (compare: { geometry: Geometry; label: string } | null) => void;
   onClose: () => void;
   onSaved: (result: FloodZoneWriteResponse, mode: 'create' | 'edit') => void;
   onCancelled: (zoneId: number) => void;
@@ -95,6 +101,7 @@ export default function FloodZoneEditorDrawer({
   assignedScopeLabel = null,
   onFocusAssignedScope,
   onChangeDraft,
+  onCompareVersionChange,
   onClose,
   onSaved,
   onCancelled,
@@ -123,6 +130,15 @@ export default function FloodZoneEditorDrawer({
   const [pendingPayload, setPendingPayload] = useState<FloodZoneWritePayload | null>(null);
   const [targetUpdateZoneId, setTargetUpdateZoneId] = useState<number | null>(null);
 
+  // Chế độ lưu & đối chiếu phiên bản cũ khi chỉnh sửa
+  const [saveMode, setSaveMode] = useState<'NORMAL' | 'VERSION'>('NORMAL');
+  const [versionRecordedAt, setVersionRecordedAt] = useState('');
+  const [versionChangeNote, setVersionChangeNote] = useState('');
+  const [historyData, setHistoryData] = useState<FloodZoneHistoryResponse | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [compareVersionId, setCompareVersionId] = useState<string>('');
+  const [showCompareOnMap, setShowCompareOnMap] = useState(false);
+
   useEffect(() => {
     if (!open) return;
     setError(null);
@@ -131,6 +147,11 @@ export default function FloodZoneEditorDrawer({
     setDuplicateConflict(null);
     setPendingPayload(null);
     setConfirmCancelOpen(false);
+    setSaveMode('NORMAL');
+    setVersionRecordedAt(toLocalDateTimeInputValue(new Date().toISOString()));
+    setVersionChangeNote('');
+    setShowCompareOnMap(false);
+    setCompareVersionId('');
 
     if (editingZone) {
       const props = editingZone.properties;
@@ -182,6 +203,54 @@ export default function FloodZoneEditorDrawer({
       }));
     }
   }, [open, editingZone, onChangeDraft]);
+
+  useEffect(() => {
+    if (!open || !editingZone) {
+      setHistoryData(null);
+      setHistoryLoading(false);
+      onCompareVersionChange?.(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setHistoryLoading(true);
+    fetchFloodZoneHistory(editingZone.id, controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setHistoryData(res);
+        const oldCandidates = res.items.filter((item) => !item.is_current);
+        const defaultCompare = oldCandidates[oldCandidates.length - 1] ?? res.items[0] ?? null;
+        setCompareVersionId(defaultCompare ? defaultCompare.id : '');
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setHistoryData(null);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setHistoryLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [open, editingZone, onCompareVersionChange]);
+
+  const selectedCompareVersion = useMemo<FloodZoneVersionItem | null>(() => {
+    if (!historyData || !compareVersionId) return null;
+    return historyData.items.find((item) => item.id === compareVersionId) ?? null;
+  }, [historyData, compareVersionId]);
+
+  useEffect(() => {
+    if (!open || !isEdit || !showCompareOnMap || !selectedCompareVersion?.geometry) {
+      onCompareVersionChange?.(null);
+      return;
+    }
+    onCompareVersionChange?.({
+      geometry: selectedCompareVersion.geometry,
+      label: `${selectedCompareVersion.label} (${formatNumber(selectedCompareVersion.area_ha, 2)} ha)`,
+    });
+  }, [open, isEdit, showCompareOnMap, selectedCompareVersion, onCompareVersionChange]);
 
   const previewSeverity = useMemo(() => {
     const parsed = Number(maxDepthCm);
@@ -349,6 +418,18 @@ export default function FloodZoneEditorDrawer({
         );
         return null;
       }
+      const versionFields: Partial<FloodZoneWritePayload> = isEdit
+        ? {
+            save_mode: saveMode,
+            ...(saveMode === 'VERSION'
+              ? {
+                  recorded_at: localDateTimeInputToIso(versionRecordedAt) ?? undefined,
+                  change_note: versionChangeNote.trim() || undefined,
+                }
+              : {}),
+          }
+        : {};
+
       return {
         flood_event_id: floodEventId ? Number(floodEventId) : null,
         boundary_type: 'SURVEYED',
@@ -360,6 +441,7 @@ export default function FloodZoneEditorDrawer({
         data_source: dataSource,
         note: note.trim() || null,
         photos,
+        ...versionFields,
       };
     }
 
@@ -387,6 +469,18 @@ export default function FloodZoneEditorDrawer({
       return null;
     }
 
+    const versionFields: Partial<FloodZoneWritePayload> = isEdit
+      ? {
+          save_mode: saveMode,
+          ...(saveMode === 'VERSION'
+            ? {
+                recorded_at: localDateTimeInputToIso(versionRecordedAt) ?? undefined,
+                change_note: versionChangeNote.trim() || undefined,
+              }
+            : {}),
+        }
+      : {};
+
     return {
       flood_event_id: floodEventId ? Number(floodEventId) : null,
       boundary_type: 'ESTIMATED',
@@ -399,6 +493,7 @@ export default function FloodZoneEditorDrawer({
       data_source: dataSource,
       note: note.trim() || null,
       photos,
+      ...versionFields,
     };
   };
 
@@ -418,6 +513,13 @@ export default function FloodZoneEditorDrawer({
       setSaveOutcome(result);
       setPendingPayload(null);
       window.dispatchEvent(new Event('notifications:refresh'));
+      if (editId && payload.save_mode === 'VERSION') {
+        setVersionChangeNote('');
+        setVersionRecordedAt(toLocalDateTimeInputValue(new Date().toISOString()));
+        void fetchFloodZoneHistory(editId)
+          .then((res) => setHistoryData(res))
+          .catch(() => {});
+      }
       onSaved(result, editId ? 'edit' : 'create');
     } catch (err) {
       if (axios.isAxiosError(err) && err.response?.status === 409) {
@@ -563,7 +665,11 @@ export default function FloodZoneEditorDrawer({
               <CheckCircle2 size={15} />
               <span>
                 Đã lưu vùng <strong>{saveOutcome.zone.properties.code}</strong> (
-                {formatNumber(saveOutcome.zone.properties.area_ha, 2)} ha).
+                {formatNumber(saveOutcome.zone.properties.area_ha, 2)} ha)
+                {saveOutcome.saved_version_number
+                  ? ` — Đã lưu phiên bản v${saveOutcome.saved_version_number}`
+                  : ''}
+                .
               </span>
             </div>
             {saveOutcome.was_clipped && saveOutcome.clipping_notice && (
@@ -737,6 +843,100 @@ export default function FloodZoneEditorDrawer({
               </div>
             </div>
           )}
+
+          {isEdit && (
+            <div className="zone-editor-compare-box">
+              <div className="zone-editor-compare-header">
+                <span className="zone-editor-compare-title">
+                  <History size={13} />
+                  <span>Đối chiếu ranh giới cũ</span>
+                </span>
+                {historyLoading && <Loader2 size={13} className="spin" />}
+              </div>
+
+              {!historyLoading && historyData && !historyData.has_versions && (
+                <p className="zone-editor-compare-empty">
+                  Vùng này chưa có phiên bản lịch sử cũ nào. Hãy chọn{' '}
+                  <strong>&quot;Lưu phiên bản mới&quot;</strong> bên dưới nếu muốn lưu mốc cũ trước
+                  khi cập nhật.
+                </p>
+              )}
+
+              {!historyLoading && historyData && historyData.has_versions && (
+                <>
+                  <div className="zone-editor-compare-controls">
+                    <select
+                      className="admin-select"
+                      value={compareVersionId}
+                      onChange={(e) => setCompareVersionId(e.target.value)}
+                      aria-label="Chọn mốc phiên bản cũ để đối chiếu"
+                    >
+                      {historyData.items.map((ver) => (
+                        <option key={ver.id} value={ver.id}>
+                          {ver.label} • {formatNumber(ver.area_ha, 2)} ha •{' '}
+                          {ver.max_depth_cm} cm ({formatDateTime(ver.recorded_at)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {selectedCompareVersion && (
+                    <div className="zone-editor-compare-meta">
+                      <label className="flood-impact-toggle">
+                        <input
+                          type="checkbox"
+                          checked={showCompareOnMap}
+                          onChange={(e) => setShowCompareOnMap(e.target.checked)}
+                        />
+                        <span>Hiện viền tím nét đứt mốc này trên bản đồ</span>
+                      </label>
+                      <div className="zone-editor-compare-actions">
+                        <span className="text-muted" style={{ fontSize: '11.5px' }}>
+                          {selectedCompareVersion.change_note || 'Không có ghi chú phiên bản'}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-xs"
+                          onClick={() => {
+                            const ver = selectedCompareVersion;
+                            const vertices = extractExteriorVerticesFromGeoJson(ver.geometry);
+                            const centerCoords = ver.center_point?.coordinates;
+                            const center =
+                              Array.isArray(centerCoords) && centerCoords.length >= 2
+                                ? {
+                                    lat: Number(centerCoords[1].toFixed(6)),
+                                    lng: Number(centerCoords[0].toFixed(6)),
+                                  }
+                                : null;
+                            onChangeDraft(() => ({
+                              boundaryType: ver.boundary_type,
+                              vertices,
+                              isPolygonClosed: vertices.length >= 3,
+                              centerPoint: center,
+                              radiusM:
+                                ver.estimated_radius_m !== null &&
+                                ver.estimated_radius_m !== undefined
+                                  ? String(ver.estimated_radius_m)
+                                  : '200',
+                              isPickingCenter: false,
+                            }));
+                            setMaxDepthCm(String(ver.max_depth_cm));
+                            setAvgDepthCm(
+                              ver.avg_depth_cm !== null && ver.avg_depth_cm !== undefined
+                                ? String(ver.avg_depth_cm)
+                                : ''
+                            );
+                          }}
+                        >
+                          Nạp ranh giới này vào bản nháp
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="zone-editor-section">
@@ -888,6 +1088,61 @@ export default function FloodZoneEditorDrawer({
               </span>
             )}
           </div>
+
+          {isEdit && (
+            <div className="zone-editor-save-mode-box">
+              <label className="zone-editor-label">
+                <GitBranch size={13} /> Chế độ lưu thay đổi
+              </label>
+              <div className="zone-boundary-toggle">
+                <button
+                  type="button"
+                  className={`chip-btn ${saveMode === 'NORMAL' ? 'active' : ''}`}
+                  onClick={() => setSaveMode('NORMAL')}
+                >
+                  <span>Chỉnh sửa thông thường</span>
+                </button>
+                <button
+                  type="button"
+                  className={`chip-btn ${saveMode === 'VERSION' ? 'active' : ''}`}
+                  onClick={() => setSaveMode('VERSION')}
+                >
+                  <History size={13} />
+                  <span>Lưu phiên bản mới</span>
+                </button>
+              </div>
+              <p className="zone-save-mode-hint">
+                {saveMode === 'NORMAL'
+                  ? 'Cập nhật đè trực tiếp dữ liệu hiện tại, không tạo mốc lịch sử mới.'
+                  : 'Lưu mốc lịch sử ranh giới theo thời gian (tự lưu trạng thái trước đó làm v1 nếu chưa có).'}
+              </p>
+
+              {saveMode === 'VERSION' && (
+                <div className="zone-version-fields">
+                  <div className="form-group">
+                    <label htmlFor="fz-ver-recorded">Thời điểm ghi nhận thực tế</label>
+                    <input
+                      id="fz-ver-recorded"
+                      type="datetime-local"
+                      value={versionRecordedAt}
+                      onChange={(e) => setVersionRecordedAt(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="fz-ver-note">Ghi chú phiên bản (tùy chọn)</label>
+                    <input
+                      id="fz-ver-note"
+                      type="text"
+                      maxLength={500}
+                      value={versionChangeNote}
+                      onChange={(e) => setVersionChangeNote(e.target.value)}
+                      placeholder="VD: Nước rút một phần tại ngõ 81..."
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="zone-editor-footer">

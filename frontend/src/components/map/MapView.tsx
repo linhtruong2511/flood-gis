@@ -1,6 +1,5 @@
 import type { Feature, FeatureCollection, GeoJsonProperties, Geometry } from 'geojson';
 import L, { type GeoJSON as LeafletGeoJSON, type LatLng, type Layer, type Path } from 'leaflet';
-import { LocateFixed, Shield } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Circle,
@@ -34,6 +33,7 @@ import {
   ASSIGNED_SCOPE_EDITOR_STYLE,
   ASSIGNED_SCOPE_OUTSIDE_MASK_STYLE,
   ASSIGNED_SCOPE_STYLE,
+  EDITOR_COMPARE_OLD_STYLE,
   FLASH_DIM_STYLE,
   FLASH_PEAK_STYLE,
   FLOODED_BUILDING_POINT_STYLE,
@@ -42,12 +42,14 @@ import {
   FLOODED_POI_STYLE,
   FLOODED_ROAD_POINT_STYLE,
   FLOODED_ROAD_STYLE,
+  HISTORY_COMPARE_CURRENT_STYLE,
   NEARBY_BUFFER_STYLE,
   NEARBY_OBJECT_POINT_STYLE,
   NEARBY_OBJECT_STYLE,
   SEARCH_AREA_STYLE,
   SEARCH_DRAWING_LINE_STYLE,
 } from '../../config/mapStyles';
+import { FLOOD_SEVERITY_STYLES } from '../../config/flood';
 import type {
   AdminUnitOption,
   AffectedAdminUnit,
@@ -59,6 +61,7 @@ import type {
   FloodSearchSpatialMode,
   FloodZoneCollection,
   FloodZoneFeature,
+  FloodZoneHistoryOverlayData,
   FocusedImpactFeature,
   LatLngPoint,
   MapFitBboxTarget,
@@ -558,6 +561,121 @@ function FloodImpactOverlayLayer({ impactOverlay }: FloodImpactOverlayLayerProps
           }}
         />
       )}
+    </Pane>
+  );
+}
+
+function FloodZoneHistoryOverlayLayer({
+  historyOverlay,
+}: {
+  historyOverlay: FloodZoneHistoryOverlayData | null | undefined;
+}) {
+  const versionCollection = useMemo<FeatureCollection<Geometry, GeoJsonProperties> | null>(() => {
+    const geom = historyOverlay?.selectedVersion?.geometry;
+    if (!historyOverlay || !geom) return null;
+    return {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          id: `history-ver-${historyOverlay.selectedVersion.id}`,
+          geometry: geom,
+          properties: {
+            label: historyOverlay.selectedVersion.label,
+            area_ha: historyOverlay.selectedVersion.area_ha,
+            max_depth_cm: historyOverlay.selectedVersion.max_depth_cm,
+          },
+        },
+      ],
+    };
+  }, [historyOverlay]);
+
+  const currentCompareCollection = useMemo<FeatureCollection<Geometry, GeoJsonProperties> | null>(
+    () => {
+      if (
+        !historyOverlay?.showCurrentComparison ||
+        !historyOverlay.currentGeometry
+      ) {
+        return null;
+      }
+      return {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            id: `history-curr-${historyOverlay.zoneId}`,
+            geometry: historyOverlay.currentGeometry,
+            properties: {},
+          },
+        ],
+      };
+    },
+    [historyOverlay]
+  );
+
+  if (!historyOverlay || !versionCollection) {
+    return null;
+  }
+
+  const sevStyle =
+    FLOOD_SEVERITY_STYLES[historyOverlay.selectedVersion.severity_level] ??
+    FLOOD_SEVERITY_STYLES.LIGHT;
+
+  return (
+    <Pane name="flood-zone-history-pane" style={{ zIndex: 448 }}>
+      {currentCompareCollection && (
+        <GeoJSON
+          key={`history-current-outline-${historyOverlay.zoneId}`}
+          data={currentCompareCollection}
+          style={() => HISTORY_COMPARE_CURRENT_STYLE}
+          interactive={false}
+        />
+      )}
+      <GeoJSON
+        key={`history-version-${historyOverlay.zoneId}-${historyOverlay.selectedVersion.id}`}
+        data={versionCollection}
+        style={() => ({
+          color: sevStyle.color,
+          weight: 2.5,
+          fillColor: sevStyle.fillColor,
+          fillOpacity: 0.45,
+        })}
+        interactive={false}
+      />
+    </Pane>
+  );
+}
+
+function ZoneEditorCompareLayer({
+  compareVersion,
+}: {
+  compareVersion: { geometry: Geometry; label: string } | null | undefined;
+}) {
+  const collection = useMemo<FeatureCollection<Geometry, GeoJsonProperties> | null>(() => {
+    if (!compareVersion?.geometry) return null;
+    return {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          id: `editor-compare-${compareVersion.label}`,
+          geometry: compareVersion.geometry,
+          properties: { label: compareVersion.label },
+        },
+      ],
+    };
+  }, [compareVersion]);
+
+  if (!collection) return null;
+
+  return (
+    <Pane name="flood-zone-editor-compare-pane" style={{ zIndex: 452, pointerEvents: 'none' }}>
+      <GeoJSON
+        key={`editor-compare-${compareVersion?.label}`}
+        data={collection}
+        style={() => EDITOR_COMPARE_OLD_STYLE}
+        interactive={false}
+      />
     </Pane>
   );
 }
@@ -1153,6 +1271,8 @@ export interface MapViewProps {
   focusedImpactFeature?: FocusedImpactFeature | null;
   eventsById?: FloodEventLookup;
   impactOverlay?: FloodImpactOverlayData | null;
+  historyOverlay?: FloodZoneHistoryOverlayData | null;
+  editorCompareVersion?: { geometry: Geometry; label: string } | null;
   assignedAdminUnits?: AdminUnitOption[] | null;
   assignedScopeLabel?: string | null;
   fitAssignedScopeSignal?: number;
@@ -1188,11 +1308,11 @@ export default function MapView({
   focusedImpactFeature = null,
   eventsById,
   impactOverlay = null,
+  historyOverlay = null,
+  editorCompareVersion = null,
   assignedAdminUnits = null,
-  assignedScopeLabel = null,
   fitAssignedScopeSignal = 0,
   ensureAssignedScopeVisibleSignal = 0,
-  onFocusAssignedScope,
   searchAreaGeoJson = null,
   spatialMode = 'NONE',
   drawnVertices = [],
@@ -1213,8 +1333,6 @@ export default function MapView({
   onInsertEditorVertex,
   onMoveEditorCenter,
 }: MapViewProps) {
-  const [localFitScopeSignal, setLocalFitScopeSignal] = useState(0);
-
   const floodZoneCollection = useMemo<FloodZoneCollection | null>(
     () => normalizeFloodZoneCollection(floodZones),
     [floodZones]
@@ -1244,6 +1362,14 @@ export default function MapView({
 
   const visibleFloodZoneCollection = useMemo<FloodZoneCollection | null>(() => {
     if (!floodZoneCollection) return null;
+    if (historyOverlay?.selectedVersion?.geometry) {
+      return {
+        type: 'FeatureCollection',
+        features: floodZoneCollection.features.filter(
+          (feature) => feature.id !== historyOverlay.zoneId
+        ),
+      };
+    }
     if (isolatedZoneId === null || isolatedZoneId === undefined) {
       return floodZoneCollection;
     }
@@ -1251,10 +1377,11 @@ export default function MapView({
       type: 'FeatureCollection',
       features: floodZoneCollection.features.filter((feature) => feature.id === isolatedZoneId),
     };
-  }, [floodZoneCollection, isolatedZoneId]);
+  }, [floodZoneCollection, isolatedZoneId, historyOverlay]);
 
   const showEmptyHint =
     (!visibleFloodZoneCollection || visibleFloodZoneCollection.features.length === 0) &&
+    !historyOverlay?.selectedVersion?.geometry &&
     !searchAreaGeoJson &&
     drawnVertices.length === 0 &&
     !selectedPoint &&
@@ -1286,7 +1413,7 @@ export default function MapView({
           searchAreaGeoJson={searchAreaGeoJson}
           assignedScopeCollection={assignedScopeCollection}
           fitCollectionSignal={fitCollectionSignal}
-          fitAssignedScopeSignal={fitAssignedScopeSignal + localFitScopeSignal}
+          fitAssignedScopeSignal={fitAssignedScopeSignal}
           ensureAssignedScopeVisibleSignal={ensureAssignedScopeVisibleSignal}
           fitBboxTarget={fitBboxTarget}
           selectedEventId={selectedEventId}
@@ -1319,6 +1446,8 @@ export default function MapView({
         />
 
         <FloodImpactOverlayLayer impactOverlay={impactOverlay} />
+        <FloodZoneHistoryOverlayLayer historyOverlay={historyOverlay} />
+        <ZoneEditorCompareLayer compareVersion={editorCompareVersion} />
         <FocusedFeatureFlashLayer focusedImpactFeature={focusedImpactFeature} />
         {zoneEditorDraft && (
           <ZoneEditorMapLayer

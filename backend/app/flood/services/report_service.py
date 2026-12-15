@@ -7,7 +7,7 @@ import json
 from typing import Any
 
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Max, Q
+from django.db.models import Max, Prefetch, Q
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
@@ -21,7 +21,14 @@ from core.utils import (
     parse_pagination_params,
 )
 from flood.audit import record_audit_log
-from flood.models import AuditLog, FinalizedReport, FloodEvent, FloodZone
+from flood.models import (
+    AuditLog,
+    FinalizedReport,
+    FloodEvent,
+    FloodZone,
+    FloodZoneVersion,
+)
+from flood.services.zone_service import resolve_zone_peak_snapshot
 from users.models import User
 from users.services import get_user_allowed_commune_gids
 
@@ -1362,6 +1369,241 @@ def _compute_monthly_trend(
     }
 
 
+def compute_peak_vs_current_overview(
+    *,
+    zone_ids: list[int],
+    scope_commune_ids: list[int] | None,
+) -> dict[str, Any]:
+    """
+    Tổng hợp tổng quan vùng ngập theo 2 thời điểm: Đỉnh lũ (Phương án 2A từ các version + hiện tại)
+    và Hiện tại (lấy từ bảng flood_zones).
+    """
+    if not zone_ids:
+        return {
+            "total_zones": 0,
+            "zones_with_versions_count": 0,
+            "zones_changed_from_peak_count": 0,
+            "active_zones_count": 0,
+            "receded_zones_count": 0,
+            "peak_total_area_ha": 0.0,
+            "current_total_area_ha": 0.0,
+            "area_change_ha": 0.0,
+            "area_change_pct": 0.0,
+            "peak_max_depth_cm": 0,
+            "current_max_depth_cm": 0,
+            "rows": [],
+        }
+
+    zones = list(
+        FloodZone.objects.filter(id__in=zone_ids)
+        .select_related("flood_event")
+        .prefetch_related(
+            Prefetch(
+                "versions",
+                queryset=FloodZoneVersion.objects.order_by("version_number", "id"),
+            )
+        )
+        .order_by("id")
+    )
+    if not zones:
+        return {
+            "total_zones": 0,
+            "zones_with_versions_count": 0,
+            "zones_changed_from_peak_count": 0,
+            "active_zones_count": 0,
+            "receded_zones_count": 0,
+            "peak_total_area_ha": 0.0,
+            "current_total_area_ha": 0.0,
+            "area_change_ha": 0.0,
+            "area_change_pct": 0.0,
+            "peak_max_depth_cm": 0,
+            "current_max_depth_cm": 0,
+            "rows": [],
+        }
+
+    resolved_items: list[tuple[FloodZone, list[FloodZoneVersion], dict[str, Any]]] = []
+    peak_wkt_ids: list[int] = []
+    peak_wkts: list[str] = []
+
+    for zone in zones:
+        versions = list(zone.versions.all())
+        peak = resolve_zone_peak_snapshot(zone, versions)
+        resolved_items.append((zone, versions, peak))
+        if peak.get("geom") is not None:
+            peak_wkt_ids.append(zone.id)
+            peak_wkts.append(peak["geom"].wkt)
+
+    scoped_area_by_zone: dict[int, tuple[float, float]] = {}
+    peak_union_area_ha = 0.0
+    current_union_area_ha = 0.0
+
+    with connection.cursor() as cursor:
+        if scope_commune_ids is not None:
+            cursor.execute(
+                """
+                WITH scope_geom AS (
+                    SELECT ST_UnaryUnion(
+                        ST_Collect(ST_MakeValid(ST_Transform(ab.geom, 3405)))
+                    ) AS geom_3405
+                    FROM administrative_boundary ab
+                    WHERE ab.gid = ANY(%s) AND ab.geom IS NOT NULL
+                ),
+                peak_input AS (
+                    SELECT
+                        t.zone_id,
+                        ST_Intersection(
+                            ST_MakeValid(ST_Transform(ST_GeomFromText(t.peak_wkt, 4326), 3405)),
+                            (SELECT geom_3405 FROM scope_geom)
+                        ) AS peak_3405
+                    FROM UNNEST(%s::bigint[], %s::text[]) AS t(zone_id, peak_wkt)
+                ),
+                curr_input AS (
+                    SELECT
+                        fz.id AS zone_id,
+                        ST_Intersection(
+                            ST_MakeValid(ST_Transform(fz.geom, 3405)),
+                            (SELECT geom_3405 FROM scope_geom)
+                        ) AS curr_3405
+                    FROM flood_zones fz
+                    WHERE fz.id = ANY(%s)
+                ),
+                per_zone AS (
+                    SELECT
+                        c.zone_id,
+                        COALESCE(ST_Area(p.peak_3405), 0) / 10000.0 AS peak_ha,
+                        COALESCE(ST_Area(c.curr_3405), 0) / 10000.0 AS curr_ha
+                    FROM curr_input c
+                    LEFT JOIN peak_input p ON p.zone_id = c.zone_id
+                ),
+                unions AS (
+                    SELECT
+                        COALESCE(ST_Area((SELECT ST_UnaryUnion(ST_Collect(peak_3405)) FROM peak_input)), 0) / 10000.0 AS peak_union_ha,
+                        COALESCE(ST_Area((SELECT ST_UnaryUnion(ST_Collect(curr_3405)) FROM curr_input)), 0) / 10000.0 AS curr_union_ha
+                )
+                SELECT pz.zone_id, pz.peak_ha, pz.curr_ha, u.peak_union_ha, u.curr_union_ha
+                FROM per_zone pz, unions u
+                """,
+                [scope_commune_ids, peak_wkt_ids, peak_wkts, zone_ids],
+            )
+            for row in cursor.fetchall():
+                scoped_area_by_zone[int(row[0])] = (float(row[1] or 0.0), float(row[2] or 0.0))
+                peak_union_area_ha = float(row[3] or 0.0)
+                current_union_area_ha = float(row[4] or 0.0)
+        else:
+            cursor.execute(
+                """
+                WITH peak_input AS (
+                    SELECT
+                        t.zone_id,
+                        ST_MakeValid(ST_Transform(ST_GeomFromText(t.peak_wkt, 4326), 3405)) AS peak_3405
+                    FROM UNNEST(%s::bigint[], %s::text[]) AS t(zone_id, peak_wkt)
+                ),
+                curr_input AS (
+                    SELECT
+                        fz.id AS zone_id,
+                        ST_MakeValid(ST_Transform(fz.geom, 3405)) AS curr_3405
+                    FROM flood_zones fz
+                    WHERE fz.id = ANY(%s)
+                )
+                SELECT
+                    COALESCE(ST_Area((SELECT ST_UnaryUnion(ST_Collect(peak_3405)) FROM peak_input)), 0) / 10000.0,
+                    COALESCE(ST_Area((SELECT ST_UnaryUnion(ST_Collect(curr_3405)) FROM curr_input)), 0) / 10000.0
+                """,
+                [peak_wkt_ids, peak_wkts, zone_ids],
+            )
+            row = cursor.fetchone()
+            if row:
+                peak_union_area_ha = float(row[0] or 0.0)
+                current_union_area_ha = float(row[1] or 0.0)
+
+    comparison_rows: list[dict[str, Any]] = []
+    zones_with_versions_count = 0
+    zones_changed_from_peak_count = 0
+    active_zones_count = 0
+    receded_zones_count = 0
+    peak_max_depth_cm = 0
+    current_max_depth_cm = 0
+
+    for zone, versions, peak in resolved_items:
+        has_versions = len(versions) > 0
+        if has_versions:
+            zones_with_versions_count += 1
+        if zone.ended_at is None:
+            active_zones_count += 1
+        else:
+            receded_zones_count += 1
+
+        if zone.id in scoped_area_by_zone:
+            p_area, c_area = scoped_area_by_zone[zone.id]
+        else:
+            p_area = float(peak["area_ha"])
+            c_area = float(zone.area_ha)
+
+        p_area = round(p_area, 4)
+        c_area = round(c_area, 4)
+        p_depth = int(peak["max_depth_cm"])
+        c_depth = int(zone.max_depth_cm)
+        peak_max_depth_cm = max(peak_max_depth_cm, p_depth)
+        current_max_depth_cm = max(current_max_depth_cm, c_depth)
+
+        is_same_as_current = bool(peak.get("is_same_as_current"))
+        if not is_same_as_current:
+            zones_changed_from_peak_count += 1
+
+        area_change_ha = round(c_area - p_area, 4)
+        area_change_pct = round(((c_area - p_area) / p_area) * 100.0, 2) if p_area > 0 else 0.0
+        current_dt = zone.updated_at or zone.created_at or zone.started_at
+        peak_dt = peak.get("recorded_at")
+
+        comparison_rows.append(
+            {
+                "zone_id": zone.id,
+                "code": zone.code,
+                "flood_event_name": (
+                    zone.flood_event.name if zone.flood_event else "Vùng ngập độc lập"
+                ),
+                "has_versions": has_versions,
+                "version_count": len(versions),
+                "is_active": zone.ended_at is None,
+                "peak_label": peak["label"],
+                "peak_recorded_at": peak_dt.isoformat() if peak_dt else None,
+                "peak_area_ha": p_area,
+                "peak_max_depth_cm": p_depth,
+                "peak_severity_level": peak["severity_level"],
+                "current_recorded_at": current_dt.isoformat() if current_dt else None,
+                "current_area_ha": c_area,
+                "current_max_depth_cm": c_depth,
+                "current_severity_level": zone.severity_level,
+                "area_change_ha": area_change_ha,
+                "area_change_pct": area_change_pct,
+                "depth_change_cm": c_depth - p_depth,
+                "is_same_as_current": is_same_as_current,
+            }
+        )
+
+    comparison_rows.sort(key=lambda item: (-item["peak_area_ha"], item["code"]))
+
+    peak_total = round(peak_union_area_ha, 4)
+    current_total = round(current_union_area_ha, 4)
+    total_change = round(current_total - peak_total, 4)
+    total_change_pct = round(((current_total - peak_total) / peak_total) * 100.0, 2) if peak_total > 0 else 0.0
+
+    return {
+        "total_zones": len(zones),
+        "zones_with_versions_count": zones_with_versions_count,
+        "zones_changed_from_peak_count": zones_changed_from_peak_count,
+        "active_zones_count": active_zones_count,
+        "receded_zones_count": receded_zones_count,
+        "peak_total_area_ha": peak_total,
+        "current_total_area_ha": current_total,
+        "area_change_ha": total_change,
+        "area_change_pct": total_change_pct,
+        "peak_max_depth_cm": peak_max_depth_cm,
+        "current_max_depth_cm": current_max_depth_cm,
+        "rows": comparison_rows,
+    }
+
+
 def generate_flood_report(
     *,
     user: User,
@@ -1387,6 +1629,10 @@ def generate_flood_report(
             "empty_message": "Không có dữ liệu ngập trong kỳ đã chọn.",
             "summary": {},
             "rows": [],
+            "peak_overview": compute_peak_vs_current_overview(
+                zone_ids=[],
+                scope_commune_ids=validated["scope_commune_ids"],
+            ),
             "notice": None,
         }
 
@@ -1426,8 +1672,17 @@ def generate_flood_report(
             "empty_message": "Không có dữ liệu ngập trong kỳ đã chọn.",
             "summary": {},
             "rows": [],
+            "peak_overview": compute_peak_vs_current_overview(
+                zone_ids=[],
+                scope_commune_ids=validated["scope_commune_ids"],
+            ),
             "notice": None,
         }
+
+    peak_overview = compute_peak_vs_current_overview(
+        zone_ids=zone_ids,
+        scope_commune_ids=validated["scope_commune_ids"],
+    )
 
     return {
         **base_meta,
@@ -1435,6 +1690,7 @@ def generate_flood_report(
         "empty_message": None,
         "summary": computed.get("summary") or {},
         "rows": computed.get("rows") or [],
+        "peak_overview": peak_overview,
         "notice": computed.get("notice"),
     }
 
@@ -1493,6 +1749,7 @@ def finalize_flood_report(
                     "generated_at": report_data["generated_at"],
                     "summary": report_data["summary"],
                     "rows": report_data["rows"],
+                    "peak_overview": report_data.get("peak_overview"),
                     "notice": report_data.get("notice"),
                 }
 

@@ -234,7 +234,14 @@ export default function AdministrativeReportPreview({
   chartSvgRef,
 }: AdministrativeReportPreviewProps) {
   const snapshot = report.result_snapshot;
-  const { report_type: reportType, parameters_display: params, summary, rows, notice } = snapshot;
+  const {
+    report_type: reportType,
+    parameters_display: params,
+    summary,
+    rows,
+    peak_overview: peakOverview,
+    notice,
+  } = snapshot;
 
   const recipientLines = documentData.recipient_to
     .split(/\r?\n/)
@@ -593,13 +600,72 @@ export default function AdministrativeReportPreview({
 
             {notice && <p className="nd30-table-note">Ghi chú số liệu: {notice}</p>}
 
-            {/* Ảnh bản đồ đính kèm (từ render-map/ 300 DPI) */}
+            {peakOverview && peakOverview.rows && peakOverview.rows.length > 0 && (
+              <div className="nd30-peak-section">
+                <p className="nd30-paragraph" style={{ fontWeight: 700, textIndent: 0, marginTop: '10pt' }}>
+                  Tổng quan vùng ngập: Đối chiếu thời điểm Đỉnh lũ và Hiện tại
+                </p>
+                <p className="nd30-paragraph">
+                  Tổng số {peakOverview.total_zones} vùng ngập ({peakOverview.active_zones_count}{' '}
+                  đang ngập, {peakOverview.receded_zones_count} đã rút): tổng diện tích ngập gộp tại
+                  thời điểm Đỉnh lũ đạt{' '}
+                  <strong>{formatNumber(peakOverview.peak_total_area_ha, 2)} ha</strong> (độ sâu
+                  lớn nhất {peakOverview.peak_max_depth_cm} cm); tại thời điểm Hiện tại còn{' '}
+                  <strong>{formatNumber(peakOverview.current_total_area_ha, 2)} ha</strong> (độ sâu
+                  lớn nhất {peakOverview.current_max_depth_cm} cm, biến động{' '}
+                  {peakOverview.area_change_ha > 0 ? '+' : ''}
+                  {formatNumber(peakOverview.area_change_ha, 2)} ha /{' '}
+                  {peakOverview.area_change_pct > 0 ? '+' : ''}
+                  {formatNumber(peakOverview.area_change_pct, 1)}%).
+                </p>
+
+                <table className="nd30-data-table">
+                  <thead>
+                    <tr>
+                      <th className="center">STT</th>
+                      <th>Mã vùng</th>
+                      <th>Đợt ngập</th>
+                      <th className="num">Đỉnh lũ (ha / cm)</th>
+                      <th className="num">Hiện tại (ha / cm)</th>
+                      <th className="num">Thay đổi DT</th>
+                      <th className="center">Trạng thái</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {peakOverview.rows.map((pr, idx) => (
+                      <tr key={pr.zone_id}>
+                        <td className="center">{idx + 1}</td>
+                        <td>
+                          <strong>{pr.code}</strong>
+                        </td>
+                        <td>{pr.flood_event_name}</td>
+                        <td className="num">
+                          {formatNumber(pr.peak_area_ha, 2)} / {pr.peak_max_depth_cm}
+                        </td>
+                        <td className="num">
+                          {formatNumber(pr.current_area_ha, 2)} / {pr.current_max_depth_cm}
+                        </td>
+                        <td className="num">
+                          {pr.area_change_ha > 0 ? '+' : ''}
+                          {formatNumber(pr.area_change_ha, 2)} ha (
+                          {pr.area_change_pct > 0 ? '+' : ''}
+                          {formatNumber(pr.area_change_pct, 1)}%)
+                        </td>
+                        <td className="center">{pr.is_active ? 'Đang ngập' : 'Đã rút'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Ảnh bản đồ đính kèm (từ render-map/ 300 DPI: Đỉnh lũ & Hiện trạng) */}
             {documentData.include_map && (
               <div className="nd30-map-figure">
                 {mapLoading ? (
                   <div className="nd30-map-status">
                     <Loader2 size={18} className="spin" />
-                    <span>Đang kết xuất ảnh bản đồ hiện trạng 300 DPI...</span>
+                    <span>Đang kết xuất ảnh bản đồ đỉnh lũ và hiện trạng 300 DPI...</span>
                   </div>
                 ) : mapError ? (
                   <div className="nd30-map-status nd30-map-status-error">
@@ -607,17 +673,34 @@ export default function AdministrativeReportPreview({
                     <span>{mapError}</span>
                   </div>
                 ) : mapResult?.image_data_url ? (
-                  <figure style={{ margin: 0 }}>
-                    <img
-                      className="nd30-map-image"
-                      src={mapResult.image_data_url}
-                      alt={`Bản đồ hiện trạng vùng ngập báo cáo ${report.code}`}
-                    />
-                    <figcaption className="nd30-figure-caption">
-                      Hình: Bản đồ hiện trạng ngập lụt
-                      {mapResult.scale_text ? ` (Tỷ lệ ${mapResult.scale_text})` : ''}
-                    </figcaption>
-                  </figure>
+                  <>
+                    {mapResult.peak_map?.image_data_url && (
+                      <figure style={{ margin: '0 0 12pt' }}>
+                        <img
+                          className="nd30-map-image"
+                          src={mapResult.peak_map.image_data_url}
+                          alt={`Bản đồ thời điểm đỉnh lũ báo cáo ${report.code}`}
+                        />
+                        <figcaption className="nd30-figure-caption">
+                          Hình: Bản đồ ngập lụt thời điểm đỉnh lũ
+                          {mapResult.peak_map.scale_text
+                            ? ` (Tỷ lệ ${mapResult.peak_map.scale_text})`
+                            : ''}
+                        </figcaption>
+                      </figure>
+                    )}
+                    <figure style={{ margin: 0 }}>
+                      <img
+                        className="nd30-map-image"
+                        src={mapResult.image_data_url}
+                        alt={`Bản đồ hiện trạng vùng ngập báo cáo ${report.code}`}
+                      />
+                      <figcaption className="nd30-figure-caption">
+                        Hình: Bản đồ hiện trạng ngập lụt
+                        {mapResult.scale_text ? ` (Tỷ lệ ${mapResult.scale_text})` : ''}
+                      </figcaption>
+                    </figure>
+                  </>
                 ) : (
                   <div className="nd30-map-status">
                     <MapPin size={16} />

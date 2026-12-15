@@ -143,3 +143,21 @@ export const ASSIGNED_SCOPE_OUTSIDE_MASK_STYLE: PathOptions = {
   fillOpacity: 0.24,
   fillRule: 'evenodd',
 };
+
+export const HISTORY_COMPARE_CURRENT_STYLE: PathOptions = {
+  color: '#0f172a',
+  weight: 2.2,
+  dashArray: '6 5',
+  opacity: 0.9,
+  fillColor: '#94a3b8',
+  fillOpacity: 0.08,
+};
+
+export const EDITOR_COMPARE_OLD_STYLE: PathOptions = {
+  color: '#7c3aed',
+  weight: 2.5,
+  dashArray: '7 5',
+  opacity: 0.92,
+  fillColor: '#a78bfa',
+  fillOpacity: 0.16,
+};

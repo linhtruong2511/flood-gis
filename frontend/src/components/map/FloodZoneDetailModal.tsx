@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Download,
   Droplets,
+  History,
   Landmark,
   Loader2,
   MapPin,
@@ -56,6 +57,7 @@ export interface FloodZoneDetailModalProps {
   isHidden?: boolean;
   onClose: () => void;
   onOpenAffectedArea?: (zoneId: number, zoneCode?: string) => void;
+  onOpenHistory?: (zoneId: number, zoneCode?: string) => void;
   onEditZone?: (zoneDetail: FloodZoneDetail) => void;
   autoOpenExportSignal?: number;
   initialExportScope?: ZoneDetailExportScope;
@@ -70,6 +72,7 @@ export default function FloodZoneDetailModal({
   isHidden = false,
   onClose,
   onOpenAffectedArea,
+  onOpenHistory,
   onEditZone,
   autoOpenExportSignal = 0,
   initialExportScope = 'all',
@@ -343,6 +346,17 @@ export default function FloodZoneDetailModal({
               <Download size={14} />
               <span>Xuất dữ liệu</span>
             </button>
+            {onOpenHistory && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => onOpenHistory(zoneId, props?.code)}
+                title="Ẩn hộp thoại và xem lịch sử thay đổi ranh giới theo thời gian"
+              >
+                <History size={14} />
+                <span>Lịch sử ranh giới</span>
+              </button>
+            )}
             {onOpenAffectedArea && (
               <button
                 type="button"

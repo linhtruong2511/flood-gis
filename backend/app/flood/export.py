@@ -1778,6 +1778,61 @@ def export_flood_report_csv(
             ]
         )
 
+    peak_overview = report_payload.get("peak_overview")
+    if isinstance(peak_overview, dict) and peak_overview.get("rows"):
+        csv_rows.extend(
+            [
+                [],
+                ["TỔNG QUAN VÙNG NGẬP: ĐỈNH LŨ VÀ HIỆN TẠI", ""],
+                [
+                    "Tổng diện tích Đỉnh lũ (đã gộp, ha)",
+                    peak_overview.get("peak_total_area_ha", 0),
+                ],
+                [
+                    "Tổng diện tích Hiện tại (đã gộp, ha)",
+                    peak_overview.get("current_total_area_ha", 0),
+                ],
+                [
+                    "Chênh lệch diện tích (ha)",
+                    peak_overview.get("area_change_ha", 0),
+                ],
+                [
+                    "Độ sâu max Đỉnh lũ / Hiện tại (cm)",
+                    f"{peak_overview.get('peak_max_depth_cm', 0)} / {peak_overview.get('current_max_depth_cm', 0)}",
+                ],
+                [],
+                [
+                    "Mã vùng ngập",
+                    "Đợt ngập",
+                    "Mốc Đỉnh lũ",
+                    "Thời điểm Đỉnh lũ",
+                    "DT Đỉnh lũ (ha)",
+                    "Độ sâu max Đỉnh lũ (cm)",
+                    "DT Hiện tại (ha)",
+                    "Độ sâu max Hiện tại (cm)",
+                    "Thay đổi DT (ha)",
+                    "Thay đổi (%)",
+                    "Trạng thái",
+                ],
+            ]
+        )
+        for pr in peak_overview.get("rows") or []:
+            csv_rows.append(
+                [
+                    pr.get("code") or "",
+                    pr.get("flood_event_name") or "",
+                    pr.get("peak_label") or "",
+                    _format_dt_display(pr.get("peak_recorded_at")) or "—",
+                    pr.get("peak_area_ha"),
+                    pr.get("peak_max_depth_cm"),
+                    pr.get("current_area_ha"),
+                    pr.get("current_max_depth_cm"),
+                    pr.get("area_change_ha"),
+                    pr.get("area_change_pct"),
+                    "Đang ngập" if pr.get("is_active") else "Đã rút",
+                ]
+            )
+
     csv_bytes = write_csv_bytes(csv_rows[0], csv_rows[1:])
     timestamp = timezone.localtime(timezone.now()).strftime("%Y%m%d_%H%M%S")
     if finalized_meta and finalized_meta.get("code"):

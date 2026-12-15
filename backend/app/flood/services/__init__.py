@@ -22,7 +22,7 @@ from .report_document_service import (
     normalize_map_options,
     save_report_document_draft,
 )
-from .report_map_service import render_report_map
+from .report_map_service import render_report_map, render_report_maps_bundle
 from .report_service import (
     ADMIN_LEVEL_LABELS,
     REPORT_TYPE_LABELS,
@@ -49,8 +49,11 @@ from .zone_service import (
     cancel_flood_zone,
     compute_affected_communes_for_geom,
     generate_unique_flood_zone_code,
+    get_flood_zone_history,
     get_flood_zones_queryset,
     list_managed_flood_zones,
+    pick_peak_zone_candidate,
+    resolve_zone_peak_snapshot,
     restore_flood_zone,
     save_or_update_flood_zone,
     upload_flood_zone_photo,
@@ -84,6 +87,7 @@ __all__ = [
     "get_basemap_cache_version",
     "get_finalized_report_for_user",
     "get_flood_events_queryset",
+    "get_flood_zone_history",
     "get_flood_zone_spatial_impact",
     "get_flood_zones_queryset",
     "get_report_document_editor_context",
@@ -94,7 +98,10 @@ __all__ = [
     "mark_all_notifications_read",
     "mark_notification_read",
     "normalize_map_options",
+    "pick_peak_zone_candidate",
     "render_report_map",
+    "render_report_maps_bundle",
+    "resolve_zone_peak_snapshot",
     "restore_flood_zone",
     "save_or_update_flood_zone",
     "save_report_document_draft",

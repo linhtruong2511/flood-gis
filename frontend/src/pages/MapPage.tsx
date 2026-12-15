@@ -9,6 +9,7 @@ import FloodZoneDetailModal from '../components/map/FloodZoneDetailModal';
 import FloodZoneEditorDrawer, {
   type ZoneEditorDraftState,
 } from '../components/map/FloodZoneEditorDrawer';
+import FloodZoneHistoryPanel from '../components/map/FloodZoneHistoryPanel';
 import LayerControlPanel from '../components/map/LayerControlPanel';
 import MapView from '../components/map/MapView';
 import SearchResultsBottomPanel from '../components/map/SearchResultsBottomPanel';
@@ -34,6 +35,7 @@ import type {
   FloodZoneCollection,
   FloodZoneDetail,
   FloodZoneFeature,
+  FloodZoneHistoryOverlayData,
   FloodZoneSearchAdminSummary,
   FloodZoneSearchEventSummary,
   FloodZoneSearchItem,
@@ -114,8 +116,13 @@ export default function MapPage() {
 
   const [detailZoneId, setDetailZoneId] = useState<number | null>(null);
   const [detailZoneCode, setDetailZoneCode] = useState<string | undefined>(undefined);
-  const [zoneWorkflowMode, setZoneWorkflowMode] = useState<'detail' | 'affected'>('detail');
+  const [zoneWorkflowMode, setZoneWorkflowMode] = useState<'detail' | 'affected' | 'history'>('detail');
   const [impactOverlay, setImpactOverlay] = useState<FloodImpactOverlayData | null>(null);
+  const [historyOverlay, setHistoryOverlay] = useState<FloodZoneHistoryOverlayData | null>(null);
+  const [editorCompareVersion, setEditorCompareVersion] = useState<{
+    geometry: Geometry;
+    label: string;
+  } | null>(null);
   const [focusedImpactFeature, setFocusedImpactFeature] = useState<FocusedImpactFeature | null>(
     null
   );
@@ -323,6 +330,7 @@ export default function MapPage() {
     setDetailZoneCode(undefined);
     setZoneWorkflowMode('detail');
     setImpactOverlay(null);
+    setHistoryOverlay(null);
     setFocusedImpactFeature(null);
     setRestoredAffectedBufferM(0);
     setRestoredExportScope('all');
@@ -785,6 +793,8 @@ export default function MapPage() {
     setDetailZoneId(null);
     setZoneWorkflowMode('detail');
     setImpactOverlay(null);
+    setHistoryOverlay(null);
+    setEditorCompareVersion(null);
     setFocusedImpactFeature(null);
     setEditingZoneDetail(null);
     setZoneEditorDraft(INITIAL_ZONE_EDITOR_DRAFT);
@@ -798,6 +808,8 @@ export default function MapPage() {
     setDetailZoneId(null);
     setZoneWorkflowMode('detail');
     setImpactOverlay(null);
+    setHistoryOverlay(null);
+    setEditorCompareVersion(null);
     setFocusedImpactFeature(null);
     setEditingZoneDetail(zoneDetail);
     setZoneEditorOpen(true);
@@ -949,6 +961,7 @@ export default function MapPage() {
     (zoneId: number) => {
       if (detailZoneId !== zoneId) {
         setImpactOverlay(null);
+        setHistoryOverlay(null);
         setFocusedImpactFeature(null);
         const matchedZone = displayedFloodZones?.features?.find((f) => f.id === zoneId);
         setDetailZoneCode(matchedZone?.properties?.code);
@@ -964,14 +977,27 @@ export default function MapPage() {
     if (zoneCode) {
       setDetailZoneCode(zoneCode);
     }
+    setHistoryOverlay(null);
     setFocusedImpactFeature(null);
     setZoneWorkflowMode('affected');
+    setBottomPanelCollapsed(true);
+  }, []);
+
+  const handleOpenZoneHistory = useCallback((zoneId: number, zoneCode?: string) => {
+    setDetailZoneId(zoneId);
+    if (zoneCode) {
+      setDetailZoneCode(zoneCode);
+    }
+    setImpactOverlay(null);
+    setFocusedImpactFeature(null);
+    setZoneWorkflowMode('history');
     setBottomPanelCollapsed(true);
   }, []);
 
   const handleBackToZoneDetail = useCallback(() => {
     setZoneWorkflowMode('detail');
     setImpactOverlay(null);
+    setHistoryOverlay(null);
     setFocusedImpactFeature(null);
   }, []);
 
@@ -981,6 +1007,10 @@ export default function MapPage() {
 
   const handleImpactOverlayChange = useCallback((overlay: FloodImpactOverlayData | null) => {
     setImpactOverlay(overlay);
+  }, []);
+
+  const handleHistoryOverlayChange = useCallback((overlay: FloodZoneHistoryOverlayData | null) => {
+    setHistoryOverlay(overlay);
   }, []);
 
   const handleOpenSearchExport = useCallback(() => {
@@ -1064,6 +1094,8 @@ export default function MapPage() {
   }, [bottomPanelData, bottomPanelTab]);
 
   const affectedPanelZoneId = zoneWorkflowMode === 'affected' ? detailZoneId : null;
+  const historyPanelZoneId = zoneWorkflowMode === 'history' ? detailZoneId : null;
+  const activeIsolatedZoneId = affectedPanelZoneId ?? historyPanelZoneId;
 
   const activeDrawMode: 'NONE' | 'POLYGON' | 'POINT' = useMemo(() => {
     if (zoneEditorOpen) {
@@ -1157,10 +1189,12 @@ export default function MapPage() {
               floodZones={displayedFloodZones}
               selectedEventId={mapHighlightedEventId}
               focusedZone={focusedZone}
-              isolatedZoneId={affectedPanelZoneId}
+              isolatedZoneId={activeIsolatedZoneId}
               focusedImpactFeature={focusedImpactFeature}
               eventsById={eventsById}
               impactOverlay={impactOverlay}
+              historyOverlay={historyOverlay}
+              editorCompareVersion={zoneEditorOpen ? editorCompareVersion : null}
               assignedAdminUnits={isOfficer ? assignedBoundaries : null}
               assignedScopeLabel={isOfficer ? assignedScopeLabel : null}
               fitAssignedScopeSignal={fitAssignedScopeSignal}
@@ -1175,7 +1209,7 @@ export default function MapPage() {
               activeDrawMode={activeDrawMode}
               fitCollectionSignal={fitCollectionSignal}
               fitBboxTarget={fitBboxTarget}
-              layoutSignal={`${sidebarOpen}-${affectedPanelZoneId ?? 'closed'}-${zoneEditorOpen}-${bottomPanelOpen}-${bottomPanelCollapsed}`}
+              layoutSignal={`${sidebarOpen}-${activeIsolatedZoneId ?? 'closed'}-${zoneEditorOpen}-${bottomPanelOpen}-${bottomPanelCollapsed}`}
               onAddPolygonVertex={handleAddPolygonVertex}
               onFinishPolygon={handleFinishPolygon}
               onPickPoint={handlePickPoint}
@@ -1198,9 +1232,11 @@ export default function MapPage() {
                 assignedScopeLabel={assignedScopeLabel}
                 onFocusAssignedScope={handleFocusAssignedScope}
                 onChangeDraft={setZoneEditorDraft}
+                onCompareVersionChange={setEditorCompareVersion}
                 onClose={() => {
                   setZoneEditorOpen(false);
                   setEditingZoneDetail(null);
+                  setEditorCompareVersion(null);
                   setZoneEditorDraft(INITIAL_ZONE_EDITOR_DRAFT);
                 }}
                 onSaved={handleZoneEditorSaved}
@@ -1235,6 +1271,16 @@ export default function MapPage() {
                 }
               />
             )}
+
+            {historyPanelZoneId !== null && !zoneEditorOpen && (
+              <FloodZoneHistoryPanel
+                zoneId={historyPanelZoneId}
+                zoneCode={detailZoneCode}
+                onBackToDetail={handleBackToZoneDetail}
+                onClose={handleCloseZoneDetail}
+                onHistoryOverlayChange={handleHistoryOverlayChange}
+              />
+            )}
           </div>
 
           <SearchResultsBottomPanel
@@ -1266,9 +1312,10 @@ export default function MapPage() {
 
       <FloodZoneDetailModal
         zoneId={detailZoneId}
-        isHidden={zoneWorkflowMode === 'affected'}
+        isHidden={zoneWorkflowMode === 'affected' || zoneWorkflowMode === 'history'}
         onClose={handleCloseZoneDetail}
         onOpenAffectedArea={handleOpenAffectedArea}
+        onOpenHistory={handleOpenZoneHistory}
         onEditZone={canManageZones ? handleOpenEditZone : undefined}
         autoOpenExportSignal={autoOpenZoneExportSignal}
         initialExportScope={restoredExportScope}

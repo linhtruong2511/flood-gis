@@ -699,6 +699,7 @@ export default function ReportsPage() {
               parametersDisplay={previewReport.parameters_display}
               summary={previewReport.summary}
               rows={previewReport.rows}
+              peakOverview={previewReport.peak_overview}
               notice={previewReport.notice}
             />
           )}
@@ -935,6 +936,7 @@ export default function ReportsPage() {
                 parametersDisplay={selectedFinalized.result_snapshot.parameters_display}
                 summary={selectedFinalized.result_snapshot.summary}
                 rows={selectedFinalized.result_snapshot.rows}
+                peakOverview={selectedFinalized.result_snapshot.peak_overview}
                 notice={selectedFinalized.result_snapshot.notice}
                 finalizedMeta={{
                   code: selectedFinalized.code,

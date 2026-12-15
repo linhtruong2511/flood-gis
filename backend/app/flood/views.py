@@ -61,6 +61,7 @@ from .services import (
     generate_flood_report,
     get_finalized_report_for_user,
     get_flood_events_queryset,
+    get_flood_zone_history,
     get_flood_zone_spatial_impact,
     get_flood_zones_queryset,
     get_report_document_editor_context,
@@ -71,6 +72,7 @@ from .services import (
     mark_all_notifications_read,
     mark_notification_read,
     render_report_map,
+    render_report_maps_bundle,
     restore_flood_zone,
     save_or_update_flood_zone,
     save_report_document_draft,
@@ -92,6 +94,7 @@ def _build_zone_save_response(
             "zone": FloodZoneDetailSerializer(
                 outcome["zone"], context=serializer_context
             ).data,
+            "saved_version_number": outcome.get("saved_version_number"),
             "affected_admin_units": outcome["affected_admin_units"],
             "was_clipped": outcome["was_clipped"],
             "clipping_notice": outcome["clipping_notice"],
@@ -241,7 +244,7 @@ class FloodZoneView(ModelViewSet):
         return super().get_serializer_class()
 
     def get_permissions(self):
-        if self.action in ("list", "retrieve", "impact", "search"):
+        if self.action in ("list", "retrieve", "impact", "history", "search"):
             return [AllowAny()]
         if self.action in ("export_search", "export_detail"):
             return [IsAuthenticated()]
@@ -399,6 +402,12 @@ class FloodZoneView(ModelViewSet):
             buffer_m=buffer_m,
         )
         return Response(impact_data)
+
+    @action(detail=True, methods=["get"], url_path="history")
+    def history(self, request, pk=None):
+        """Trả về lịch sử các phiên bản ranh giới của 1 vùng ngập theo thời gian."""
+        zone = self.get_object()
+        return Response(get_flood_zone_history(zone), status=status.HTTP_200_OK)
 
 
 class AuditLogViewSet(ReadOnlyModelViewSet):
@@ -583,6 +592,7 @@ class FloodReportViewSet(ViewSet):
             "parameters_display": snapshot.get("parameters_display") or {},
             "summary": snapshot.get("summary") or {},
             "rows": snapshot.get("rows") or [],
+            "peak_overview": snapshot.get("peak_overview"),
         }
         finalized_meta = {
             "code": report.code,
@@ -687,7 +697,7 @@ class FloodReportViewSet(ViewSet):
         serializer = ReportMapRenderSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         opts = serializer.validated_data
-        rendered = render_report_map(
+        bundle = render_report_maps_bundle(
             report,
             show_water=opts["show_water"],
             show_roads=opts["show_roads"],
@@ -695,13 +705,22 @@ class FloodReportViewSet(ViewSet):
             show_zone_labels=opts["show_zone_labels"],
             map_title=opts.get("map_title"),
         )
+        current_rendered = bundle["current"]
+        peak_rendered = bundle["peak"]
         return Response(
             {
-                "image_data_url": rendered["image_data_url"],
-                "scale_text": rendered["scale_text"],
-                "zone_count": rendered["zone_count"],
-                "snapshot_zone_count": rendered["snapshot_zone_count"],
-                "data_drift_warning": rendered["data_drift_warning"],
+                "image_data_url": current_rendered["image_data_url"],
+                "scale_text": current_rendered["scale_text"],
+                "zone_count": current_rendered["zone_count"],
+                "snapshot_zone_count": current_rendered["snapshot_zone_count"],
+                "data_drift_warning": current_rendered["data_drift_warning"],
+                "has_peak_difference": bundle["has_peak_difference"],
+                "peak_map": {
+                    "image_data_url": peak_rendered["image_data_url"],
+                    "scale_text": peak_rendered["scale_text"],
+                    "zone_count": peak_rendered["zone_count"],
+                    "has_peak_difference": bundle["has_peak_difference"],
+                },
             },
             status=status.HTTP_200_OK,
         )

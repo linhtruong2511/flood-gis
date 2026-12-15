@@ -211,6 +211,108 @@ class FloodZone(models.Model):
         return f"{self.code} ({self.severity_level})"
 
 
+class FloodZoneVersion(models.Model):
+    """Lưu lịch sử các phiên bản ranh giới & hiện trạng vùng ngập theo thời gian."""
+
+    id = models.BigAutoField(primary_key=True)
+    flood_zone = models.ForeignKey(
+        FloodZone,
+        on_delete=models.CASCADE,
+        related_name='versions',
+    )
+    version_number = models.IntegerField(validators=[MinValueValidator(1)])
+    is_baseline = models.BooleanField(default=False)
+
+    boundary_type = models.CharField(max_length=20, choices=FloodZone.BoundaryType.choices)
+    center_point = models.PointField(srid=4326, null=True, blank=True)
+    estimated_radius_m = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal('0.01'))],
+    )
+    geom = models.MultiPolygonField(srid=4326)
+
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+    max_depth_cm = models.IntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(300)]
+    )
+    avg_depth_cm = models.IntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+    )
+    severity_level = models.CharField(max_length=20, choices=FloodZone.SeverityLevel.choices)
+    area_ha = models.DecimalField(
+        max_digits=12,
+        decimal_places=4,
+        validators=[MinValueValidator(Decimal('0.0100'))],
+    )
+    data_source = models.CharField(
+        max_length=30,
+        choices=FloodZone.DataSource.choices,
+        null=True,
+        blank=True,
+    )
+    note = models.TextField(null=True, blank=True)
+    photos = models.JSONField(default=list)
+
+    recorded_at = models.DateTimeField()
+    change_note = models.CharField(max_length=500, blank=True, default='')
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.RESTRICT,
+        db_column='created_by',
+        related_name='created_flood_zone_versions',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'flood_zone_versions'
+        indexes = [
+            models.Index(
+                fields=['flood_zone', 'version_number'],
+                name='idx_fz_versions_zone_ver',
+            ),
+            models.Index(
+                fields=['flood_zone', 'recorded_at'],
+                name='idx_fz_versions_zone_time',
+            ),
+            GistIndex(fields=['geom'], name='idx_fz_versions_geom'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['flood_zone', 'version_number'],
+                name='uq_flood_zone_version_num',
+            ),
+            models.CheckConstraint(
+                condition=Q(version_number__gte=1),
+                name='chk_fzv_version_gte_1',
+            ),
+            models.CheckConstraint(
+                condition=Q(boundary_type__in=['SURVEYED', 'ESTIMATED']),
+                name='chk_fzv_boundary_type',
+            ),
+            models.CheckConstraint(
+                condition=Q(max_depth_cm__gt=0) & Q(max_depth_cm__lte=300),
+                name='chk_fzv_max_depth',
+            ),
+            models.CheckConstraint(
+                condition=Q(area_ha__gte=Decimal('0.01')),
+                name='chk_fzv_area_ha',
+            ),
+            models.CheckConstraint(
+                condition=Q(geom__isvalid=True),
+                name='chk_fzv_geom_valid',
+            ),
+        ]
+
+    def __str__(self):
+        return f"FloodZone#{self.flood_zone_id} v{self.version_number}"
+
+
 class AuditLog(models.Model):
     class EntityType(models.TextChoices):
         FLOOD_EVENT = 'FLOOD_EVENT', 'Flood Event'

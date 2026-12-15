@@ -11,7 +11,7 @@ from rest_framework.exceptions import ValidationError
 
 from flood.models import FinalizedReport, FinalizedReportDocument, ReportDocumentProfile
 from users.models import User
-from .report_map_service import render_report_map
+from .report_map_service import render_report_maps_bundle
 from .report_service import REPORT_TYPE_LABELS, get_finalized_report_for_user
 from .report_word_service import _format_dt_vn, _format_num, build_report_docx
 
@@ -182,6 +182,17 @@ def generate_suggested_document_fields(
             f"{_format_num(summary.get('peak_area_ha'), 2)} ha."
         )
 
+    peak_overview = snapshot.get("peak_overview")
+    if isinstance(peak_overview, dict) and peak_overview.get("total_zones"):
+        peak_ha = _format_num(peak_overview.get("peak_total_area_ha"), 2)
+        curr_ha = _format_num(peak_overview.get("current_total_area_ha"), 2)
+        summary_comment += (
+            f" Đối chiếu diễn biến Đỉnh lũ và Hiện tại cho thấy tổng diện tích ngập đã gộp "
+            f"biến động từ {peak_ha} ha (thời điểm đỉnh lũ) xuống/thành {curr_ha} ha (hiện tại), "
+            f"với {peak_overview.get('zones_changed_from_peak_count', 0)}/{peak_overview.get('total_zones', 0)} "
+            f"vùng có thay đổi ranh giới hoặc độ sâu."
+        )
+
     recommendations = (
         "1. Tổ chức kiểm tra thực địa, khơi thông hệ thống thoát nước tại các khu vực ngập sâu và khu vực ngập lặp lại.\n"
         "2. Bố trí biển cảnh báo, lực lượng trực chốt và phương án phân luồng giao thông tại các tuyến đường bị ngập.\n"
@@ -316,9 +327,11 @@ def export_finalized_report_word(
 
     map_png_bytes: bytes | None = None
     map_scale_text: str | None = None
+    peak_map_png_bytes: bytes | None = None
+    peak_map_scale_text: str | None = None
     if bool(merged_data.get("include_map", True)):
         map_opts = merged_data["map_options"]
-        rendered_map = render_report_map(
+        rendered_bundle = render_report_maps_bundle(
             report,
             show_water=map_opts["show_water"],
             show_roads=map_opts["show_roads"],
@@ -326,14 +339,20 @@ def export_finalized_report_word(
             show_zone_labels=map_opts["show_zone_labels"],
             map_title=map_opts["map_title"] or None,
         )
-        map_png_bytes = rendered_map["png_bytes"]
-        map_scale_text = rendered_map["scale_text"]
+        current_map = rendered_bundle["current"]
+        peak_map = rendered_bundle["peak"]
+        map_png_bytes = current_map["png_bytes"]
+        map_scale_text = current_map["scale_text"]
+        peak_map_png_bytes = peak_map["png_bytes"]
+        peak_map_scale_text = peak_map["scale_text"]
 
     docx_bytes = build_report_docx(
         report=report,
         document_data=merged_data,
         map_png_bytes=map_png_bytes,
         map_scale_text=map_scale_text,
+        peak_map_png_bytes=peak_map_png_bytes,
+        peak_map_scale_text=peak_map_scale_text,
         chart_png_bytes=chart_png_bytes,
     )
     safe_code = _sanitize_doc_filename_part(report.code)
