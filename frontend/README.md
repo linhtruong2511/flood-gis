@@ -1,27 +1,31 @@
-# Flood Map GIS - Frontend Boilerplate (React + TypeScript + Vite + Leaflet)
+# Flood Map GIS - Frontend (React + TypeScript + Vite + Leaflet)
 
-Boilerplate frontend sử dụng **React 18**, **TypeScript (.ts/.tsx)**, **Vite**, **React Router**, **Axios** và **React Leaflet**, đã cấu hình sẵn để kết nối trực tiếp với Django REST Framework + PostGIS backend (`app.zip`).
+Giao diện WebGIS cho **Hệ thống Bản đồ Ngập lụt Thành phố Hà Nội**, xây dựng bằng **React 18**, **TypeScript**, **Vite**, **React Router**, **Axios** và **Leaflet / React Leaflet**.
 
-## Tính năng có sẵn
+## Chức năng chính
 
-- **TypeScript strict mode**: Định nghĩa đầy đủ kiểu dữ liệu trong `src/types/gis.ts` (Auth payloads/responses, GeoJSON FeatureCollection, cấu hình layer Leaflet, state).
-- **Xác thực người dùng (DRF TokenAuthentication)**:
-  - Đăng nhập (`POST /api/v1/users/login`) — tự động lưu token và đính kèm header `Authorization: Token <token>`.
-  - Đăng ký (`POST /api/v1/users/register`) — kiểm tra regex `username` (`^[A-Za-z0-9._-]+$`) và xác nhận mật khẩu (`password2`).
-  - Đăng xuất (`POST /api/v1/users/logout`) — thu hồi token trên backend và xóa phiên cục bộ.
-  - Bảo vệ tuyến đường bản đồ (`ProtectedRoute`) và tự động chuyển về `/login` khi gặp `401 Unauthorized`.
-- **Màn hình bản đồ chính (Leaflet)**:
-  - Chuyển đổi 4 bản đồ nền (OpenStreetMap, CartoDB Sáng/Tối, Vệ tinh Esri).
-  - Bật/tắt 8 lớp GeoJSON từ `/api/v1/basemap/` (`administrative-boundaries`, `areas-of-interest`, `floods`, `water`, `roads`, `buildings`, `points-polygon`, `points`).
-  - Popup hiển thị thuộc tính, nút phóng tới lớp (`fitBounds`) và tùy chọn lọc theo khung nhìn (`in_bbox`).
+- **Xác thực & phân quyền (`src/context/AuthContext.tsx`)**:
+  - Đăng nhập (`/login`), đăng ký tài khoản người dân (`/register`), đăng xuất qua DRF `TokenAuthentication` (`Authorization: Token <key>`).
+  - Phân luồng giao diện theo vai trò `ADMIN`, `OFFICER`, `CITIZEN` và tự động chuyển hướng `/login` khi gặp `401 Unauthorized`.
+- **Bản đồ & nghiệp vụ vùng ngập (`/`, `/flood-zones`)**:
+  - Hiển thị vùng ngập trên 4 bản đồ nền (OpenStreetMap, CartoDB Sáng/Tối, Vệ tinh Esri), khoanh vùng phạm vi phụ trách cho cán bộ `OFFICER`.
+  - Danh sách đợt ngập, tra cứu đa tiêu chí & không gian (vẽ đa giác hoặc điểm/GPS + bán kính), xem chi tiết vùng ngập, phân tích khu vực bị ảnh hưởng, đối chiếu & nạp lại lịch sử phiên bản ranh giới, xuất dữ liệu (`GeoJSON`, `Shapefile .zip`, `KML`, `CSV`).
+- **Thống kê, báo cáo & văn bản hành chính (`/reports`)**:
+  - Lập báo cáo theo đơn vị hành chính, đợt ngập, ngập lặp lại, xu hướng theo tháng; xem đối chiếu Đỉnh lũ/Hiện tại, chốt phiên bản, xem bản đồ chuyên đề 300 DPI, in A4 và xuất Word (`.docx`).
+- **Khu vực quản trị (`/flood-events`, `/admin-basemaps`, `/admin-users`, `/audit-logs`)**:
+  - Quản lý đợt ngập, nạp/kiểm tra 6 lớp dữ liệu nền, quản lý tài khoản & phân quyền đơn vị hành chính, tra cứu nhật ký thao tác.
 
 ## Cài đặt và chạy
+
+> Xem hướng dẫn chạy đầy đủ cả Backend (Docker) + Database + Restore dữ liệu mẫu tại [`README.md`](../README.md) ở thư mục gốc.
 
 ```bash
 npm install
 cp .env.example .env
 npm run dev
 ```
+
+Mặc định ứng dụng chạy tại `http://localhost:5173` và proxy `/api`, `/media` tới `http://127.0.0.1:8000` (cấu hình trong `vite.config.ts` qua `VITE_BACKEND_TARGET`).
 
 Kiểm tra kiểu TypeScript và build production:
 
